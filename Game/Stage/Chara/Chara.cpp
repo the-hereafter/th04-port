@@ -1,0 +1,646 @@
+#include "Chara.h"
+#include <stdio.h>
+#include "../../Game.h"
+#include "../../Practice/Practice.h"
+#include "../Stage.h"
+#include "../Boss/Boss.h"
+#include "../Background/Background.h"
+#include "../EnemyBullet/EnemyBullet.h"
+#include "../Item/Item.h"
+#include "../FloatingText/FloatingText.h"
+#include "../PopupNumber/PopupNumber.h"
+#include "../CharaBullet/CharaBullet.h"
+#include "../../../gameLib/CommonFunction/CommonFunctionInput.h"
+#include <math.h>
+#include <algorithm>
+#include <cstring>
+#include <initializer_list>
+#ifndef PI
+#define PI 3.1415926535897932384626433832795
+#endif
+
+namespace th5w{
+
+CChara::CChara(void)
+{
+	m_pStage=NULL;
+ m_originalLastDirection=0;
+	m_deltaX=0;
+	m_deltaY=0;
+	m_bDraw=true;
+
+	m_collisionAreaAlpha=0;
+ m_missExplodeBaseAngle=0;m_missExplodeRadius=0;
+}
+
+CChara::~CChara(void)
+{
+}
+
+C2DImage* CChara::GetStageSprite(int spriteIdx)
+{
+	return m_pStage->m_pStageRes->m_spriteArray.GetImagePtr(spriteIdx);
+}
+
+C2DImage* CChara::GetStagePattern(int patternIdx)
+{
+	return m_pStage->m_pStageRes->m_patternArray.GetImagePtr(patternIdx);
+}
+
+void CChara::MoveChara(unsigned short keyState)
+{
+	m_deltaX=m_deltaY=0;
+
+	m_lastX=m_curX;
+	m_lastY=m_curY;
+	if (m_bCharaCanMove==false)
+		return;
+
+	if(original::MotionEnabled()){
+  // Native player_move rejects opposing directions, then retries after
+  // removing the previous valid input. A retry does not update that input.
+  unsigned short movement=keyState&15;
+  const bool invalid=(movement&3)==3||(movement&12)==12;
+  if(invalid&&movement!=m_originalLastDirection)movement&=~m_originalLastDirection;
+  else m_originalLastDirection=movement;
+  if((movement&3)==3||(movement&12)==12)movement=0;
+  keyState=(keyState&~15)|movement;
+ }
+ char dirX=0,dirY=0;
+	if (CCommonFunctionInput::UpKey(keyState)) dirY=-1;
+	if (CCommonFunctionInput::DownKey(keyState)) dirY=1;
+	if (CCommonFunctionInput::LeftKey(keyState)) dirX=-1;
+	if (CCommonFunctionInput::RightKey(keyState)) dirX=1;
+
+	float deltaX,deltaY;
+
+	if (dirX*dirY!=0)		//diagonal move
+	{
+		deltaX=dirX*m_moveSpeedDiagonal;
+		deltaY=dirY*m_moveSpeedDiagonal;
+	}
+	else
+	{
+		deltaX=dirX*m_moveSpeed;
+		deltaY=dirY*m_moveSpeed;
+	}
+	if (CCommonFunctionInput::LShiftKey(keyState))
+	{
+		deltaX*=0.5;
+		deltaY*=0.5;
+		if (m_collisionAreaAlpha<100)
+			m_collisionAreaAlpha+=15;
+		if (m_collisionAreaAlpha>100)
+			m_collisionAreaAlpha=100;
+	}
+	else
+	{
+		if (m_collisionAreaAlpha>0)
+			m_collisionAreaAlpha-=15;
+		if (m_collisionAreaAlpha<0)
+			m_collisionAreaAlpha=0;
+	}
+
+#ifdef __EMSCRIPTEN__
+ if(!original::DemoActive()){
+  float x=0,y=0;
+  if(!CGame::GVar().m_bReplayMode)web::TouchMotion(x,y,m_moveSpeed*(CCommonFunctionInput::LShiftKey(keyState)?.5f:1.f));
+  CGame::GVar().m_replay.TouchMotion(x,y,CGame::GVar().m_bReplayMode);
+  deltaX+=x;deltaY+=y;
+ }
+#else
+ if(CGame::GVar().m_bReplayMode){float x=0,y=0;CGame::GVar().m_replay.TouchMotion(x,y,true);deltaX+=x;deltaY+=y;}
+#endif
+	m_deltaX=deltaX;
+	m_deltaY=deltaY;
+
+	m_curX+=deltaX;
+	m_curY+=deltaY;
+	if (m_curX<m_moveAreaXLow) m_curX=m_moveAreaXLow;
+	if (m_curX>m_moveAreaXHigh) m_curX=m_moveAreaXHigh;
+	if (m_curY<m_moveAreaYLow) m_curY=m_moveAreaYLow;
+	if (m_curY>m_moveAreaYHigh) m_curY=m_moveAreaYHigh;
+}
+
+void CChara::DropBomb()
+{
+	if (m_pStage->m_bInCharaBomb)
+		return;
+	if (m_pStage->m_nCurBomb<=0 && !practice::Enabled(practice::InfiniteBombs))
+		return;
+	if (m_bBombDisabled)
+		return;
+	if (m_nextLifeComeTimeLeft!=0)
+		if (m_nextLifeComeTimeLeft<=32)
+			return;
+		else
+		{										//bomb on death
+			m_nextLifeComeTimeLeft=0;
+			m_cannotControlTimeLeft=0; // Original player_bomb also clears byte_2CEBD.
+			m_bMiss=false;
+		}
+	if (!practice::Enabled(practice::InfiniteBombs)) m_pStage->m_nCurBomb--;
+	m_pStage->m_bInCharaBomb=true;
+	m_bombTimer=0;
+	m_bombDrawFrame=0;
+	for (auto& circle:m_bombCircles) circle.age=0;
+	m_invulnerableTimeLeft=m_bombInvulnerableTime;
+	m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(m_bombClearEnemyBulletTime);
+	m_pStage->m_bPlaySound[13]=true;
+	m_pStage->m_bInCharaBombForItem=true;
+	m_pStage->m_nBomb++;original::Bomb();
+}
+
+void CChara::DecreaseDreamInBomb()
+{
+ // PC-98 drains Dream on even frames before the boss fight and every fourth frame during it.
+ const bool nativeDrain=(m_bombTimer%2==0)&&(!m_pStage->m_pBoss||m_pStage->m_pBoss->GetCurPhase()==0||m_bombTimer%4!=0);
+	if (original::BombAndRageEnabled()?nativeDrain:(m_bombTimer%2==0||(m_pStage->m_bInBossBattle&&m_bombTimer%4==0)))
+	{
+		if (m_pStage->GetDream()>1)
+			m_pStage->SetDream(m_pStage->GetDream()-1);
+	}
+}
+
+void CChara::OnMissDropItem()
+{
+	int bigPowerIdx=original::Random()%5;
+ while(original::Random()%5==bigPowerIdx){} // Native unused second distinct slot.
+	int curPosArea;
+	if (m_curX<128.0f*16.0f)
+		curPosArea=0;
+	else
+		if (m_curX<=256.0f*16.0f)
+			curPosArea=1;
+		else
+			curPosArea=2;
+	float velX[3][5]={{0,12,24,36,48},{-24,-12,0,12,24},{0,-12,-24,-36,-48}};
+	float velY[3][5]={{-48,-56,-64,-72,-80},{-48,-56,-64,-56,-48},{-48,-56,-64,-72,-80}};
+	for (int i=0;i<5;i++)
+	{
+		unsigned char itemType;
+		if (i==bigPowerIdx)
+			itemType=ITEM_BIGPOWER;
+		else
+			itemType=original::Random()%2;		//power or point
+		if (m_pStage->m_nCurLife==1)
+			itemType=ITEM_FULLPOWER;
+		m_pStage->m_pItem->AddItem(m_curX,m_curY,itemType,velX[curPosArea][i],velY[curPosArea][i],false,false);
+	}
+}
+
+void CChara::CaughtItem(float itemX,float itemY,unsigned char itemType)
+{
+	const bool pulling=m_pStage->m_bInCharaBombForItem;
+	const bool highLine=itemY<=52*16;
+	constexpr int DREAM_SCORE[]={0,100,200,400,600,800,1000,1280};
+	int& itemRank=m_pStage->m_itemRankProgress;
+	original::ItemCollected(itemType==ITEM_POINT,itemType==ITEM_POINT && highLine);
+	const int powerOverflowBonus[]={1,1,2,3,4,5,6,7,8,9,
+									10,20,30,40,50,60,70,80,90,100,
+									150,200,250,300,350,400,450,500,550,600,
+									650,700,750,800,850,900,950,1000,1050,1100,
+									1200,1250,1280};
+	int popupNumberColor=0;
+	int score;
+	switch(itemType)
+	{
+	case ITEM_POWER:
+		if (m_power<128)
+		{
+			SetPower(m_power+1);
+			score=1;
+		}
+		else
+		{
+			m_pStage->m_powerOverflowLevel++;
+			if (m_pStage->m_powerOverflowLevel>=42)
+			{
+				m_pStage->m_powerOverflowLevel=42;
+				popupNumberColor=1;
+			}
+			score=powerOverflowBonus[m_pStage->m_powerOverflowLevel];
+			if (pulling) itemRank++;
+		}
+		break;
+	case ITEM_POINT:
+		{
+			popupNumberColor=highLine;
+			itemRank+=(highLine?4:2)*(pulling?2:1);
+			score=(highLine?5120:3300-int(itemY)/2)+DREAM_SCORE[std::clamp(m_pStage->GetDream(),0,7)];
+			m_pStage->m_totalNPointItem++;
+			if (m_pStage->m_curNPointItem<999)
+				m_pStage->m_curNPointItem++;
+
+			break;
+		}
+	case ITEM_DREAM:
+		m_pStage->SetDream(std::min(m_pStage->GetDream()+1,7));
+		score=DREAM_SCORE[std::clamp(m_pStage->GetDream(),0,7)];
+		popupNumberColor=1;
+		itemRank+=pulling?4:2;
+		break;
+	case ITEM_BIGPOWER:
+		if (m_power<128)
+		{
+			SetPower(m_power+10);
+			score=1;
+		}
+		else
+		{
+			m_pStage->m_powerOverflowLevel+=5;
+			if (m_pStage->m_powerOverflowLevel>=42)
+			{
+				m_pStage->m_powerOverflowLevel=42;
+				popupNumberColor=1;
+				score=2560;
+			}
+			else
+				score=powerOverflowBonus[m_pStage->m_powerOverflowLevel];
+		}
+	    break;
+	case ITEM_BOMB:
+		m_pStage->m_nCurBomb++;
+		score=100;
+		break;
+	case ITEM_1UP:													//no clear enemy bullet here, same as PC98 ver
+		m_pStage->ChangePlayerPerformance(3);
+		m_pStage->m_nCurLife++;										//no clamp to 99 here, which is the same as PC98 ver
+		m_pStage->m_bPlaySound[7]=1;
+		m_pStage->m_pFloatingText->SetTextType(FLOATING_TEXT_EXTEND);
+		score=100;
+		break;
+	case ITEM_FULLPOWER:
+		m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(20);
+		m_pStage->m_pFloatingText->SetTextType(FLOATING_TEXT_FULLPOWER);
+		m_power=128;
+		SetPower(128);
+		score=100;
+		break;
+	default: return;
+	}
+	const int popupScore=score;
+	if (pulling) score*=2;
+	m_pStage->AddScore(score);
+	float color[3];
+	color[0]=m_pStage->m_pStageRes->m_palette[(15-popupNumberColor*4)*3]/255.0f;		//0 for white, 1 for yellow
+	color[1]=m_pStage->m_pStageRes->m_palette[(15-popupNumberColor*4)*3+1]/255.0f;
+	color[2]=m_pStage->m_pStageRes->m_palette[(15-popupNumberColor*4)*3+2]/255.0f;
+	// ReC98 th04_main.asm:25472-25485: bomb item-pull doubles _score_delta only, not the popup number.
+	m_pStage->m_pPopupNumber->AddNumber(itemX,itemY,popupScore*10,color[0],color[1],color[2]);
+	if (itemRank>=32)
+	{
+		itemRank-=32;
+		m_pStage->ChangePlayerPerformance(1);
+	}
+}
+
+void CChara::Step()
+{
+	if (m_invulnerableTimeLeft>0) --m_invulnerableTimeLeft;
+ // Collision is reported by the previous enemy/bullet callbacks.
+ // Resolve the tool before the native death sequence consumes that collision.
+ if (m_bMiss && m_invulnerableTimeLeft==0 && m_nextLifeComeTimeLeft==0) {
+  if (practice::Enabled(practice::Invincible)) {
+   m_bMiss=false;
+   m_invulnerableTimeLeft=6;
+   m_pStage->m_bPlaySound[2]=true;
+  } else if (practice::Enabled(practice::AutoBomb)) {
+   DropBomb();
+  }
+ }
+	if (m_invulnerableTimeLeft>0)
+	{
+		m_bMiss=false;
+	}
+	else
+	{
+		if (m_bMiss)
+		{
+			m_nextLifeComeTimeLeft=40;
+   m_pStage->RequestFastRetry();
+			m_bMiss=false;
+			m_invulnerableTimeLeft=192;
+			m_cannotControlTimeLeft=72;
+			m_deltaX=0;
+			m_deltaY=0;
+		}
+	}
+	if (m_cannotControlTimeLeft!=0)
+	{
+		m_lastX=m_curX;m_lastY=m_curY;
+		m_curX+=m_deltaX;m_curY+=m_deltaY;
+		m_cannotControlTimeLeft--;
+	}
+	else
+	{
+		MoveChara(m_pStage->m_curGameKeyState);
+		if (!m_optionValid) {
+			m_optionX=m_lastX;
+			m_optionY=m_lastY;
+			m_optionValid=true;
+		}
+		if (m_bCharaCanShoot) {
+			if (CCommonFunctionInput::ZKey(m_pStage->m_curGameKeyState) && m_charaShootTimer<=1)
+				m_charaShootTimer=18;
+			else if (m_charaShootTimer>0) --m_charaShootTimer;
+			if (m_charaShootTimer!=0 && m_charaShootTimer%6==0) {
+				m_pStage->m_bPlaySound[1]=true;
+				ShootBullet();
+			}
+		}
+	}
+	m_optionX=m_curX-m_deltaX;
+	m_optionY=m_curY-m_deltaY;
+	m_optionValid=true;
+	if (CCommonFunctionInput::XKey(m_pStage->m_curGameKeyState))
+		DropBomb();
+	if (m_nextLifeComeTimeLeft!=0)
+	{
+		m_nextLifeComeTimeLeft--;
+		if (m_nextLifeComeTimeLeft<=32)
+		{
+			m_collisionAreaAlpha=0;
+			if (m_nextLifeComeTimeLeft==32)
+			{
+				m_deltaX=0;m_deltaY=0;
+				m_pStage->m_powerOverflowLevel=0;
+				m_missExplodeRadius=0.0f;
+				OnMissDropItem();
+				int powerDec=m_power/4;
+				if (powerDec>16) powerDec=16;
+				if (!practice::Enabled(practice::KeepPower)) SetPower(m_power-powerDec);
+				m_pStage->m_bPlaySound[2]=true;
+				if (m_pStage->m_playerPerformance>=22)
+					m_pStage->ChangePlayerPerformance(21-m_pStage->m_playerPerformance);
+				m_pStage->ChangePlayerPerformance(-4);
+				m_pStage->m_nMiss++;original::Miss();
+				m_pStage->SetDream(std::clamp(m_pStage->GetDream()-1,0,7));
+			}
+			m_missExplodeRadius+=7.0f*16.0f;
+			m_missExplodeBaseAngle+=8.0f;
+			if (m_nextLifeComeTimeLeft<4)
+				m_pStage->m_curScrFade=100+m_nextLifeComeTimeLeft%2*50;
+			if (m_nextLifeComeTimeLeft==0)
+			{
+				m_curX=192.0f*16.0f;
+				m_curY=368.0f*16.0f;
+				m_lastX=m_curX;
+				m_lastY=m_curY;
+				m_deltaX=0;
+				m_deltaY=-2.0f*16.0f;
+				if (m_pStage->m_nCurLife<=1 && !practice::Enabled(practice::InfiniteLives))
+				{
+					m_pStage->EnableContinueScreen();
+					DisableDraw();
+				}
+				else
+				{
+					if (practice::ConsumeLife(m_pStage->m_nCurLife)) m_pStage->m_nCurLife--;
+					m_pStage->m_nCurBomb=m_pStage->m_nBombOnMiss;
+					m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(32);
+				}
+			}
+		}
+	}
+}
+
+void CChara::Draw()
+{
+	if (m_bDraw==false)
+		return;
+
+	if (m_nextLifeComeTimeLeft==0||m_nextLifeComeTimeLeft>32)
+	{
+		int imgIdx=0;
+		if (m_deltaX>0)
+			imgIdx=2;
+		if (m_deltaX<0)
+			imgIdx=1;
+
+		if (m_invulnerableTimeLeft==0||m_pStage->m_curFrame%4!=0)
+			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),m_curX,m_curY);
+		else
+			m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),m_curX,m_curY);
+		if (m_powerLevel>=2)
+		{
+			auto* option=GetStagePattern(CGame::GVar().m_playChara==1?39:38);
+			m_pStage->m_pStageRes->DrawStageObjectImage(option,GetOptionX()-24*16,GetOptionY());
+			m_pStage->m_pStageRes->DrawStageObjectImage(option,GetOptionX()+24*16,GetOptionY());
+		}
+	}
+	else
+	{
+		if (m_nextLifeComeTimeLeft>1)
+		{
+			for (int i=0;i<4;i++)
+			{
+				float drawX,drawY;
+				drawX=(float)cos((m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius+m_curX;
+				drawY=(float)sin((m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius+m_curY;
+				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(3),drawX,drawY);
+				drawX=(float)cos(-(m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius/2+m_curX;
+				drawY=(float)sin(-(m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius/2+m_curY;
+				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(3),drawX,drawY);
+			}
+		}
+	}
+}
+
+void CChara::DrawCollisionArea()
+{
+	if (m_bDraw==false)
+		return;
+
+	const practice::AdvancedOptions& settings=practice::Options();
+ if (!settings.alwaysHitbox && (!settings.showHitbox || !(m_pStage->GetCurKeyState()&64))) return;
+ const int alpha=settings.alwaysHitbox?100:m_collisionAreaAlpha;
+ if (alpha<=0) return;
+	//unlike PC98 ver, we draw the collision area
+	if (m_nextLifeComeTimeLeft==0||m_nextLifeComeTimeLeft>32)
+	{
+		float drawX=floor(m_curX/16.0f)*16.0f;
+		float drawY=floor(m_curY/16.0f)*16.0f;
+		// Four native pixels centered on the player; display only.
+		m_pStage->m_pStageRes->DrawRectangle(drawX-16.0f,drawY-16.0f,32.0f,32.0f,1.0f,1.0f,1.0f,true,(float)alpha/100.0f);
+	}
+}
+
+bool CChara::TestCrash(float testX,float testY, float testHalfWidth,float testHalfHeight)
+{
+	if (testX>=m_curX-testHalfWidth&&testX<=m_curX+testHalfWidth)
+		if (testY>=m_curY-testHalfHeight&&testY<=m_curY+testHalfHeight)
+			return true;
+
+	return false;
+}
+
+void CChara::ShootBullet()
+{
+	GetCharaBullet()->ShootOriginal(CGame::GVar().m_playChara,m_powerLevel,m_charaShootTimer,m_curX,m_curY);
+}
+
+void CChara::InitBombStars(bool marisa)
+{
+	for (auto& star:m_bombStars) {
+		star.x=original::Random()%(384*16);
+		star.y=original::Random()%(368*16);
+		if (marisa) {
+			star.speed=static_cast<unsigned char>(160+(original::Random()&127));
+		} else {
+			while (star.x>=128*16 && star.x<=256*16) star.x=original::Random()%(384*16);
+			star.speed=(star.x<192*16 ? 130*16-star.x : star.x-254*16)/9;
+		}
+	}
+}
+
+void CChara::StepBombStars(bool marisa)
+{
+	for (int i=0;i<48;i++) {
+		auto& star=m_bombStars[i];
+		const int angle=marisa?0xe0:0xc0;
+		star.x+=original::math::X(angle,star.speed);
+		star.y+=original::math::Y(angle,star.speed);
+		if (star.x>-8*16 && star.x<(384+8)*16 && star.y>-8*16 && star.y<(368+16)*16) continue;
+		if (!marisa) star.y=(368+16)*16;
+		else if (i&1) { star.x=-8*16; star.y=original::Random()%(368*16); }
+		else { star.x=original::Random()%(384*16); star.y=(368+8)*16; }
+	}
+}
+
+void CChara::AddBombCircle(int x,int y)
+{
+	for (auto& circle:m_bombCircles) if (!circle.age) {
+		circle={x,y,1};
+		return;
+	}
+}
+
+void CChara::StepBomb()
+{
+	const int frame=m_bombTimer++;
+	const bool marisa=CGame::GVar().m_playChara==1;
+	auto& stage=*m_pStage;
+	auto* palette14=stage.m_pStageRes->m_palette+14*3;
+	m_bombDrawFrame=frame;
+	for (auto& circle:m_bombCircles) if (circle.age && ++circle.age>17) circle.age=0;
+	if (frame==48) {
+		// ReC98 th04_main.asm:6652 & 1836: bombing clears _scroll_active for rendering only;
+		// _scroll_speed and tile scrolling continue advancing underneath the bomb.
+		m_bombScrollFrozen=false;
+		memcpy(m_bombPalette14,palette14,3);
+		palette14[0]=240; palette14[1]=176; palette14[2]=192;
+		m_bombPaletteSaved=true;
+		InitBombStars(marisa);
+	}
+	if (frame>=48 && frame<176) {
+		stage.m_curScrFade=frame<=80?196-3*(frame-48):100;
+		if (frame>80 && frame<=160 && !(stage.m_curFrame&3)) {
+			if (marisa) {
+				const int span=8*(frame<120 ? frame-80 : 161-frame);
+				const int shift=4*(frame<120 ? frame-64 : 161-frame);
+				const int x=4*(frame-80)+original::Random()%span-shift;
+				AddBombCircle(x*16,(40+3*(161-frame))*16);
+			} else {
+				const int a=stage.m_curFrame*4;
+				for (int angle:{a,0x80-a}) AddBombCircle(192*16+original::math::X(angle,128*16),
+					184*16+original::math::Y(angle,128*16));
+			}
+			stage.m_bPlaySound[9]=true;
+		}
+		StepBombStars(marisa);
+	} else if (frame>=176 && frame<226) {
+		if (frame==176) {
+			stage.m_bPlaySound[15]=true;
+			stage.m_bInCharaBombForItem=false;
+			if (m_bombScrollFrozen && !stage.m_pBackground->GetCurScrollSpeed())
+				stage.m_pBackground->SetCurScrollSpeed(m_bombScrollSpeed);
+			m_bombScrollFrozen=false;
+			if (m_bombPaletteSaved) memcpy(palette14,m_bombPalette14,3);
+			m_bombPaletteSaved=false;
+		}
+		stage.m_curScrFade=200-2*(frame-176);
+	} else if (frame>=226) {
+		stage.m_bInCharaBomb=false;
+		stage.m_curScrFade=100;
+		m_bombDrawFrame=-1;
+	}
+}
+
+void CChara::DrawBomb()
+{
+	const int frame=m_bombDrawFrame;
+	if (frame<0) return;
+	auto& stage=*m_pStage;
+	auto& res=*stage.m_pStageRes;
+	const bool marisa=CGame::GVar().m_playChara==1;
+	if (frame<48) {
+		const int cel=frame<32?frame/4:frame/2-8;
+		const auto* rgb=res.m_palette+3*(marisa?2:15);
+		res.DrawPlayAreaMask(res.m_pCharaBombBB->GetMaskPtr(cel),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+	} else if (frame<176) {
+		const auto* backing=res.m_palette+3*(marisa?1:15);
+		res.ClearPlayArea(backing[0]/255.f,backing[1]/255.f,backing[2]/255.f);
+		if (auto* backdrop=res.m_spriteArray.LoadedImage(0))
+			backdrop->Draw(float(stage.m_playAreaUpperLeftX),float(stage.m_playAreaUpperLeftY+40),1,1,false);
+		const auto* tint=res.m_palette+3*(marisa?8:14);
+		if (auto* sprite=res.m_patternArray.LoadedImage(120)) {
+			for (const auto& star:m_bombStars) res.DrawStageObjectImageColorScaled(sprite,
+				float((star.x>>4)*16),float((star.y>>4)*16),tint[0]/255.f,tint[1]/255.f,tint[2]/255.f);
+		}
+	}
+	const auto* tint=res.m_palette+3*(marisa?15:9);
+	for (const auto& circle:m_bombCircles) if (circle.age)
+		res.DrawCircle(float(circle.x),float(circle.y),float((4+8*(circle.age-1))*16),
+			tint[0]/255.f,tint[1]/255.f,tint[2]/255.f,false);
+}
+
+int CChara::GetBombDamage(float,float,float,float,bool)
+{
+	// In TH04 the shot hit tester applies bomb damage before the boss
+	// division, and applies option laser damage after it. Do not add it twice.
+	return 0;
+}
+
+CCharaBullet* CChara::GetCharaBullet()
+{
+	return m_pStage->m_pCharaBullet;
+}
+
+void CChara::SetPower(int newPower)
+{
+	if (newPower>128) newPower=128;
+	if (newPower<1) newPower=1;
+	if (newPower==128&&m_power<=127)
+	{
+		m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(20);
+		m_pStage->m_pFloatingText->SetTextType(FLOATING_TEXT_FULLPOWER);
+	}
+	m_power=newPower;
+	constexpr int thresholds[]={6,12,16,24,32,48,72,96,128};
+	m_powerLevel=int(std::upper_bound(thresholds,thresholds+9,m_power)-thresholds);
+}
+
+
+void CChara::ShootPowerLevel0Common()
+{
+	if (m_charaShootTimer%6==0)
+		GetCharaBullet()->AddBullet(m_curX,m_curY,20,CHARA_BULLET_TYPE_NORMAL,0,0,192,10);
+}
+
+void CChara::ShootPowerLevel1Common()
+{
+	if (m_charaShootTimer%6==0)
+		GetCharaBullet()->AddBullet(m_curX,m_curY,20,CHARA_BULLET_TYPE_NORMAL,0,0,188+(float)(original::Random()%8),10);
+}
+
+}
+
+
+
+
+
+
+
+
+

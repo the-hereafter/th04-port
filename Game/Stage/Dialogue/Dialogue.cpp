@@ -1,0 +1,328 @@
+#include "Dialogue.h"
+#include "../Stage.h"
+#include "../Chara/Chara.h"
+#include "../../Game.h"
+#include "../../../gameLib/Graphic/Th5ExtFont.h"
+#include "../../../gameLib/Graphic/PC98Font.h"
+#include <algorithm>
+#include <cstdint>
+#include <stdexcept>
+
+namespace th5w {
+namespace {
+constexpr int TEXT_X[]={160,48}, BOX_X[]={80,48}, BOX_Y[]={320,192};
+constexpr int FACE_X[]={32,288}, FACE_Y[]={240,112};
+constexpr unsigned BOX_TILES[][4]={
+	{0x8888,0x4444,0x2222,0x1111}, {0xcccc,0x6666,0x3333,0x9999},
+	{0xeeee,0x7777,0xbbbb,0xdddd}
+};
+bool Separator(int c) { return (c>=0 && c<=32) || c==127; }
+}
+
+CDialogue::CDialogue(CStage* stage) : m_pStage(stage) { Initialize(); }
+CDialogue::~CDialogue() = default;
+
+void CDialogue::Initialize()
+{
+	m_bRunning=false;
+	m_scene=0;
+	LoadScript(false);
+}
+
+void CDialogue::LoadScript(bool badEnding)
+{
+	char name[]="_DM00B.TXT";
+	if (!badEnding) { name[5]='.'; name[6]='T'; name[7]='X'; name[8]='T'; name[9]=0; }
+	name[3]='0'+(CGame::GVar().m_playChara==1);
+	name[4]='0'+std::clamp(CGame::GVar().m_playStage,0,6);
+	auto& pack=CGame::s_pCurGame->m_th5Dat2;
+	const int index=pack.GetChildFileIndex(name);
+	m_pScript=m_scriptBegin=m_scriptEnd=nullptr;
+	if (index<0) return;
+	const int length=pack.GetChildFileLength(index);
+	if (length<=0) return;
+	if (auto* data=pack.GetChildFileContentPointer(index)) {
+		m_pScript=m_scriptBegin=data;
+		m_scriptEnd=data+length;
+	}
+}
+
+void CDialogue::SetDialogueScript(unsigned char* script)
+{
+	// Keep the legacy entry point, but never parse an unbounded binary TX2
+	// slice. A caller may seek only inside the current TH04 text member.
+	const auto address=reinterpret_cast<std::uintptr_t>(script);
+	if (script && address>=reinterpret_cast<std::uintptr_t>(m_scriptBegin) &&
+		address<reinterpret_cast<std::uintptr_t>(m_scriptEnd)) m_pScript=script;
+}
+
+int CDialogue::Peek() const { return m_pScript && m_pScript<m_scriptEnd ? *m_pScript : -1; }
+int CDialogue::Take() { const int c=Peek(); if (c>=0) ++m_pScript; return c; }
+
+int CDialogue::Number(int fallback)
+{
+	int n=0,count=0;
+	while (count<3 && Peek()>='0' && Peek()<='9') { n=n*10+Take()-'0'; ++count; }
+	return count?n:fallback;
+}
+
+int CDialogue::NextNumber()
+{
+	if (Peek()!=',') return 0;
+	Take();
+	return Number();
+}
+
+void CDialogue::Filename(char (&name)[13])
+{
+	int i=0;
+	while (i<12 && Peek()>=0 && !Separator(Peek())) name[i++]=static_cast<char>(Take());
+	if (i<12 && Separator(Peek())) Take();
+	name[i]=0;
+}
+
+void CDialogue::PutGlyph(unsigned char first,unsigned char second,bool gaiji)
+{
+	if (m_x<TEXT_X[m_activeChara]+240 && m_y<BOX_Y[m_activeChara]+48)
+		m_words[m_activeChara].push_back({m_x,m_y,first,second,gaiji});
+	m_x+=16;
+}
+
+void CDialogue::FinishScene()
+{
+	m_inBox=false;
+	m_blits.clear();
+	m_pStage->m_pStageRes->ReleaseDialoguePatterns();
+	if (CGame::GVar().m_playStage==6 && m_scene<2) m_pStage->m_pStageRes->LoadBossFaces(m_scene+1);
+	++m_scene;
+	m_pStage->m_pStageRes->ReloadBombBackdrop();
+	// Native schedules two future tile redraws; it does not run two stage
+	// bodies here. Only dialog_post's frame_delay(1) blocks the return.
+	m_refreshFrames=1;
+}
+
+int CDialogue::StepScript(bool fast)
+{
+	auto& resources=*m_pStage->m_pStageRes;
+	for (int budget=0;budget<512;budget++) {
+		const int c=Take();
+		if (c<0 || c==0x1a) { FinishScene(); return 0; }
+		if (Separator(c)) continue;
+		if (c!='\\') {
+			if (m_inBox) {
+				const int second=Take();
+				if (second<0) { FinishScene(); return 0; }
+				PutGlyph(static_cast<unsigned char>(c),static_cast<unsigned char>(second),false);
+				if (!fast) { m_charDelay=1; return 0; }
+			} else if (c=='0' || c=='1') {
+				m_activeChara=c-'0';
+				m_inBox=true;
+				m_words[m_activeChara].clear();
+				m_x=TEXT_X[m_activeChara];
+				m_y=BOX_Y[m_activeChara];
+			}
+			continue;
+		}
+		int op=Take();
+		if (op>='A' && op<='Z') op+='a'-'A';
+		switch (op) {
+		case 'n': m_x=TEXT_X[m_activeChara]; m_y+=16; break;
+		case 'g':
+			if (Peek()=='a') { Take(); PutGlyph(static_cast<unsigned char>(Number()),0,true); }
+			else { m_shakeFrames=1+Number(8); return 0; }
+			break;
+		case '=': {
+			const int cel=Number(1),count=m_activeChara?4:6;
+			m_face[m_activeChara]=(cel<count)?cel+(m_activeChara?8:2):-1;
+			return 0;
+		}
+		case 'b': {
+			const int x=Number();
+			const int y=NextNumber();
+			const int pat=NextNumber();
+			if (auto* image=resources.m_patternArray.LoadedImage(pat)) m_blits.push_back({x,y,image});
+			return 0;
+		}
+		case 'l':
+			if (Peek()==',') { Take(); char name[13]; Filename(name); resources.AppendStagePatterns(name); }
+			break;
+		case 'c': resources.ClearStagePatterns(); break;
+		case 'd':
+			resources.ClearStageSprites();
+			m_face[0]=m_face[1]=-1;
+			break;
+		case 'm':
+			if (Peek()=='$') { Take(); CPMDPlayer::Pause(); }
+			else if (Peek()=='*') { Take(); CPMDPlayer::Play(); }
+			else if (Peek()==',') {
+				Take();
+				char stem[13]; Filename(stem); resources.PlayMusic(stem);
+			}
+			break;
+		case 't': m_pStage->m_curScrFade=std::clamp(Number(100),0,200); return 0;
+		case 'w': case 'f': {
+			if (Peek()!='i' && Peek()!='o') break;
+			const bool fadeIn=Take()=='i';
+			const int endpoint=op=='w'?200:0;
+			m_pStage->m_curScrFade=fadeIn?endpoint:100;
+			m_fadeTarget=fadeIn?100:endpoint;
+			m_fadeInterval=std::max(1,Number(1));
+			m_fadeClock=0;
+			return 0;
+		}
+		case 'e': {
+			const int se=Number();
+			if (se>=0 && se<16) CGame::s_pCurGame->m_soundEffect.PlaySound(se);
+			break;
+		}
+		case 'k':
+			m_charDelay=Number();
+			if (m_charDelay==9999) m_charDelay=0;
+			m_waitReleased=false;
+			m_waiting=true;
+			return 0;
+		case '$':
+			m_waitReleased=false;
+			m_waiting=true;
+			m_exitAfterWait=!m_inBox;
+			m_inBox=false;
+			return 0;
+		case '#':
+			if (!m_inBox) { FinishScene(); return 0; }
+			m_inBox=false;
+			break;
+		}
+	}
+	return 0;
+}
+
+int CDialogue::Step()
+{
+	return StepWithInput(m_pStage->m_curGameKeyState);
+}
+
+int CDialogue::StepWithInput(unsigned short input)
+{
+	if (!m_bRunning) return 1;
+	if (m_refreshFrames) {
+		if (--m_refreshFrames) return 0;
+		m_bRunning=false;
+		return 1;
+	}
+	const bool fast=CCommonFunctionInput::LCtrlKey(input);
+	// GAME=4 dialog_delay/input_wait_for_change test all of key_det,
+	// not only SHOT. Shift is separate; Ctrl remains the port's skip shortcut.
+	const bool confirm=(input & 0x7f3f)!=0;
+	const bool advance=(confirm && !m_confirmHeld) || fast;
+	m_confirmHeld=confirm;
+	if (m_dialogBGFadeTimer<36) { ++m_dialogBGFadeTimer; return 0; }
+	if (m_fadeTarget>=0) {
+		if (fast) m_pStage->m_curScrFade=m_fadeTarget;
+		else if (++m_fadeClock>=m_fadeInterval) {
+			m_fadeClock=0;
+			m_pStage->m_curScrFade+=std::clamp(m_fadeTarget-m_pStage->m_curScrFade,-6,6);
+		}
+		if (m_pStage->m_curScrFade==m_fadeTarget) m_fadeTarget=-1;
+		return 0;
+	}
+	if (m_shakeFrames && --m_shakeFrames && !fast) return 0;
+	if (m_waiting) {
+		// Native waits first require release (at least one frame), then
+		// accept any newly pressed sensed input. Do not age \k's timeout
+		// while the preceding typewriter fast-forward key is still held.
+		if (!m_waitReleased && !fast) {
+			m_waitReleased=!confirm;
+			return 0;
+		}
+		const bool timeout=m_charDelay && --m_charDelay==0;
+		if (!advance && !timeout) return 0;
+		m_waiting=false;
+		m_charDelay=0;
+		if (m_exitAfterWait) { FinishScene(); return 0; }
+	} else if (m_charDelay) {
+		--m_charDelay;
+		if (!confirm && !fast) return 0;
+	}
+	return StepScript(confirm || fast);
+}
+
+void CDialogue::Draw()
+{
+	DrawGraphics();
+	DrawText();
+}
+
+void CDialogue::DrawGraphics()
+{
+	if (!m_bRunning || m_refreshFrames) return;
+	const int dx=m_pStage->m_playAreaUpperLeftX-32;
+	const int dy=m_pStage->m_playAreaUpperLeftY-16;
+	const int shake=m_shakeFrames ? ((m_shakeFrames&1)?4:-4) : 0;
+	const auto* blue=m_pStage->m_pStageRes->m_palette+3;
+	const auto* tile=BOX_TILES[std::min(2,m_dialogBGFadeTimer/12)];
+	for (int side=0;side<2;side++) {
+		const int x=BOX_X[side]+dx,y=BOX_Y[side]+dy+shake;
+		for (int row=0;row<48;row++) {
+			const unsigned mask=tile[row&3];
+			for (int bit=0;bit<320;) {
+				const int start=bit++;
+				if (!(mask&(0x8000u>>(start&15)))) continue;
+				while (bit<320 && (mask&(0x8000u>>(bit&15)))) ++bit;
+				CCommonFunctionGraphic::DrawRectangle(float(x+start),float(y+row),float(x+bit-1),float(y+row),
+					blue[0]/255.f,blue[1]/255.f,blue[2]/255.f);
+			}
+		}
+		if (auto* face=m_pStage->m_pStageRes->m_spriteArray.LoadedImage(m_face[side]))
+			face->Draw(float(FACE_X[side]+dx),float(FACE_Y[side]+dy+shake));
+	}
+	for (const auto& blit:m_blits) blit.image->Draw(float(blit.x+dx),float(blit.y+dy+shake));
+}
+
+void CDialogue::DrawText()
+{
+	if (!m_bRunning || m_refreshFrames) return;
+	const int dx=m_pStage->m_playAreaUpperLeftX-32;
+	const int dy=m_pStage->m_playAreaUpperLeftY-16;
+	// TRAM is above every graphics-plane blit and does not shake or fade
+	// with the graphics palette. Keep dynamic font rasterization.
+	for (const auto& words:m_words) for (const auto& glyph:words) {
+		const int gx=glyph.x+dx,gy=glyph.y+dy;
+		if (glyph.gaiji) CTh5ExtFont::DrawExtChar(glyph.first,gx,gy,1,1,1);
+		else {
+			char text[]={static_cast<char>(glyph.first),static_cast<char>(glyph.second),0};
+			CPC98Font::DrawString(text,2,gx,gy,1,1,1);
+		}
+	}
+}
+
+void CDialogue::FinishTraceReplay()
+{
+	// The recorder samples completed stage bodies, not the VSyncs inside
+	// blocking dialog_animate(). Execute the SAME script/resource commands,
+	// using the existing text-skip path, without consuming TraceFrameInput,
+	// touching stage keys, ticking actors, or restoring any golden state.
+	for (int ticks=0; m_bRunning && ticks<100000; ++ticks) StepWithInput(128);
+	if (m_bRunning) throw std::runtime_error("Trace dialogue did not terminate");
+}
+
+void CDialogue::Run()
+{
+	const auto& gv=CGame::GVar();
+	// The pre-boss scroll/page gate belongs to Stage's std_update hook, not
+	// the VM: defeat and Extra's second boss call dialog_animate directly.
+	if (m_bRunning) return;
+	if (gv.m_playStage==4 && m_scene==1 && (gv.m_playDifficulty==0 || m_pStage->m_nContinueUsed))
+		LoadScript(true);
+	while (Separator(Peek())) Take();
+	if (Peek()<0 || Peek()==0x1a) return;
+	m_bRunning=true;
+	m_inBox=m_waiting=m_exitAfterWait=m_confirmHeld=m_waitReleased=false;
+	m_dialogBGFadeTimer=m_activeChara=m_charDelay=m_refreshFrames=m_shakeFrames=0;
+	m_fadeTarget=-1;
+	m_face[0]=m_face[1]=-1;
+	m_x=TEXT_X[0]; m_y=BOX_Y[0];
+	m_words[0].clear(); m_words[1].clear(); m_blits.clear();
+	m_pStage->m_curScrFade=100;
+	if (original::TraceReplayActive()) FinishTraceReplay();
+}
+}
