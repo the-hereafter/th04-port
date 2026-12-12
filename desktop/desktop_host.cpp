@@ -1131,7 +1131,6 @@ int wmain(int argc, wchar_t* argv[]) {
             exe_dir / L"assets",
             std::filesystem::current_path(),
             std::filesystem::current_path() / L"GENSO",
-            std::filesystem::path(L"C:\\Users\\admin\\Documents\\touhou04\u89e3\u5305\\GENSO"),
         };
         opt.asset_dir = exe_dir;
         for (const auto& dir : candidates) {

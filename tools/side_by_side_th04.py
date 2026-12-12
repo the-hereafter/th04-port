@@ -18,8 +18,8 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DOSBOX = Path(r"D:\touhou\东方旧作整合\dosbox-x\dosbox-x.exe")
-DEFAULT_GENSO = Path(r"C:\Users\admin\Documents\touhou04解包\GENSO")
+DEFAULT_DOSBOX: Path | None = None
+DEFAULT_GENSO: Path | None = None
 WM_COMMAND = 0x0111
 DIFF_FIELDS = ("px", "py", "ring_p", "score", "score_delta", "lives", "bombs",
                "power", "misses", "bombs_used", "playperf", "shot_hit_counter", "power_overflow")

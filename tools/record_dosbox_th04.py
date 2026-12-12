@@ -516,8 +516,8 @@ class LiveSampler:
         return [row]
 
 
-DEFAULT_DOSBOX = Path(r"D:\touhou\东方旧作整合\dosbox-x\dosbox-x.exe")
-DEFAULT_GENSO = Path(r"C:\Users\admin\Documents\touhou04解包\GENSO")
+DEFAULT_DOSBOX: Path | None = Path(os.environ["TH04_DOSBOX"]) if os.environ.get("TH04_DOSBOX") else None
+DEFAULT_GENSO: Path | None = Path(os.environ["TH04_GENSO"]) if os.environ.get("TH04_GENSO") else None
 CONFIG_NAME = "recorder_config.json"
 OUTPUT_DIR_NAME = "录像输出"
 GUIDE_GENSO = "请选择你的东方幻想乡 (GENSO) 游戏文件夹，需包含 MAIN.EXE"
@@ -744,8 +744,9 @@ def find_dosbox_exe(config: dict, kit_root: Path) -> Path | None:
         found = shutil.which(name)
         if found:
             candidates.append(Path(found))
+    if DEFAULT_DOSBOX is not None:
+        candidates.append(DEFAULT_DOSBOX)
     candidates += [
-        DEFAULT_DOSBOX,
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DOSBox-X" / "dosbox-x.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "DOSBox-X" / "dosbox-x.exe",
     ]
@@ -786,9 +787,9 @@ def main() -> int:
     kit_root = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser(description="Live PC-98 TH04 frame/input recorder for DOSBox-X")
     ap.add_argument("--dosbox", type=Path, default=None,
-                    help=f"DOSBox-X 可执行文件（默认自动查找，最后回退到 {DEFAULT_DOSBOX}）")
+                    help="DOSBox-X 可执行文件（默认自动查找，或通过环境变量 TH04_DOSBOX 指定）")
     ap.add_argument("--genso", type=Path, default=None,
-                    help=f"GENSO 文件夹（默认自动查找，最后回退到 {DEFAULT_GENSO}）")
+                    help="GENSO 文件夹（默认自动查找，或通过环境变量 TH04_GENSO 指定）")
     ap.add_argument("genso_folder", nargs="?", type=Path, default=None,
                     help="可选：把 GENSO 文件夹（或 MAIN.EXE）拖到 bat 上即可")
     ap.add_argument("--out", type=Path, default=None, help="Output JSONL path (defaults to traces/th04_live_<ts>.jsonl)")
@@ -861,7 +862,11 @@ def main() -> int:
                   "双击开始录制.bat 上。", file=sys.stderr)
             return 1
     else:
-        genso = genso or DEFAULT_GENSO
+        genso = (genso
+                 or resolve_genso_folder(kit_root / "GENSO")
+                 or resolve_genso_folder(repo_root / "GENSO")
+                 or resolve_genso_folder(config.get("genso"))
+                 or DEFAULT_GENSO)
         problem = genso_error(genso)
         if problem is not None:
             print(f"[错误] {problem}", file=sys.stderr)
@@ -875,7 +880,8 @@ def main() -> int:
         picked = pick_path("file", GUIDE_DOSBOX)
         dosbox = picked if picked and picked.is_file() else None
     if dosbox is None:
-        print(f"[错误] 找不到 dosbox-x.exe: {args.dosbox or DEFAULT_DOSBOX}", file=sys.stderr)
+        hint = str(args.dosbox or DEFAULT_DOSBOX or "请通过 --dosbox 或 TH04_DOSBOX 指定路径")
+        print(f"[错误] 找不到 dosbox-x.exe: {hint}", file=sys.stderr)
         if args.interactive:
             print("  小提示：下载 DOSBox-X 后把 dosbox-x.exe 放到本工具的 dosbox-x 文件夹里，"
                   "再双击 双击开始录制.bat 重新选择一次。", file=sys.stderr)

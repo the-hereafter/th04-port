@@ -4,7 +4,7 @@
 
 - **对应完整审计清单**：[th04-rec98-audit.html](th04-rec98-audit.html)（Pass 1–52 **ReC98 原版反汇编 100% 逐函数终审已完成**：`th04_main.asm` 323/323、`th04_maine.asm` 25/25、`th04/` 与 `Tupfile.lua` 全部非 DOS 硬件单元全覆盖；主清单共 `#1–#303` 条记录 / 299 条活跃静态差异）
 - **ReC98 参考基线**：`ReC98` 提交 `b6ba5b0`（`GAME=4` / TH04 构建路径）
-- **当前工作区**：`touhou_eagler/th04-port`（Batch 0–24 全量收口完成：主清单 `#1–#303` 及全部独立编号专项 `EB/LAS/EN/FX/WIN/RPY/PRA` 均已清零）
+- **当前工作区**：`th04-port`（Batch 0–24 全量收口完成：主清单 `#1–#303` 及全部独立编号专项 `EB/LAS/EN/FX/WIN/RPY/PRA` 均已清零）
 - **最新全量验证（Batch 20–24 全量收口后）**：
   - `cmake --build build --target th04-port`：**0 错误 0 警告**
   - `tools/check_parity_runtime.py`：**全绿通过**（`live0..live6` + `practice1/4/Ex` 字节级一致；`DEMO1..DEMO4` 全部 `3996/3996 miss=0` 且非 demo TST4 物理/RNG 完全一致；demo 拒存与 trace 初始化后恢复一致）

@@ -45,7 +45,7 @@ integer scaler. `maximize=true` makes the window big from the start;
 
 ```powershell
 python tools/build_recorder_kit.py                                                            # scripts+docs only
-python tools/build_recorder_kit.py --with-dosbox "D:/touhou/东方旧作整合/dosbox-x"   # + dosbox-x.exe/FREECG98.bmp
+python tools/build_recorder_kit.py --with-dosbox "D:/path/to/dosbox-x"              # + dosbox-x.exe/FREECG98.bmp
 # -> th04-port/dist/th04-recorder-kit/ and th04-port/dist/th04-recorder-kit.zip
 ```
 
