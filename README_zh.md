@@ -2,13 +2,13 @@
 
 [English](README.md) | 简体中文
 
-《東方幻想郷 〜 Lotus Land Story》（TH04）的现代 Windows 原生 C++17 移植版，基于 SDL3、OpenGL 与内置 YM2608（OPNA）PMD/EFC 音频合成器实现，并对照 [ReC98](https://github.com/nmlgc/ReC98)（`GAME=4`，提交 `b6ba5b0`）完成了 **100% 逐函数反汇编审计与全量收口**。
+《東方幻想郷 〜 Lotus Land Story》（TH04）的现代 Windows 原生 C++17 移植版，基于 SDL3、OpenGL 与内置 YM2608（OPNA）PMD/EFC 音频合成器实现。
 
 本仓库包含完整引擎源代码，**不分发任何原版商业游戏资源文件**；运行需自行提供合法拥有的原版 TH04 数据文件。
 
 ## 主要特性
 
-- **ReC98 100% 逐函数原版对齐**：已完成 `th04_main.asm`（323/323）、`th04_maine.asm`（25/25）及 `th04/` 全部 C++/ASM 模块逐函数审计并全量清零（278 项原版差异 + 24 项宿主/战斗/回放专项全部修复），覆盖共用敌弹模板、PC-98 四位硬件调色板阶梯、位面遮罩、四面半块光照、场地震动、Boss 双 VSync 大爆炸节拍、RNG 序列以及按难度切换的 `EYE0..4.CDG` 过场图。完整记录见 [docs/rec98-audit-status.md](docs/rec98-audit-status.md) 与 [docs/th04-rec98-audit.html](docs/th04-rec98-audit.html)。
+- **原版机制与演出细节**：游戏逻辑与关卡表现对照 [ReC98](https://github.com/nmlgc/ReC98)（`GAME=4`）逐项核对，覆盖共用敌弹模板、PC-98 四位调色板阶梯、位面遮罩、四面半块光照、场地震动、Boss 爆炸节拍、RNG 序列与 `EYE0..4.CDG` 过场图；详细对照记录见 [docs/rec98-audit-status.md](docs/rec98-audit-status.md) 与 [docs/th04-rec98-audit.html](docs/th04-rec98-audit.html)。
 - **完整流程与原版演出**：1–6 面 + Extra、全 8 位 Boss / 5 位中 Boss、灵梦 A/B 与魔理沙 A/B 射击与 Bomb、战前战后对话、好/坏结局、Staffroll、原版 `UDE.PI` 评价公式、`CONG00..14.PI` 通关图、音乐室，以及 `MIKO.CFG` / `GENSOU.SCR` 设置与成绩导入。
 - **实机演示与逐帧校验**：
   - 全部 4 段官方片头演示（`DEMO1.REC`–`DEMO4.REC`，共 15,984 帧）零失误通关，非 demo `TST4` 物理与 RNG 逐帧一致，并经 DOSBox-X 无损 ZMBV AVI 实机画面对照验证；
@@ -30,7 +30,7 @@
 
 ## 预编译版本
 
-可在 [Releases](../../releases) 页面下载 Windows x64 预编译压缩包（`th04-port-win64.zip`，包含引擎与运行库，不含原版游戏文件）。解压后将所需原版文件放入 `GENSO/` 目录，运行 `run_th04_port.bat` 或 `th04-port.exe` 即可。
+可在 [Releases](../../releases) 页面下载 Windows x64 预编译压缩包（`th04-port-win64.zip`，包含引擎与运行库，不含原版游戏文件）。解压后将所需原版文件放入 `GENSO/` 目录，运行 `双击开始游戏.bat` 或 `th04-port.exe` 即可。
 
 ## 从源码编译（Windows / MinGW-w64）
 

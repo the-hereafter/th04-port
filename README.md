@@ -2,13 +2,13 @@
 
 English | [简体中文](README_zh.md)
 
-A native C++17 desktop port of **Touhou 04: Lotus Land Story (東方幻想郷 〜 Lotus Land Story)**, audited function-by-function to **100% coverage** against [ReC98](https://github.com/nmlgc/ReC98) (`GAME=4`, commit `b6ba5b0`) and built on SDL3, OpenGL, built-in YM2608 (OPNA) PMD/EFC audio synthesis, and on-demand dynamic font rasterization.
+A native C++17 desktop port of **Touhou 04: Lotus Land Story (東方幻想郷 〜 Lotus Land Story)** built on SDL3, OpenGL, built-in YM2608 (OPNA) PMD/EFC audio synthesis, and on-demand dynamic font rasterization.
 
 This repository contains engine source code only and **redistributes no original retail game assets**.
 
 ## Highlights
 
-- **100% ReC98 Function-by-Function Parity Closure**: Every procedure across `th04_main.asm` (323/323), `th04_maine.asm` (25/25), and the `th04/` C++/ASM modules has been audited and aligned against ReC98 — covering shared enemy bullet templates, PC-98 4-bit hardware palette tones, bitplane masks, Stage 4 dirty-halftile lighting, playfield shake, dual-VSync boss explosion cadence, RNG streams, and difficulty-indexed `EYE0..4.CDG` eyecatches. See [docs/rec98-audit-status.md](docs/rec98-audit-status.md) and [docs/th04-rec98-audit.html](docs/th04-rec98-audit.html).
+- **PC-98 Behavior & Visual Details**: Gameplay logic and stage presentation are cross-checked against [ReC98](https://github.com/nmlgc/ReC98) (`GAME=4`), covering shared enemy bullet templates, PC-98 4-bit palette tones, bitplane masks, Stage 4 lighting, playfield shake, boss explosion timing, RNG streams, and difficulty-indexed `EYE0..4.CDG` eyecatches. Detailed notes live in [docs/rec98-audit-status.md](docs/rec98-audit-status.md) and [docs/th04-rec98-audit.html](docs/th04-rec98-audit.html).
 - **4/4 Official 1998 PC-98 Attract Demos Verified**: `DEMO1.REC`–`DEMO4.REC` all run through all **3,996 / 3,996 frames** (**15,984 consecutive frames** across Stages 1–4, Reimu A/B and Marisa A/B) with `miss=0` and bit-identical non-demo `TST4` physics/RNG parity, plus DOSBox-X lossless ZMBV AVI visual comparison.
 - **Complete Arcade & Ending Flow**: All 7 stages (Stages 1–6 + Extra), 8 bosses, 5 midbosses, Reimu A/B and Marisa A/B shot/bomb systems, Good/Bad endings, Staffroll, native TH04 `UDE.PI` Verdict scoring formula, `CONG00..14.PI` clear cards, and Music Room.
 - **Self-Contained Desktop Media Stack**:
