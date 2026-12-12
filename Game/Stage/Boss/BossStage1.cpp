@@ -106,6 +106,7 @@ void CBossStage1::Phase1()
 		shootInfo.shootOrigY = m_curY;
 		shootInfo.bulletBornType = 0; // BST_PELLET
 		shootInfo.bulletImg = 0;
+		shootInfo.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 		shootInfo.shootType = EST04_NWAY_ALLAROUND; // BG_RING
 		shootInfo.nWay = 16;
 		shootInfo.bulletSpeed = 64.0f;
@@ -171,6 +172,7 @@ void CBossStage1::Phase2Mode1()
 		ENEMY_SHOOT_INFO shootInfo = {};
 		shootInfo.bulletBornType = 0; // BST_PELLET
 		shootInfo.bulletImg = 0;
+		shootInfo.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 		shootInfo.shootOrigX = m_curX;
 		shootInfo.shootOrigY = m_curY;
 		shootInfo.shootType = EST04_NWAY_ALLAROUND; // BG_RING
@@ -262,6 +264,7 @@ void CBossStage1::Phase2Mode4()
 		ENEMY_SHOOT_INFO shootInfo = {};
 		shootInfo.bulletBornType = 0; // BST_PELLET
 		shootInfo.bulletImg = 0;
+		shootInfo.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 		shootInfo.shootOrigX = m_curX - 32.0f * 16.0f;
 		shootInfo.shootOrigY = m_curY;
 		shootInfo.shootType = EST04_NWAY_ALLAROUND; // BG_RING
@@ -290,7 +293,6 @@ void CBossStage1::TransitionPhase2To3()
 void CBossStage1::Phase2()
 {
 	// ReC98 th04_main.asm:20370-20427 (loc_19C10..loc_19C6F)
-	m_curImage = 132 + ((m_pStage->GetCurFrameCount() % 16) / 4);
 	switch (m_curMode)
 	{
 	case 0:
@@ -325,7 +327,6 @@ void CBossStage1::Phase2()
 void CBossStage1::Phase3()
 {
 	// ReC98 th04_main.asm:20430-20468 (loc_19C8A) & 20019-20137 (orange_19878)
-	m_curImage = 132 + ((m_pStage->GetCurFrameCount() % 16) / 4);
 	if (m_curMode == 0)
 	{
 		if (m_curPhaseFrame > 128)
@@ -368,6 +369,8 @@ void CBossStage1::Phase3()
 			shootInfo.nWay = (unsigned char)cnt;
 			shootInfo.bulletSpeed = 32.0f;
 
+			// th04_main.asm:20080 sets patnum before selecting the spawn type.
+			shootInfo.pelletPatnum = 52;
 			bool isCloud = ((original::Random() & 1) != 0);
 			shootInfo.bulletBornType = isCloud ? 2 : 0;
 			shootInfo.bulletImg = isCloud ? 52 : 0;
@@ -422,7 +425,6 @@ void CBossStage1::MoveTowardCenter()
 void CBossStage1::Phase4()
 {
 	// ReC98 th04_main.asm:20471-20564 (loc_19CF0) & 20144-20247 (orange_1998B)
-	m_curImage = 136 + ((m_pStage->GetCurFrameCount() % 16) / 4);
 	const float ox = m_curX + 8.0f * 16.0f;
 	const float oy = m_curY - 16.0f * 16.0f;
 
@@ -470,6 +472,7 @@ void CBossStage1::Phase4()
 			shootInfo.shootOrigY = oy;
 			shootInfo.bulletBornType = 0; // BST_PELLET
 			shootInfo.bulletImg = 0;
+			shootInfo.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 			shootInfo.shootType = EST00_SINGLE; // BG_SINGLE
 			shootInfo.bulletSpeed = 32.0f;
 			shootInfo.shootAngle = (float)m_bossAngle;
@@ -512,7 +515,7 @@ void CBossStage1::Phase4()
 		m_deathExplodeCenterX = m_curX;
 		m_deathExplodeCenterY = m_curY;
 		AddExplodeEffect(3, m_curX, m_curY); // ET_HORIZONTAL
-		m_curPhase = 0xfd;
+		m_curPhase = 5; // th04_main.asm:20559 INC _boss_phase, then off_19EB0[5]
 		m_curPhaseFrame = 0;
 		m_curMode = 0;
 		m_pStage->m_pSparkEffect->AddEffect(m_curX, m_curY, 8.0f * 16.0f, 48, true);
@@ -522,7 +525,7 @@ void CBossStage1::Phase4()
 void CBossStage1::Phase5()
 {
 	// ReC98 th04_main.asm:20567-20624 (loc_19DEB..loc_19E88)
-	if (m_curPhase != 0xfd)
+	if (m_curPhase != 5)
 	{
 		m_curPhaseFrame++;
 		DeathSequence(10);
@@ -553,8 +556,13 @@ void CBossStage1::Phase5()
 
 void CBossStage1::Step()
 {
+	// th04_main.asm:20365-20368,20621-20634: all six dispatch
+	// entries publish the target, even during the invulnerable entrance.
+	const bool publishTarget = m_curPhase <= 5;
 	SnapshotBackground();
-	m_bHitThisFrame = false;
+	// loc_19DEB does not call boss_hittest_shots. The last damage
+	// byte therefore still selects super_put_1plane throughout phase 5.
+	if (m_curPhase != 5) m_bHitThisFrame = false;
 	StepExplodeEffect();
 
 	switch (m_curPhase)
@@ -569,7 +577,7 @@ void CBossStage1::Step()
 
 	StepHPGauge(m_curHP, 3050);
 
-	if (m_curPhase >= 2 && m_curPhase <= 4)
+	if (publishTarget)
 	{
 		m_pStage->m_bHomingEnemyExist = true;
 		m_pStage->m_homingEnemyX = m_curX;
@@ -583,11 +591,26 @@ void CBossStage1::DrawBoss()
 	// Keep the actor's gameplay patnum untouched; animation is render-only.
 	if (m_bDrawBoss)
 	{
-		const int pat = m_curPhase < 2 ? m_curImage + (m_pStage->GetCurFrameCount() & 7) / 4 : m_curImage;
+		// th04_main.asm:7850-7969. Cels advance only in the renderer.
+		const int frame = m_pStage->GetCurFrameCount();
+		const int pat = m_curImage + (m_curPhase < 2 ? (frame & 7) / 4 :
+			m_curPhase < 0xfe ? (frame & 15) / 4 : 0);
 		if (auto* image = m_pStage->m_pStageRes->m_patternArray.LoadedImage(pat))
 		{
-			if (m_bHitThisFrame) m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(image, m_curX, m_curY);
-			else m_pStage->m_pStageRes->DrawStageObjectImage(image, m_curX, m_curY);
+			// Native coordinates use the 640x400 screen. The game surface
+			// can have additional margins around the (32,16) playfield.
+			const float x = float(m_pStage->m_playAreaUpperLeftX - 32 +
+				(int(m_curX) >> 4) + (m_curPhase < 2 ? 16 : 0));
+			const float y = float(m_pStage->m_playAreaUpperLeftY - 16 +
+				(int(m_curY) >> 4) - (m_curPhase < 2 ? 8 : m_curPhase < 0xfe ? 24 : 16));
+			if (m_bHitThisFrame && m_curPhase >= 2 && m_curPhase < 0xfe) {
+				const auto* rgb = m_pStage->m_pStageRes->m_palette + 45;
+				image->DrawColorMask(x,y,rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+			} else if (m_curPhase == 0xfe) {
+				// th04_main.asm:7955-7963 super_large_put doubles the
+				// 32px enemy-kill cel at the same top-left anchor.
+				image->Draw(x,y+image->m_height,1.0f,2.0f,true);
+			} else image->Draw(x,y);
 		}
 	}
 	if (m_curPhase == 0 && m_curPhaseFrame >= 192 && m_curPhaseFrame < 352)

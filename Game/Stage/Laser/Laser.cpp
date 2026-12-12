@@ -424,8 +424,7 @@ void CLaser::DrawTh04ThickLasers()
 		if (l.flag == TH04_TF_LINE)
 		{
 			const unsigned char *w = m_pStage->m_pStageRes->m_palette + 15 * 3;
-			m_pStage->m_pStageRes->DrawLine(cx, (float)oyPx * 16.0f, cx, 367.0f * 16.0f,
-				w[0] / 255.0f, w[1] / 255.0f, w[2] / 255.0f, 1.0f);
+			m_pStage->m_pStageRes->DrawWarningColumn(cxPx,oyPx,w);
 			continue;
 		}
 		const int r = l.radiusCur;

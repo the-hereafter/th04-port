@@ -105,3 +105,9 @@ redistribute it freely, subject to the zlib License terms.
 ================================================================================
 5. PMD Synthesizer (desktop/pmd_synth.cpp)
    SPDX-License-Identifier: AGPL-3.0-only
+
+================================================================================
+6. eagler-touhou (browser input and practice UI headers)
+   Source: https://github.com/Ritosa2333/eagler-touhou
+   Copyright (c) 2026 YomotsuHisami
+   License: MIT, reproduced in third_party/eagler-common/LICENSE

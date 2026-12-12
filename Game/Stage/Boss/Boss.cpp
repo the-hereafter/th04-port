@@ -110,7 +110,7 @@ void CBoss::AddDefeatScoreAndPopupNumbers(int n1280)
 	// ReC98 th04/main/boss/boss.hpp:13,16 & midboss/defeat.cpp:12-41:
 	// TH04 boss_score_bonus awards 1,280 internal units (12,800 displayed) per unit
 	// and clamps popup X to [0, 384px] before drawing Y.
-	m_pStage->AddScore(n1280*1280);
+	m_pStage->AddScore(static_cast<unsigned short>(n1280*1280)); // TH04 midboss/defeat.cpp: 16-bit product
 	for (int i=0;i<n1280;i++)
 	{
 		float drawX=std::clamp(m_curX-64.0f*16.0f+(float)(original::Random()%2048),0.0f,384.0f*16.0f);
@@ -300,7 +300,7 @@ void CBoss::DrawExplodeEffect()
 				const int top=(y>>4)+16-8;
 				if (left<=16 || left>=416 || top<=0 || top>=384)
 					continue;
-				m_pStage->m_pStageRes->DrawStageObjectImage(pImg,(float)x,(float)y);
+				m_pStage->m_pStageRes->DrawStageObjectImage(pImg,float((x>>4)*16),float((y>>4)*16));
 			}
 		}
 	if (m_bigExplodeEffect.flag!=0)
@@ -322,7 +322,7 @@ void CBoss::DrawExplodeEffect()
 			const int top=(y>>4)-16;
 			if (left<0 || left>384 || top<0 || top>336)
 				continue;
-			m_pStage->m_pStageRes->DrawStageObjectImage(pImg,(float)x+offX,(float)y+offY);
+			m_pStage->m_pStageRes->DrawStageObjectImage(pImg,float((x>>4)*16)+offX,float((y>>4)*16)+offY);
 		}
 	}
 }
@@ -407,26 +407,29 @@ void CBoss::DeathSequence(int n1000)
 	if (m_curPhase==0xff)
 	{
 		m_pStage->m_bHomingEnemyExist=false;
-		if (m_curPhaseFrame==1)
+		// ReC98 th04/main/boss/boss.cpp:248-359 tests phase_frame BEFORE
+		// incrementing. All callers here have already incremented it.
+		const int frame=m_curPhaseFrame-1;
+		// boss.cpp:248 defers tone 60 every PHASE_NONE update, even
+		// when bomb_update_and_render overrode it on the previous frame.
+		m_pStage->m_curScrFade=60;
+		if (frame==0)
 		{
-			// GAME=4 boss_defeat_update defers 60; dialog_pre overrides it with 100 on entry.
-			m_pStage->m_curScrFade=60;
 			original::Stats().graze+=m_pStage->m_curNGraze;
 			if (CGame::GVar().m_playStage!=5)
 				m_pStage->m_pDialogue->Run();
-			return;
-		}
-		if (m_curPhaseFrame==2) {
+			// The blocking dialogue and tally share a body. For interactive
+			// play, FinishFrame advances the tally only after dialogue returns.
 			// ReC98 th04/main/boss/boss.cpp:261-267 & th04_main.asm:1033-1048:
 			// Stage 5 bad ending skips tally and runs end_game_bad (KAJA_SONG_FADE(4) + palette_black_out(16)).
 			if (CGame::GVar().m_playStage==4 &&
 				(CGame::GVar().m_playDifficulty==0 || m_pStage->m_nContinueUsed>0)) {
-				m_pStage->SetQuitPaletteBlackOut(STAGE_END_CLEAR,16,4);
+				m_badEndPending=true;
 				return;
 			}
 			m_pStage->m_pSummary->Run();
 		}
-		if (m_curPhaseFrame==416) {
+		if (frame==416) {
 			// ReC98 th04/main/boss/boss.cpp:320-346 & th04_main.asm:1012-1027:
 			// Stage 6 clear immediately calls end_game() at BDF_FADEOUT (frame 416)
 			// with KAJA_SONG_FADE(4) + palette_black_out(16) without waiting for score roll.
@@ -435,15 +438,11 @@ void CBoss::DeathSequence(int n1000)
 				m_pStage->SetQuitPaletteBlackOut(STAGE_END_CLEAR,16,4);
 				return;
 			}
-			if (m_pStage->m_drawScore<m_pStage->m_curScore)
-				m_curPhaseFrame--;
-			else
-			{
-				m_pStage->m_pTextOverlay->SetMode(TEXT_OVERLAY_STAGE_FADE_OUT);
-				m_pStage->m_pSummary->Stop();
-			}
+			// Unpaid score carries into the next stage in TH04.
+			m_pStage->m_pTextOverlay->SetMode(TEXT_OVERLAY_STAGE_FADE_OUT);
+			CPMDPlayer::FadeOut(10);
 		}
-		if (m_curPhaseFrame==488)
+		if (frame==488)
 			m_pStage->SetQuit(STAGE_END_CLEAR);
 	}
 }

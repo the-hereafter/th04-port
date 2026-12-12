@@ -15,7 +15,7 @@ class CMusicRoom : public CScheme {
     bool m_quit = false, m_playFailed = false, m_exitFadeRequested = false;
     unsigned short m_lastKey = 0;
 
-    unsigned Random();
+    static unsigned Random();
     void ResetPolygon(Polygon& polygon, bool initial);
     void Input(unsigned short held);
     void LoadComment(int track);
@@ -25,6 +25,7 @@ class CMusicRoom : public CScheme {
 
 public:
     ~CMusicRoom() override;
+    static void BeginOP();
     static bool Available();
     bool Initialize();
     int Step() override;

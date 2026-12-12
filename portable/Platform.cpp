@@ -69,9 +69,13 @@ void CGameWindow::ToggleFullScreen(){
 bool CPMDPlayer::LoadPMDData(unsigned char* data,int size){
  if(!CGame::s_pCurGame||!data||size<=0)return false;
 #ifdef __EMSCRIPTEN__
- auto& game=*CGame::s_pCurGame;
- for(auto* dat:{&game.m_modDat,&game.m_th5Dat1,&game.m_th5Dat2})for(int i=0;i<dat->NFile();i++)if(dat->GetChildFileContentPointer(i)==data){web::MusicTrack(dat->GetChildFileName(i).c_str());return true;}
- return true;
+ if(size>65536)return false;
+ return EM_ASM_INT({
+  const audio=Module['eaglerAudio'];
+  if(!audio)return 0;
+  audio.song(HEAPU8.slice($0,$0+$1));
+  return 1;
+ },data,size)!=0;
 #else
  return th04_desktop::LoadPmdSong(data,size);
 #endif
@@ -107,7 +111,10 @@ void SampleUIKeys(){if(!ImGui::GetCurrentContext())return;BYTE keys[256];ReadKey
  io.KeyAlt=io.KeySuper=false;
 }
 void SampleKeys(BYTE* scans){BYTE keys[256];ReadKeys(keys);
- memset(scans,0,256);scans[DIK_UP]=keys[VK_UP];scans[DIK_DOWN]=keys[VK_DOWN];scans[DIK_LEFT]=keys[VK_LEFT];scans[DIK_RIGHT]=keys[VK_RIGHT];scans[DIK_Z]=keys['Z']|keys[VK_SPACE];scans[DIK_X]=keys['X'];scans[DIK_LSHIFT]=keys[VK_SHIFT]|keys[VK_LSHIFT]|keys[VK_RSHIFT];scans[DIK_LCONTROL]=keys[VK_CONTROL]|keys[VK_LCONTROL]|keys[VK_RCONTROL];scans[DIK_ESCAPE]=keys[VK_ESCAPE];scans[DIK_RETURN]=keys[VK_RETURN];scans[DIK_Q]=keys['Q'];scans[DIK_R]=keys['R'];scans[DIK_P]=keys['P'];
+ memset(scans,0,256);
+ scans[DIK_NUMPAD7]=keys[103];scans[DIK_NUMPAD9]=keys[105];
+ scans[DIK_NUMPAD1]=keys[97];scans[DIK_NUMPAD3]=keys[99];
+ scans[DIK_UP]=keys[VK_UP];scans[DIK_DOWN]=keys[VK_DOWN];scans[DIK_LEFT]=keys[VK_LEFT];scans[DIK_RIGHT]=keys[VK_RIGHT];scans[DIK_Z]=keys['Z']|keys[VK_SPACE];scans[DIK_X]=keys['X'];scans[DIK_LSHIFT]=keys[VK_SHIFT]|keys[VK_LSHIFT]|keys[VK_RSHIFT];scans[DIK_LCONTROL]=keys[VK_CONTROL]|keys[VK_LCONTROL]|keys[VK_RCONTROL];scans[DIK_ESCAPE]=keys[VK_ESCAPE];scans[DIK_RETURN]=keys[VK_RETURN];scans[DIK_Q]=keys['Q'];scans[DIK_R]=keys['R'];scans[DIK_P]=keys['P'];
 }
 void MusicTrack(const char* name){
 #ifdef __EMSCRIPTEN__

@@ -213,9 +213,10 @@ void CItem::Draw()
 			}
 		}
 	for (int i=0;i<ITEM_N_RECORD;i++)
-		if (m_item[i].flag==1)
+		// ReC98 th04/main/item/render.asm:15-25, clip before SAR.
+		if (m_item[i].flag==1 && m_item[i].curY>-8*16)
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_item[i].imgIdx),
-										   m_item[i].curX,m_item[i].curY);
+										   float((int(m_item[i].curX)>>4)*16),float((int(m_item[i].curY)>>4)*16));
 }
 
 }

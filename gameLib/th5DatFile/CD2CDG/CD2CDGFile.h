@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 namespace th5w{
 
@@ -34,7 +35,8 @@ public:
 	__forceinline int NSprite() {return m_nFile;}
 	__forceinline int GetWidth() {return m_width;}
 	__forceinline int GetHeight() {return m_height;}
-	bool ExtractImage(unsigned char *outBuf, int recordIdx,unsigned char *palette);
+	bool ExtractImage(unsigned char *outBuf, int recordIdx,unsigned char *palette,
+		std::vector<unsigned char>* orBits=nullptr);
 
 public:
 	CCD2CDGFile(unsigned char *content,int contentLen);

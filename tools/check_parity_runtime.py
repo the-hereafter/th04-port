@@ -62,6 +62,24 @@ def main():
         assert recorded[0]['ring_crc32'] == zlib.crc32(ring), name
         print(name, 'TST4 record/playback byte-identical:', len(recorded) - 1, 'bodies')
 
+    # Use virtual keys, not a synthetic replay word. This exercises the
+    # platform scan-code conversion and the real input collector (#219).
+    keypad = [(103, 0x100, -48, -48), (105, 0x200, 48, -48),
+              (97, 0x400, -48, 48), (99, 0x800, 48, 48)]
+    keys = []
+    for i, (vk, _, _, _) in enumerate(keypad):
+        keys += ['--key', f'{160+3*i}-{162+3*i}:{vk}']
+    path = out / 'keypad.rpy'
+    recorded = run('keypad', ['--stage', 0, '--save-replay', path, *keys], 180)
+    for _, bit, dx, dy in keypad:
+        indices = [i for i, row in enumerate(recorded) if row['key_det'] == bit]
+        assert len(indices) == 2, (bit, indices)
+        for i in indices:
+            delta = tuple(recorded[i][k] - recorded[i-1][k] for k in ('px','py'))
+            assert delta == (dx, dy), (bit, delta)
+    assert recorded == run('keypad_play', ['--replay-file', path, '--replay-stage', 0], 180)
+    print('Independent keypad diagonals and replay passed')
+
     # Replay container identity comes from this build's genuine saved file.
     identity = (out / 'live0.rpy').read_bytes()[:24]
     fields = ('frame', 'px', 'py', 'power', 'score', 'score_delta', 'ring_p', 'ring_crc32',

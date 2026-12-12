@@ -86,6 +86,8 @@ typedef struct strENEMY_SHOOT_INFO{
 	unsigned char specialMoveVar;
 	bool fromStageScript=false;
 	bool forceBullet16Pool=false;
+	// BST_PELLET can carry a nonzero template patnum independently of its pool.
+	unsigned char pelletPatnum=0;
 }ENEMY_SHOOT_INFO;
 
 class CStage;
@@ -113,6 +115,7 @@ protected:
 	ENEMY_BULLET m_bullets[ENEMY_BULLET_N_RECORD];
 	int m_pelletRenderSlots[ENEMY_BULLET_N_RECORD_DOT];
 	int m_pelletRenderCount = 0;
+	bool m_drawPelletsAsSprites = false;
 protected:
 	CStage *m_pStage;
 	unsigned char m_templateSpreadAngle;
@@ -131,6 +134,9 @@ public:
 	ENEMY_SHOOT_INFO& SharedTemplate() { return m_sharedTemplate; }
 	const ENEMY_SHOOT_INFO& SharedTemplate() const { return m_sharedTemplate; }
 	void RestoreTemplate(const ENEMY_SHOOT_INFO& info);
+	unsigned char TemplatePatnum() const {
+		return m_sharedTemplate.bulletImg ? m_sharedTemplate.bulletImg : m_sharedTemplate.pelletPatnum;
+	}
 	void Step();
 	void Draw();
 	void TuneEnemyShootInfo(ENEMY_SHOOT_INFO *pInfo);

@@ -44,7 +44,6 @@ class CEnding : public CScheme
 	int m_tone=100,m_fadeTarget=100,m_fadeStart=100,m_fadeInterval=1,m_fadeClock=0;
 	bool m_fadeActive=false,m_fadeAligned=false;
 	int m_pendingTone=-1;
-	int m_musicFade=0,m_musicFadeTotal=0;
 	bool m_musicLoaded=false;
 
 	std::array<Image,2> m_staffBackgrounds;

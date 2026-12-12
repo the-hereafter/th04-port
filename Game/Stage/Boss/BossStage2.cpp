@@ -155,7 +155,8 @@ void Explosions::DrawMidboss(CStageResource& res, int frame, int pat, float cx, 
 		const float x = cx + original::math::X(angle + i * 16, radius);
 		const float y = cy + original::math::Y(angle + i * 16, radius);
 		if (x > -16 * P && x < 400 * P && y > -16 * P && y < 384 * P)
-			DrawPattern(res, pat, x + 16 * P, y + 16 * P, false);
+			DrawPattern(res, pat, float(((int(x) >> 4) + 16) * P),
+				float(((int(y) >> 4) + 16) * P), false);
 	}
 }
 
@@ -210,14 +211,14 @@ void CBossStage2::Initialize()
 	m_velX = m_velY = 0;
 	m_curHP = m_curPhaseEndHP = HP;
 	m_curPhase = m_curPhaseFrame = m_curMode = m_nModeChange = 0;
-	m_curImage = 146;
+	// Kurumi uses a relative pose in _boss_sprite until the big explosion.
 	m_bossDmgAreaHalfWidth = m_bossDmgAreaHalfHeight = 24 * P;
 	m_lastDrawnHP = m_HPLostThisFrame = 0;
 	m_bTimeoutPhaseEnd = m_bDrawBoss = true;
 	m_bHitThisFrame = m_bSuccessDefeat = false;
 	m_explosions = {};
 	m_rays = {};
-	m_pose = m_turnParity = 0;
+	m_curImage = m_turnParity = 0;
 	m_orbitAngle = 192;
 	constexpr int intervals[] = {255, 128, 32, 8};
 	m_spreadInterval = intervals[std::clamp(int(CGame::GVar().m_playDifficulty), 0, 3)];
@@ -301,15 +302,16 @@ void CBossStage2::RayAttack(bool repeated)
 {
 	const int f = m_curPhaseFrame;
 	const bool left = m_curMode != 2, right = m_curMode != 1;
-	if (f == 16) m_pose = left && right ? 10 : left ? 8 : 9;
+	if (f == 16) m_curImage = left && right ? 10 : left ? 8 : 9;
 	if (f == 48) {
-		// ReC98 th04_main.asm:18783-18798: right shrinking circle before left in dual mode.
-		if (right) Circle(m_curX + 12 * P, m_curY - 10 * P, 15, false);
+		// ReC98 th04_main.asm:18783 and 19075: repeated rays allocate circles in reverse order.
+		if (right && !repeated) Circle(m_curX + 12 * P, m_curY - 10 * P, 15, false);
 		if (left) Circle(m_curX - 12 * P, m_curY - 10 * P, 15, false);
+		if (right && repeated) Circle(m_curX + 12 * P, m_curY - 10 * P, 15, false);
 		m_pStage->m_bPlaySound[8] = true;
 	}
 	if (f == 64) {
-		m_pose = 0;
+		m_curImage = 0;
 		const int offset = repeated ? 0 : (original::Random() & 15);
 		// ReC98 th04_main.asm:18805: right ray before left in normal dual mode.
 		if (!repeated) {
@@ -328,6 +330,7 @@ void CBossStage2::RayAttack(bool repeated)
 		const int count = repeated ? (left && right ? 6 : 12) : (left && right ? 8 : 16);
 		auto& bt = m_pStage->m_pEnemyBullet->SharedTemplate();
 		bt = Bullet(m_curX, m_curY, EST05_NWAY_ALLAROUND_TO_CHARA, OutlinedBlue, 0, 32, count);
+		m_pStage->m_pEnemyBullet->SetTemplateAngle(0); // th04_main.asm:18828
 		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&bt);
 		if (StepRays()) {
 			m_curPhaseFrame = 0;
@@ -367,6 +370,7 @@ void CBossStage2::AttackCycle(bool repeated)
 				return;
 			}
 			auto b = Bullet(m_curX, m_curY, EST04_NWAY_ALLAROUND, 0, original::Random(), 16, 22);
+			b.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&b);
 			for (int i = 0; i < std::min(m_nModeChange, 5); ++i) {
 				m_pStage->m_pEnemyBullet->Shoot(&b, false, false);
@@ -387,7 +391,7 @@ void CBossStage2::AttackCycle(bool repeated)
 void CBossStage2::TurningRings()
 {
 	MoveOnEllipse(-1);
-	m_pose = m_orbitAngle > 128 ? 4 : 6;
+	m_curImage = m_orbitAngle > 128 ? 4 : 6;
 	if (m_pStage->GetCurFrameCount() % 57 != 0) return;
 	auto b = Bullet(m_curX, m_curY, EST05_NWAY_ALLAROUND_TO_CHARA, OutlinedBlue, original::Random(), 48, 16);
 	b.bulletMoveType = EBMT02_SLOW_DOWN_THEN_TURN;
@@ -430,6 +434,7 @@ void CBossStage2::FinalStacks()
 	if (f % m_spreadInterval == 0) {
 		m_stackSpeed = 32 + (original::Random() & 15);
 		b = Bullet(x, y, EST03_NWAY_TO_CHARA, 0, 0, m_stackSpeed, 5);
+		b.pelletPatnum = DirectionalBlue; // th04_main.asm:19168,19227
 		b.nWayUnitAngle = 9;
 		bullets->TuneEnemyShootInfo(&b);
 		bullets->Shoot(&b, true);
@@ -507,7 +512,7 @@ void CBossStage2::Step()
 			if (f > 64) {
 				m_curPhaseFrame = 0;
 				m_curMode = 1;
-				m_pose = 12;
+				m_curImage = 12;
 				m_orbitAngle = 128;
 			}
 			MoveToCenter();
@@ -572,10 +577,10 @@ void CBossStage2::DrawBoss()
 {
 	auto& res = *m_pStage->m_pStageRes;
 	const int sf = m_pStage->GetCurFrameCount();
-	int pat = m_curPhase == 0xfe ? m_curImage : 146 + m_pose;
+	int pat = m_curPhase == 0xfe ? m_curImage : 146 + m_curImage;
 	if (m_curPhase < 0xfe) {
-		if (m_curPhase < 2 || m_pose == 0 || m_pose == 12) pat += (sf % 16) / 4;
-		else if (m_pose == 4 || m_pose == 6) pat += (sf % 8) / 4;
+		if (m_curPhase < 2 || m_curImage == 0 || m_curImage == 12) pat += (sf % 16) / 4;
+		else if (m_curImage == 4 || m_curImage == 6) pat += (sf % 8) / 4;
 	}
 	if (m_curPhase == 0xfe) {
 		// boss_defeat_update -> kurumi_fg_render's

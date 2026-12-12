@@ -303,7 +303,13 @@ void CBackground::Step()
 			const auto* std=m_pStage->m_pStageRes->m_pStageStd;
 			m_curSpeed=m_speedCursor<std->m_nBGScroolSpeed
 				? std->m_pBGScrollSpeedArray[m_speedCursor] : 0;
-			if (!m_curSpeed) m_scrollLine=0;
+			if (!m_curSpeed) {
+				// ReC98 th04_main.asm:1103-1113. The terminal speed byte
+				// resets scroll_line without loading the next row. Keep
+				// the last displayed position, but preserve scroll_last_delta.
+				m_scrollLine=0;
+				m_curPos=m_renderPos;
+			}
 		}
 	}
 	if (m_stage4CarpetStepped)

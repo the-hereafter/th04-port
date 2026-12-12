@@ -67,6 +67,7 @@ protected:
 
 protected:
 	bool m_bTimeoutPhaseEnd;
+	bool m_badEndPending=false;
 	int m_curMode;
 	int m_nModeChange;
 

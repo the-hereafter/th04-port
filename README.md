@@ -2,9 +2,11 @@
 
 English | [简体中文](README_zh.md)
 
-A native C++17 desktop port of **Touhou 04: Lotus Land Story (東方幻想郷 〜 Lotus Land Story)** built on SDL3, OpenGL, built-in YM2608 (OPNA) PMD/EFC audio synthesis, and on-demand dynamic font rasterization.
+A C++17 port of **Touhou 04: Lotus Land Story (東方幻想郷 〜 Lotus Land Story)** for Windows and WebAssembly. Both versions use the original game archives, synthesize PMD/EFC audio with YM2608 (OPNA) emulation, and rasterize fonts on demand.
 
 This repository contains engine source code only and **redistributes no original retail game assets**.
+
+[Windows build](#build) · [Browser build](#browser-build) · [Comparison tools](tools/audit/README.md) · [Stage 6 and Extra results](tools/audit/fix-results.md)
 
 ## Highlights
 
@@ -18,6 +20,17 @@ This repository contains engine source code only and **redistributes no original
 - **Built-in Practice & Deterministic Replay Tools**: Integrated `thprac`-style Practice Mode with section warps across all stages, runtime HUD/hitbox/FPS controls, atomic saves, and native TH04 Replay (`TST4` + cross-stage `TCR4` carryover) recording/playback.
 - **Verification Tooling**: `tools/` includes DOSBox-X memory recording (`record_dosbox_th04.py`), trace comparison (`diff_trace.py`), live side-by-side emulator/port viewer (`side_by_side_th04.py`), and frame-by-frame visual diffing (`diff_visual.py`).
 - **Native Asset & Save Compatibility**: Loads original TH04 archives (`東方幻想.郷` and `幻想郷ED.DAT`) and imports settings/high scores from `MIKO.CFG` and `GENSOU.SCR` when present.
+
+## Browser build
+
+With an activated Emscripten SDK, Node.js and Python 3, run these commands from the repository root.
+
+```powershell
+node scripts/build-eagler.mjs
+python scripts/serve-web.py
+```
+
+Open [the local page](http://127.0.0.1:8044/), select or drop the two retail archives listed below, then start the game. Browser storage is scoped to the site and port. See the [Web guide](docs/web.md) for audio, storage and deployment details.
 
 ## Prerequisites
 
@@ -60,6 +73,10 @@ To run the full 4-demo attract cycle (`DEMO1..4.REC`, 15,984 gameplay frames) an
 .\build\th04-port.exe --assets "C:\path\to\GENSO" --trace --smoke-frames 20500
 ```
 
+## Verification
+
+Run `python -B -m unittest discover -s tools` with NumPy installed. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also require local retail files and a reference recording. The [stage comparison guide](tools/audit/README.md) describes the separate DOSBox-X capture workflow.
+
 ## Controls
 
 | Key | Action |
@@ -75,6 +92,8 @@ To run the full 4-demo attract cycle (`DEMO1..4.REC`, 15,984 gameplay frames) an
 | `Tab` | Toggle in-game Practice info |
 
 ## License & References
+
+- Shared browser input and practice headers come from [eagler-touhou](https://github.com/Ritosa2333/eagler-touhou). See the [bundled MIT license](third_party/eagler-common/LICENSE).
 
 - Licensed under **GNU General Public License v3.0** — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 - PC-98 behavioral reference: [nmlgc/ReC98](https://github.com/nmlgc/ReC98).

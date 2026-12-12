@@ -1,6 +1,10 @@
+#ifdef TH04_DETAIL_AUDIT
+#include "../DetailAudit.h"
+#endif
 #include "BossStage6.h"
 #include "BossStage5.h" // Shared Yuuka sprite and charge-effect adapters
 #include "../Stage.h"
+#include "../Background/Background.h"
 #include "../CharaBullet/CharaBullet.h"
 #include "../../Game.h"
 #include "../../Practice/Practice.h"
@@ -69,6 +73,10 @@ void CBossStage6::Shoot(float x, float y, int pat, int group, int count, int spe
 	b.shootOrigY = y;
 	b.shootType = group;
 	b.bulletImg = pat;
+	// The gravity pattern writes SMALL_BALL_RED for both spawn types
+	// (th04_main.asm:21762). Spin pellets keep the preceding template.
+	if (!pat) b.pelletPatnum = motion == EBMT09_SPEED_UP_VERTICAL || m_curPhase == 16
+		? SmallRed : m_pStage->m_pEnemyBullet->TemplatePatnum();
 	b.bulletBornType = born;
 	b.shootAngle = angle & 255;
 	b.bulletSpeed = speed & 255;
@@ -204,8 +212,10 @@ void CBossStage6::Charge(int firstFrame, int layout)
 	const float otherY = shoulders ? y : m_cloneY + 32 * P;
 	auto& res = *m_pStage->m_pStageRes;
 	if (f == 16) {
+		// loc_1A981 starts with the last gather centre (left shoulder).
+		if (shoulders) th04boss::ShrinkCircle(res, *m_pStage->m_pCircle, otherX, otherY);
 		th04boss::ShrinkCircle(res, *m_pStage->m_pCircle, x, y);
-		if (shoulders || twin) th04boss::ShrinkCircle(res, *m_pStage->m_pCircle, otherX, otherY);
+		if (twin) th04boss::ShrinkCircle(res, *m_pStage->m_pCircle, otherX, otherY);
 		return;
 	}
 	if (f == 0) Sound(8);
@@ -376,11 +386,13 @@ void CBossStage6::ShieldAttack()
 			if (sf & 1) Shoot(m_curX, m_curY, RedBall, EST04_NWAY_ALLAROUND, 8, 144, m_bulletAngle, 0, 2, false, true);
 			if (sf % 4 == 0) Sound(3);
 			if (f >= 112 && f < 136) m_bulletAngle = (m_bulletAngle + m_angle) & 255;
+			if (f >= 112) m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle));
 		} else m_curImage = 146;
 		Charge(16, 3);
 		if (f == 48) {
 			m_bulletAngle = (16 + vector::Angle(int(m_curY - m_pStage->m_pChara->GetCurY()),
 			                                  int(m_curX - m_pStage->m_pChara->GetCurX()))) & 255;
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle)); // loc_1B13C
 			m_angle = m_rank ? ((Random() & 1) ? 1 : -1) : 0;
 		}
 		if (f == (m_rank >= 2 ? 156 : 144)) { m_curPhaseFrame = 0; m_curMode = -1; }
@@ -537,8 +549,7 @@ void CBossStage6::Defeat()
 	m_curPhase = 0xfe;
 	m_curPhaseFrame = 0;
 	m_curImage = 4;
-	m_bDrawBoss = false;
-	m_pStage->m_pLaser->ClearTh04ThickLasers();
+	// The transition still dispatches the final beam update in CStage.
 	Sound(15);
 	Sound(12);
 	m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
@@ -551,6 +562,12 @@ void CBossStage6::Defeat()
 
 void CBossStage6::StepBackgroundPreActor()
 {
+	// TH04 boss.cpp:222-234 switches the bombing callback to tiles_render_all
+	// during the first big-explosion update, after this frame's background.
+	// Capture the dispatch here since StepBomb may end the bomb before Draw.
+	m_drawBombTiles = m_pStage->m_bInCharaBomb &&
+		((m_curPhase == 0xfe && m_curPhaseFrame > 0) || m_curPhase == 0xff);
+	if (m_drawBombTiles) return;
 	// yuuka6_bg_render: sample phase/frame before any actor changes them.
 	SnapshotBackground();
 	m_checkerDrawOffset = m_checkerOffset;
@@ -568,7 +585,7 @@ void CBossStage6::Step()
 	m_lastX = m_curX;
 	m_lastY = m_curY;
 	m_bHitThisFrame = m_cloneHit = false;
-	m_explosions.Step();
+	if (m_curPhase < 0xfe) m_explosions.Step();
 	switch (m_curPhase) {
 	case 0:
 		GetDmgOffAndCrashChara();
@@ -716,6 +733,7 @@ void CBossStage6::Step()
 			(toneFrame >= 8 && toneFrame < 16 ? 196 - toneFrame * 6 : 100);
 		if (m_curPhaseFrame % 8 == 0 && ++m_curImage == 12) {
 			m_curPhase = 0xff;
+			m_bDrawBoss = false;
 			m_curPhaseFrame = 0;
 			m_pStage->m_pChara->m_bBombDisabled = true;
 		}
@@ -728,12 +746,14 @@ void CBossStage6::Step()
 	}
 	// ReC98 th04_main.asm:22979-23011: on the frame phase 17 transitions to 0xfe,
 	// crosses and safety circle still update once before boss_defeat_update takes over next frame.
-	if (m_curPhase < 0xfe || (m_curPhase == 0xfe && m_curPhaseFrame == 0)) {
+	// th04_main.asm:22979-23011 jumps to the normal update tail once.
+	const bool runTail = m_curPhase < 0xfe || (m_curPhase == 0xfe && m_curPhaseFrame == 0);
+	if (runTail) {
 		StepCrosses();
 		StepSafetyCircle();
 		StepHPGauge(m_curHP, HP);
 	}
-	m_pStage->m_bHomingEnemyExist = m_curPhase < 0xfe;
+	m_pStage->m_bHomingEnemyExist = runTail;
 	m_pStage->m_homingEnemyX = m_curX;
 	m_pStage->m_homingEnemyY = m_curY;
 }
@@ -779,6 +799,7 @@ void CBossStage6::StepBackground()
 		m_bgBlue = pulse * 3 / 2;
 		m_bgFinalBlue = pulse == 127;
 	}
+	m_pStage->m_pStageRes->SetGlobalPalette0(m_bgRed, m_bgGreen, m_bgBlue);
 	const auto toggle = [&]() { if (m_bgClock == 255) m_bgState ^= 1; };
 	const auto advance = [&](int state, int speed) {
 		m_bgState = state; m_bgClock = 255; m_bgPattern = 120; m_bgSpeed = speed;
@@ -861,6 +882,18 @@ void CBossStage6::StepBackground()
 void CBossStage6::DrawBoss()
 {
 	auto& res = *m_pStage->m_pStageRes;
+	// yuuka6_fg_render precedes the player shots (MAIN:387-400).
+	if (m_curPhase == 0xfe) {
+		// MAIN:8171-8185. super_zoom starts at the upper left, whereas
+		// C2DImage::Draw scales about the lower edge in GL coordinates.
+		if (auto* img = res.m_patternArray.LoadedImage(m_curImage)) {
+			constexpr int scale = 3;
+			const int left = m_pStage->m_playAreaUpperLeftX + (int(m_curX) >> 4) - 48;
+			const int top = m_pStage->m_playAreaUpperLeftY + (int(m_curY) >> 4) - 48;
+			img->Draw(float(left), float(top + (scale - 1) * img->m_height), 1, scale);
+		}
+		return;
+	}
 	const int sf = m_pStage->GetCurFrameCount();
 	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, m_curX + 8 * P, m_curY - 8 * P);
 	if (m_curImage) {
@@ -869,7 +902,7 @@ void CBossStage6::DrawBoss()
 				const float left = x + (i ? 32 : -16) * P, top = y - 32 * P;
 				if (!flash) th04boss::PutPattern(res, m_curImage + i, left, top);
 				else if (auto* img = res.m_patternArray.LoadedImage(m_curImage + i))
-					res.DrawStageObjectImageRedMask(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P);
+					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02);
 			}
 		};
 		// ReC98 th04_main.asm:8208: consume hit state and flip parity on render.
@@ -908,19 +941,20 @@ void CBossStage6::DrawBoss()
 
 void CBossStage6::DrawSpecialBullet()
 {
-	auto& res = *m_pStage->m_pStageRes;
-	if (m_curPhase == 0xfe) {
-		if (auto* img = res.m_patternArray.LoadedImage(m_curImage))
-			img->Draw(m_pStage->m_playAreaUpperLeftX + m_curX / P - 48,
-			          m_pStage->m_playAreaUpperLeftY + m_curY / P - 48, 1, 3);
-	}
-	m_explosions.Draw(res);
+	// MAIN:8176,8186 branch to 11D92 past both ring renderers at
+	// 11D86. The big defeat cel has already been drawn by DrawBoss.
+	if (m_curPhase < 0xfe) m_explosions.Draw(*m_pStage->m_pStageRes);
 }
 
 void CBossStage6::DrawBackground()
 {
+	if (m_drawBombTiles) {
+		m_pStage->m_pBackground->Draw();
+		return;
+	}
 	auto& res = *m_pStage->m_pStageRes;
-	const auto* blue = res.m_palette + 3;
+	const auto* palette = res.DisplayPalette();
+	const auto* blue = palette + 3;
 	const bool checker = m_backgroundPhase >= 1 && m_backgroundPhase < 0xfe && (m_backgroundPhase != 1 || m_backgroundFrame >= 32);
 	res.ClearPlayArea(blue[0] / 255.f, blue[1] / 255.f, blue[2] / 255.f);
 	if (checker) {
@@ -930,11 +964,16 @@ void CBossStage6::DrawBackground()
 			if (bottom <= y) continue;
 			for (int x = ((row + 1) & 1) * 32; x < W; x += 64)
 				res.DrawRectangle(x * P, y * P, 32 * P, (bottom - y) * P,
-				                  m_bgRed / 255.f, m_bgGreen / 255.f, m_bgBlue / 255.f, true);
+				                  CStageResource::Palette4To8(palette[0] >> 4) / 255.f,
+				                  CStageResource::Palette4To8(palette[1] >> 4) / 255.f,
+				                  CStageResource::Palette4To8(palette[2] >> 4) / 255.f, true);
 		}
 	}
 	if (m_backgroundPhase == 1 && res.m_pStageBB) {
-		const auto* white=res.m_palette+15*3;
+#ifdef TH04_DETAIL_AUDIT
+		detail_audit::emit(12,m_backgroundFrame/4,15);
+#endif
+		const auto* white=palette+15*3;
 		res.DrawPlayAreaMask(res.m_pStageBB->GetMaskPtr(m_backgroundFrame / 4),
 			white[0]/255.f, white[1]/255.f, white[2]/255.f);
 		return;
@@ -953,7 +992,11 @@ void CBossStage6::DrawBackground()
 	for (unsigned i = 0; i < m_shapes.size(); ++i) {
 		const auto& s = m_shapes[i];
 		if (auto* img = res.m_patternArray.LoadedImage(m_bgPattern + (m_bgState == 17 ? i % 3 : 0)))
-			res.DrawStageObjectImageColorScaled(img, s.x, s.y, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f);
+			// TH04 main:9480-9488, z_super_put_16x16_mono_raw uses the
+			// opaque mask in the current GRCG color, with SAR 4 on both axes.
+			img->DrawColorMask(m_pStage->m_playAreaUpperLeftX + (int(s.x) >> 4) - 8,
+			                   m_pStage->m_playAreaUpperLeftY + (int(s.y) >> 4) - 8,
+			                   rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f);
 	}
 }
 

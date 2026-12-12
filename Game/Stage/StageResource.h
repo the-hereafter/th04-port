@@ -59,6 +59,12 @@ public:
 
 public:
 	unsigned char m_palette[48];
+	// BFNT loads can replace the software table without calling palette_show.
+	unsigned char m_dialoguePalette[48]{};
+	bool m_holdDialoguePalette=false;
+	const unsigned char* DisplayPalette() const {
+		return m_holdDialoguePalette ? m_dialoguePalette : m_palette;
+	}
 
 public:
 	C2DImageArray m_mpnArray;
@@ -122,10 +128,13 @@ public:
 										 float colorR,float colorG,float colorB);
 	void DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
-	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask);
+	void DrawDialogueFace(C2DImage* image,int x,int y);
+	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask,
+		const unsigned char* backdropIndices=nullptr);
 	void ClearPlayArea(float colorR,float colorG,float colorB);
 	void DrawCircle(float gameCoordX,float gameCoordY,float radius,
 					float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);
+	void DrawWarningColumn(int x,int top,const unsigned char* rgb);
 	void DrawLine(float gameCoordSrcX,float gameCoordSrcY,float gameCoordTarX,float gameCoordTarY,
 				  float colorR,float colorG,float colorB,float width);
 	void DrawRectangle(float gameCoordX,float gameCoordY,float width,float height,

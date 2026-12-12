@@ -100,7 +100,7 @@ void CEnding::Initialize(int edType)
 	m_color=15; m_textInterval=1; m_weight=2;
 	m_tone=m_fadeTarget=m_fadeStart=100; m_fadeInterval=1; m_fadeClock=0;
 	m_fadeActive=m_fadeAligned=false; m_pendingTone=-1;
-	m_wait=m_musicFade=m_shake=m_textFade=m_pictureFade=0;
+	m_wait=m_shake=m_textFade=m_pictureFade=0;
 	m_pictureFadeFast=m_textFadeFast=m_waitFast=m_shakeFast=false;
 	m_waitMeasure=-1; m_waitKey=m_clearAfterWait=false;
 	m_lastKey=CCommonFunctionInput::GetAllKeyState();
@@ -221,7 +221,6 @@ void CEnding::PlayMusic(char* stem)
 {
 	CPMDPlayer::Pause();
 	CPMDPlayer::UnloadPMDData();
-	m_musicFade=0;
 	m_musicLoaded=*stem && CGame::GVar().m_bgmMode!=0 &&
 		CCommonFunctionMusicSE::LoadMusicToPMDFromDat(&CGame::s_pCurGame->m_th5Dat1,stem);
 	if (m_musicLoaded) {
@@ -404,9 +403,6 @@ int CEnding::StepScript()
 					// (KAJA_SONG_FADE << 8) + p1 without masking p1; only 1..255 fades.
 					if (speed>=1 && speed<=255) {
 						CPMDPlayer::FadeOut(speed);
-#ifdef __EMSCRIPTEN__
-						m_musicFade=m_musicFadeTotal=(std::max)(1,int(56*4.7/speed));
-#endif
 					}
 				}
 				break;
@@ -565,7 +561,6 @@ int CEnding::Step()
 	m_lastKey=keys;
 	m_lastWaitKey=waitKeys;
 	if (m_scene==Scene::Staff) return StepStaff();
-	if (m_musicFade>0) CPMDPlayer::SetVolume(100.f*--m_musicFade/m_musicFadeTotal);
 	if (m_pendingTone>=0) {
 		m_tone=m_fadeTarget=m_pendingTone;
 		m_pendingTone=-1;

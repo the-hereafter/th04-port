@@ -80,6 +80,9 @@ void CMidBossStage4::Attack()
 
 	auto& bullets = *m_pStage->m_pEnemyBullet;
 	ENEMY_SHOOT_INFO shot = {};
+	// th04_main.asm:12254 changes only spawn_type. The next pellet
+	// spread inherits the previous volley's base pattern, before angle selection.
+	shot.pelletPatnum = bullets.TemplatePatnum();
 	shot.shootOrigX = m_curX;
 	shot.shootOrigY = m_curY - Sp(16);
 	shot.fromStageScript = true; // Use native subpixel and angle geometry.
@@ -213,7 +216,11 @@ int CMidBossStage4::Step()
 	m_hit = false;
 	m_pStage->m_pEnemy->m_noAddEnemy = true;
 	if (m_curPhase == 0xfe) {
-		if (m_curPhaseFrame % 16 == 0 && ++m_curImage == 12) m_curPhase = 0xff;
+		if (m_curPhaseFrame % 16 == 0 && ++m_curImage == 12) {
+			// TH04 midboss4_update clears HP on the last explosion tick.
+			m_curPhase = 0xff;
+			m_curHP = 0;
+		}
 		if (m_curPhase == 0xfe && m_curPhaseFrame >= 48)
 			CGame::GVar().m_midbossExplodeAngle++;
 		StepHPGauge(0, FullHP);
@@ -247,6 +254,7 @@ int CMidBossStage4::Step()
 
 void CMidBossStage4::Draw()
 {
+	const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
 	if (m_curPhase == 0xff) return;
 	// ReC98 th04/main/midboss/m4.cpp:24-28: playfield_clip_point_yx_small_roll(cur, 64, 64)
 	// clips the whole 64x64 sprite when center Y <= 0 or outside playfield margins.
@@ -258,8 +266,8 @@ void CMidBossStage4::Draw()
 	const int pat = m_curPhase == 0xfe ? m_curImage : 156 + (m_curX >= Sp(192) ? 4 : 0) + m_curImage;
 	auto& res = *m_pStage->m_pStageRes;
 	if (auto* image = res.m_patternArray.GetImagePtr(pat)) {
-		if (m_hit && m_curPhase < 0xfe) res.DrawStageObjectImageWhiteMask(image, m_curX, m_curY);
-		else res.DrawStageObjectImage(image, m_curX, m_curY);
+		if (m_hit && m_curPhase < 0xfe) res.DrawStageObjectImageWhiteMask(image, drawX, drawY);
+		else res.DrawStageObjectImage(image, drawX, drawY);
 	}
 }
 

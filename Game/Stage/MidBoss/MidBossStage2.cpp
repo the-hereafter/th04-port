@@ -60,6 +60,8 @@ void CMidBossStage2::Attack()
 		b.nWay = count;
 		b.nWayUnitAngle = step;
 		b.bulletImg = pat;
+		// th04_main.asm:11655: BST_PELLET keeps the shared patnum.
+		if (!pat) b.pelletPatnum = bullets->TemplatePatnum();
 		b.bulletBornType = cloud;
 		if (!special) bullets->TuneEnemyShootInfo(&b);
 		bullets->Shoot(&b, special);
@@ -98,6 +100,8 @@ void CMidBossStage2::Attack()
 			// sub_14C45 prepares the shared template for the later stack
 			// immediately after the fan, even when no stack fires this tick.
 			bullets->SetTemplateAngle(static_cast<unsigned char>(m_stackAim));
+			// sub_14C45 writes PAT_BULLET16_D_BLUE while still in the pellet pool.
+			bullets->SharedTemplate().pelletPatnum = 76;
 			sound = true;
 		}
 		if (t % 32 >= 24) {
@@ -188,7 +192,7 @@ void CMidBossStage2::Draw()
 	if (m_curY <= 0 || m_curPhase > 2) return;
 	const int sf = m_pStage->GetCurFrameCount();
 	const int pat = !m_pose ? 146 + (sf % 16) / 4 : 148 + 2 * m_pose + (sf % 8) / 4;
-	th04boss::DrawPattern(*m_pStage->m_pStageRes, pat, m_curX, m_curY, m_hit);
+	th04boss::DrawPattern(*m_pStage->m_pStageRes, pat, float((int(m_curX)>>4)*16), float((int(m_curY)>>4)*16), m_hit);
 }
 
 void CMidBossStage2::DrawStatistics()

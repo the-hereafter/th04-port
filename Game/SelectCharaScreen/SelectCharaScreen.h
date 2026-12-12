@@ -14,7 +14,7 @@ class CSelectCharaScreen : public CScheme {
     int m_chara = 0, m_shot = 0;
     int m_fade = 0, m_flash = 0, m_quitCode = 0, m_practiceAge = 0, m_syncDelay = 0;
     bool m_chooseShot = false, m_practiceSetup = false;
-    unsigned short m_lastKey = 0;
+    unsigned short m_lastKey = 0, m_afterSyncKey = 0;
 
     bool ShotAvailable(int chara, int shot) const;
     bool CharaAvailable(int chara) const;

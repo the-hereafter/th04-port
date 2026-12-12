@@ -10,9 +10,24 @@ constexpr int Selected = 3, Unselected = 5, CommentColor = 7;
 int LastTrack = 0; // ReC98's track_playing survives re-entering this menu.
 // ReC98 th02/op/m_music.cpp:362,383: polygon state and master.lib PRNG persist across entries.
 bool PersistentPolygonsReady = false;
-unsigned PersistentRandomState = 0x5a17;
+unsigned PersistentRandomState = 1;
 struct PersistentPolygon { int x, y16, vx, vy16, angle, turn; };
 std::array<PersistentPolygon, 16> PersistentPolygons{};
+}
+
+void CMusicRoom::BeginOP()
+{
+    // OP has its own master.lib seed (rand[data].asm), independent of
+    // resident->rand. Recreating SCOREDAT encodes ten sections with two
+    // irand() keys each before the music room can be entered.
+    PersistentRandomState = 1;
+    PersistentPolygonsReady = false;
+    LastTrack = 0;
+    for (const auto& ranks : CGame::GVar().m_scoreSegmentValid)
+        for (bool valid : ranks) if (!valid) {
+            for (int i=0; i<20; ++i) Random();
+            return;
+        }
 }
 
 CMusicRoom::~CMusicRoom()
@@ -166,7 +181,7 @@ int CMusicRoom::Step()
         return 1;
     }
     if (!m_quit && m_commentFadeStep >= 8) Input(held);
-    if (m_commentFadeStep < 8) {
+    else if (m_commentFadeStep < 8) {
         ++m_commentFadeStep;
         if (m_commentFadeStep >= 8 && m_pendingTrack >= 0) {
             const int track = m_pendingTrack;
@@ -243,15 +258,24 @@ void CMusicRoom::Draw()
     for (int i = 0; i < MusicTrackCount; ++i)
         op::BoldText(MusicTracks[i].title, 16, TrackY(i), m_palette, i == m_selection ? Selected : Unselected);
     op::BoldText(MusicQuit, 16, TrackY(QuitRow), m_palette, m_selection == QuitRow ? Selected : Unselected);
-    op::Palette commentPalette = m_palette;
+    // ReC98 th04/hardware/grppsafx.asm:214-251. Mask the bold glyph,
+    // keeping lit pixels at the original palette intensity.
     if (m_commentFadeStep < 8) {
-        const int stage = m_commentFadeStep / 2 + 1; // 1..4 for FX_MASK..FX_MASK_END
-        for (int c = 0; c < 3; ++c)
-            commentPalette[CommentColor * 3 + c] = static_cast<unsigned char>(
-                m_palette[CommentColor * 3 + c] * stage / 5);
+        static constexpr unsigned short masks[4][4] = {
+            {0x8888,0,0x2222,0}, {0x8888,0x4444,0x2222,0x1111},
+            {0xaaaa,0x4444,0xaaaa,0x1111}, {0xaaaa,0x5555,0xaaaa,0x5555}
+        };
+        GLubyte bits[128]{};
+        for (int y=0; y<32; ++y)
+            for (int x=0; x<32; ++x)
+                if (masks[m_commentFadeStep/2][(439-y)&3] & (0x8000u >> (x&15)))
+                    bits[y*4+x/8] |= 0x80u >> (x&7);
+        glPolygonStipple(bits);
+        glEnable(GL_POLYGON_STIPPLE);
     }
     for (int i = 0; i < CommentLines; ++i)
-        op::BoldText(m_comment[i], 320, 64 + 16 * i, commentPalette, CommentColor);
+        op::BoldText(m_comment[i], 320, 64 + 16 * i, m_palette, CommentColor);
+    if (m_commentFadeStep < 8) glDisable(GL_POLYGON_STIPPLE);
     if (m_playFailed) op::Text("Music playback failed", 320, 48, m_palette, CommentColor);
     CCommonFunctionGraphic::ScreenFade(float(m_fade));
     glDisable(GL_SCISSOR_TEST);

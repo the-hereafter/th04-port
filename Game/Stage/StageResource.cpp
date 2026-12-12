@@ -1,3 +1,6 @@
+#ifdef TH04_DETAIL_AUDIT
+#include "DetailAudit.h"
+#endif
 #include "StageResource.h"
 #include "../Game.h"
 #include "../Practice/Practice.h"
@@ -160,6 +163,7 @@ void CStageResource::LoadStageDataFiles()
 	char mpnName[]="ST00.MPN",stdName[]="ST00.STD",mapName[]="ST00.MAP";
 	mpnName[3]=stdName[3]=mapName[3]='0'+stage;
 	if (stage==0 && Marisa()) mpnName[2]='1';
+	m_holdDialoguePalette=false;
 	memset(m_palette,0,sizeof(m_palette));
 	memset(m_palette+45,255,3);
 	m_stage5TileIndices.clear();
@@ -398,6 +402,8 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 		const auto* pixels=data+offset+cel*stride;
 		// Slot 120 is the bomb star. Stage 6 shapes use mono masks through 127.
 		const int slot=m_patternArray.NImage();
+		const bool keepMask=(StageIndex()==3 || StageIndex()==5) && slot>=128;
+		if (keepMask) image->m_planeBits.resize(w*h);
 		const bool mono=slot==120 || (StageIndex()==5 && slot>=121 && slot<=127);
 		for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
 			const int packed=pixels[(y*w+x)/2];
@@ -406,6 +412,7 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 			if (mono) memset(px,255,3);
 			else memcpy(px,m_palette+index*3,3);
 			px[3]=(index==clearColor)?0:255;
+			if (keepMask) image->m_planeBits[(h-1-y)*w+x]=px[3]&15;
 		}
 		image->UploadToTexture();
 		m_patternArray.AddImage(image);
@@ -436,7 +443,7 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsig
 		}
 	} else {
 		CCD2CDGFile decoder(file.data,file.size);
-		if (!decoder.ExtractImage(image->GetDataPointer(),cel,palette)) {
+		if (!decoder.ExtractImage(image->GetDataPointer(),cel,palette,&image->m_planeBits)) {
 			image->Destroy();
 			return nullptr;
 		}
@@ -819,6 +826,22 @@ void CStageResource::DrawCircle(float gameCoordX,float gameCoordY,float radius,f
 	glPopMatrix();
 }
 
+// MAIN:3163,10177 and grcg_vline.asm: one addressed pixel per row,
+// including both endpoints. A GL line on an integer edge can land at x-1.
+void CStageResource::DrawWarningColumn(int x,int top,const unsigned char* rgb)
+{
+	constexpr int bottom=367;
+#ifdef TH04_DETAIL_AUDIT
+	if (detail_audit::drawing)
+		detail_audit::emit(11,detail_audit::layer,(x+m_pStage->m_playAreaUpperLeftX)*16,
+			(top+m_pStage->m_playAreaUpperLeftY)*16,(bottom+m_pStage->m_playAreaUpperLeftY)*16,16);
+#endif
+	if (x<0 || x>=384 || top>bottom) return;
+	top=std::max(0,top);
+	DrawRectangle(float(x*16),float(top*16),16.f,float((bottom-top+1)*16),
+		rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,true);
+}
+
 void CStageResource::DrawLine(float gameCoordSrcX,float gameCoordSrcY,float gameCoordTarX,float gameCoordTarY,
 							  float colorR,float colorG,float colorB,float width)
 {
@@ -826,6 +849,12 @@ void CStageResource::DrawLine(float gameCoordSrcX,float gameCoordSrcY,float game
 	gameCoordSrcY=gameCoordSrcY/16.0f+m_pStage->m_playAreaUpperLeftY;
 	gameCoordSrcY=CGame::s_pCurGame->m_gameWindow.m_height-1-gameCoordSrcY;
 	gameCoordTarX=gameCoordTarX/16.0f+m_pStage->m_playAreaUpperLeftX;
+#ifdef TH04_DETAIL_AUDIT
+	if (detail_audit::drawing && gameCoordSrcX==gameCoordTarX)
+		detail_audit::emit(11,detail_audit::layer,std::lround(gameCoordSrcX*16),
+			std::lround((CGame::s_pCurGame->m_gameWindow.m_height-1-gameCoordSrcY)*16),
+			std::lround(gameCoordTarY+16*m_pStage->m_playAreaUpperLeftY),std::lround(width*16));
+#endif
 	gameCoordTarY=gameCoordTarY/16.0f+m_pStage->m_playAreaUpperLeftY;
 	gameCoordTarY=CGame::s_pCurGame->m_gameWindow.m_height-1-gameCoordTarY;
 	glDisable(GL_TEXTURE_2D);
@@ -888,7 +917,8 @@ void CStageResource::DrawPoint(float gameCoordX,float gameCoordY,float colorR,fl
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_BLEND);
     glBegin(GL_POINTS);
-		glVertex2f(gameCoordX,gameCoordY);
+		// Address the center of the exact pixel selected by item_splash_dot_render.
+		glVertex2f(gameCoordX+0.5f,gameCoordY+0.5f);
 	glEnd();
 	glPopMatrix();
 	glMatrixMode(GL_PROJECTION);
@@ -982,6 +1012,8 @@ int CStageResource::ResolveMapTileVRAMOffset(unsigned short imageVO)
 
 void CStageResource::SetGlobalPalette0(unsigned char r,unsigned char g,unsigned char b)
 {
+	// The caller submits the entire palette even if entry zero is unchanged.
+	m_holdDialoguePalette=false;
 	if (m_palette[0]==r && m_palette[1]==g && m_palette[2]==b) return;
 	m_palette[0]=r;
 	m_palette[1]=g;
@@ -1010,23 +1042,37 @@ void CStageResource::SetGlobalPalette0(unsigned char r,unsigned char g,unsigned 
 
 void CStageResource::DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
 {
-	pImage->DrawWhiteMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
-						  gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY);
+	pImage->DrawColorMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
+						  gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY,
+						  m_palette[45]/255.0f,m_palette[46]/255.0f,m_palette[47]/255.0f);
 }
 void CStageResource::DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
 {
 	pImage->DrawRedPlaneMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
 							 gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY);
 }
-void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask)
+void CStageResource::DrawDialogueFace(C2DImage* image,int x,int y)
+{
+	image->Draw(float(x),float(y));
+	if (image->m_planeBits.empty()) return;
+	DrawStageObjectImagePlaneOR(image,
+		float((x+image->m_width/2-m_pStage->m_playAreaUpperLeftX)*16),
+		float((y+image->m_height/2-m_pStage->m_playAreaUpperLeftY)*16),
+		0x0f);
+}
+void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,
+	unsigned char planeOrMask,const unsigned char* backdropIndices)
 {
 	// ReC98 libs/master.lib/super_put_1plane.asm:54-91 (PLANE_PUT | GC_BI):
 	// ORs the selected PC-98 bitplanes onto underlying VRAM pixels wherever the sprite is opaque.
-	if (!pImage || !pImage->GetDataPointer() || pImage->m_width<=0 || pImage->m_height<=0) return;
+	if (!pImage || pImage->m_planeBits.empty()) return;
 	const int winW=CGame::s_pCurGame->m_windowWidth;
 	const int winH=CGame::s_pCurGame->m_gameWindow.m_height;
 	const int drawX=(int)(gameCoordX/16.0f)-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX;
 	const int drawY=(int)(gameCoordY/16.0f)-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY;
+#ifdef TH04_DETAIL_AUDIT
+	detail_audit::image(pImage,float(drawX),float(drawY),3,planeOrMask);
+#endif
 	const int x0=(std::max)(0,drawX);
 	const int y0=(std::max)(0,drawY);
 	const int x1=(std::min)(winW,drawX+pImage->m_width);
@@ -1038,14 +1084,18 @@ void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoor
 	web::graphics::Flush();
 #endif
 	m_planeOrPixels.resize(size_t(rw)*size_t(rh)*4);
-	glReadPixels(x0,glY,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
+#if defined(__EMSCRIPTEN__)
+	const int readY=glY-40; // 400-line framebuffer, 480-line virtual coordinates.
+#else
+	const int readY=glY;
+#endif
+	glReadPixels(x0,readY,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
 	unsigned char pal[16][3];
 	for (int i=0;i<16;i++) {
 		pal[i][0]=Palette4To8(m_palette[i*3+0]>>4);
 		pal[i][1]=Palette4To8(m_palette[i*3+1]>>4);
 		pal[i][2]=Palette4To8(m_palette[i*3+2]>>4);
 	}
-	const unsigned char* src=pImage->GetDataPointer();
 	for (int py=0;py<rh;py++) {
 		// OpenGL readback & C2DImage data are both bottom-up.
 		const int screenTopY=(y1-1)-py;
@@ -1053,21 +1103,28 @@ void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoor
 		const int imgRow=pImage->m_height-1-imgTopY;
 		for (int px=0;px<rw;px++) {
 			const int imgCol=(x0+px)-drawX;
-			const unsigned char* sp=src+(imgRow*pImage->m_width+imgCol)*4;
 			unsigned char* dp=m_planeOrPixels.data()+(py*rw+px)*4;
-			if (sp[3]==0) {
+			const unsigned char bits=pImage->m_planeBits[imgRow*pImage->m_width+imgCol]&planeOrMask;
+			if (!bits) {
 				dp[3]=0;
 				continue;
 			}
-			int bestIdx=0, bestDist=0x7fffffff;
-			for (int i=0;i<16;i++) {
+			// Prefer the exact background index if several DAC colors match.
+			// Foreground pixels can still override it (Bomb, other sprites).
+			const int bx=x0+px-m_pStage->m_playAreaUpperLeftX;
+			const int by=screenTopY-m_pStage->m_playAreaUpperLeftY;
+			const int base=(backdropIndices && unsigned(bx)<384 && unsigned(by)<368)
+				? backdropIndices[by*384+bx] : 0;
+			int bestIdx=base, bestDist=0x7fffffff;
+			for (int n=0;n<16;n++) {
+				const int i=(base+n)&15;
 				const int dr=int(dp[0])-int(pal[i][0]);
 				const int dg=int(dp[1])-int(pal[i][1]);
 				const int db=int(dp[2])-int(pal[i][2]);
 				const int d=dr*dr+dg*dg+db*db;
 				if (d<bestDist) { bestDist=d; bestIdx=i; if (d==0) break; }
 			}
-			const int outIdx=(bestIdx | planeOrMask) & 15;
+			const int outIdx=(bestIdx | bits) & 15;
 			dp[0]=pal[outIdx][0];
 			dp[1]=pal[outIdx][1];
 			dp[2]=pal[outIdx][2];

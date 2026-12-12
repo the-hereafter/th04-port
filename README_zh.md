@@ -2,9 +2,11 @@
 
 [English](README.md) | 简体中文
 
-《東方幻想郷 〜 Lotus Land Story》（TH04）的现代 Windows 原生 C++17 移植版，基于 SDL3、OpenGL 与内置 YM2608（OPNA）PMD/EFC 音频合成器实现。
+《東方幻想郷 〜 Lotus Land Story》（TH04）的 C++17 移植版，支持 Windows 原生运行和浏览器 WebAssembly。两个版本都使用原版资源，内置 YM2608（OPNA）音频合成器。
 
 本仓库包含完整引擎源代码，**不分发任何原版商业游戏资源文件**；运行需自行提供合法拥有的原版 TH04 数据文件。
+
+[浏览器版](docs/web.md) · [自动对照工具](tools/audit/README.md) · [六面和 Extra 复测结果](tools/audit/fix-results.md)
 
 ## 主要特性
 
@@ -27,6 +29,17 @@
 - `東方幻想.郷`
 - `幻想郷ED.DAT`
 - `MIKO.CFG`、`GENSOU.SCR`（可选）
+
+## 浏览器版
+
+激活 Emscripten SDK 后，在项目根目录运行以下命令。需要 Node.js 和 Python 3。
+
+```powershell
+node scripts/build-eagler.mjs
+python scripts/serve-web.py
+```
+
+打开[本地页面](http://127.0.0.1:8044/)，选择或拖入两份原版资源后启动。存档和资源缓存保存在当前浏览器中，重新访问时请使用相同地址和端口。详见[构建与部署说明](docs/web.md)。
 
 ## 预编译版本
 
@@ -62,10 +75,12 @@ cmake --build build -j
 
 ## 校验与对照工具
 
+[自动对照工具](tools/audit/README.md) 支持固定输入、逐逻辑帧采集、画面差异统计与离线浏览。可查阅[第二轮审计](docs/rec98-audit-round2.md)和[逐项修复复测](tools/audit/fix-results.md)。测试只覆盖所列路线，仍有可见差异。
+
 `tools/` 目录提供：
 - DOSBox-X 实机内存录制（`record_dosbox_th04.py`）、逐帧比对器（`diff_trace.py`）与独立录制包脚本（`build_recorder_kit.py`），见 `tools/README_trace.md` 与 `tools/README_recorder.md`；
 - 模拟器／移植版双窗同步对照与逐帧视觉差异检测（`side_by_side_th04.py`、`diff_visual.py`、`zmbv_reader.py`），见 `tools/README_side_by_side.md`；
-- 自动化运行时一致性回归脚本（`check_parity_runtime.py`）与 91 项单元测试（`test_*.py`）。
+- 自动化运行时一致性回归脚本（`check_parity_runtime.py`）与单元测试（`test_*.py`）。[回归测试说明](tools/README_trace.md#runtime-regression-checks)列出了所需的本地文件和运行命令。
 
 ## 版权声明与致谢
 
@@ -76,5 +91,6 @@ cmake --build build -j
 - [ymfm](https://github.com/aaronsgiles/ymfm)（Aaron Giles）— YM2608（OPNA）FM/SSG 合成核心
 - [Dear ImGui](https://github.com/ocornut/imgui) — 练习模式界面
 - [SDL3](https://github.com/libsdl-org/SDL) — 窗口、输入与音频后端
+- [eagler-touhou](https://github.com/Ritosa2333/eagler-touhou) — 浏览器输入和练习界面的[公共头文件](third_party/eagler-common/LICENSE)
 
 完整许可文本见 `LICENSE` 与 `THIRD_PARTY_NOTICES.txt`。

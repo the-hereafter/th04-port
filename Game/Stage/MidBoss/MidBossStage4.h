@@ -19,6 +19,7 @@ class CMidBossStage4 : public CMidBoss
 	void Defeat();
 
 public:
+	bool Dormant() const { return m_dormant; }
 	practice::PhaseTimeout GetPhaseTimeout() const override;
 	void Initialize() override;
 	void RearmSecondEncounter();

@@ -7,6 +7,7 @@
 #include "../../../gameLib/Graphic/PC98Font.h"
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 
 namespace th5w {
@@ -94,7 +95,6 @@ void CDialogue::FinishScene()
 {
 	m_inBox=false;
 	m_layerOps.clear();
-	m_faceClearedOrder[0]=m_faceClearedOrder[1]=0;
 	if (m_pStage->m_pTextOverlay) m_pStage->m_pTextOverlay->ClearDemoPlay();
 	m_pStage->m_pStageRes->ReleaseDialoguePatterns();
 	if (CGame::GVar().m_playStage==6 && m_scene<2) m_pStage->m_pStageRes->LoadBossFaces(m_scene+1);
@@ -136,8 +136,8 @@ int CDialogue::StepScript(bool fast)
 			else { m_shakeFrames=1+Number(8); return 0; }
 			break;
 		case '=': {
-			const int cel=Number(1),count=m_activeChara?4:6;
-			const int slot=(cel!=255 && cel<count)?cel+(m_activeChara?8:2):-1;
+			const int cel=Number(1);
+			const int slot=cel==255 ? -1 : cel+(m_activeChara?8:2);
 			m_face[m_activeChara]=slot;
 			// ReC98 dialog.cpp:79-95: \= first restores this side's 128x128 portrait
 			// rect from the back page (clearing earlier portrait and overlapping \b
@@ -145,7 +145,8 @@ int CDialogue::StepScript(bool fast)
 			m_layerOps.erase(std::remove_if(m_layerOps.begin(),m_layerOps.end(),
 				[&](const LayerOp& op){ return op.kind==LayerOp::Face && op.side==m_activeChara; }),
 				m_layerOps.end());
-			m_faceClearedOrder[m_activeChara]=m_layerOps.size();
+			for (auto& op:m_layerOps)
+				if (op.kind==LayerOp::Blit) op.erasedFaces |= 1u << m_activeChara;
 			if (slot>=0) {
 				if (auto* face=resources.m_spriteArray.LoadedImage(slot))
 					m_layerOps.push_back({LayerOp::Face,m_activeChara,FACE_X[m_activeChara],FACE_Y[m_activeChara],face});
@@ -181,6 +182,13 @@ int CDialogue::StepScript(bool fast)
 		case 'w': case 'f': {
 			if (Peek()!='i' && Peek()!='o') break;
 			const bool fadeIn=Take()=='i';
+			// _DM05/_DM15: the fade after ST05.BB2 commits its palette.
+			// Later pattern loads change Palettes, but not the displayed DAC
+			// until yuuka6_bg_render submits the next pulse (MAIN:9059-9085).
+			if (CGame::GVar().m_playStage==5 && m_scene==0) {
+				std::memcpy(resources.m_dialoguePalette,resources.m_palette,sizeof(resources.m_palette));
+				resources.m_holdDialoguePalette=true;
+			}
 			const int endpoint=op=='w'?200:0;
 			m_pStage->m_curScrFade=fadeIn?endpoint:100;
 			m_fadeTarget=fadeIn?100:endpoint;
@@ -308,21 +316,40 @@ void CDialogue::DrawGraphics()
 	}
 	// Draw faces and \b blits in exact script order; skip earlier \b blits
 	// whose bounding box lies inside a later \= portrait rect restore.
-	for (std::size_t i=0;i<m_layerOps.size();++i) {
-		const auto& op=m_layerOps[i];
+	for (const auto& op:m_layerOps) {
 		if (!op.image) continue;
-		if (op.kind==LayerOp::Blit) {
-			bool erasedByFace=false;
-			for (int side=0;side<2;side++) {
-				if (i<m_faceClearedOrder[side]) {
-					const int fx0=FACE_X[side],fy0=FACE_Y[side],fx1=fx0+128,fy1=fy0+128;
-					const int bx0=op.x,by0=op.y,bx1=bx0+op.image->m_width,by1=by0+op.image->m_height;
-					if (bx0>=fx0 && by0>=fy0 && bx1<=fx1 && by1<=fy1) { erasedByFace=true; break; }
-				}
-			}
-			if (erasedByFace) continue;
+		const int x=op.x+dx, y=op.y+dy;
+		if (op.kind==LayerOp::Face) {
+			m_pStage->m_pStageRes->DrawDialogueFace(op.image,x,y);
+			continue;
 		}
-		op.image->Draw(float(op.x+dx),float(op.y+dy));
+		if (!op.erasedFaces) {
+			op.image->Draw(float(x),float(y));
+			continue;
+		}
+		// Subtract both restored face rectangles from an earlier stamp.
+		// Draw disjoint strips so a partial overlap never erases the outside.
+		glPushAttrib(GL_ALL_ATTRIB_BITS);
+		glEnable(GL_SCISSOR_TEST);
+		const auto draw=[&](auto&& self,int side,int l,int t,int r,int b)->void {
+			if (l>=r || t>=b) return;
+			if (side==2) {
+				glScissor(l+dx,CGame::s_pCurGame->m_windowHeight-b-dy,r-l,b-t);
+				op.image->Draw(float(x),float(y));
+				return;
+			}
+			const int fx=FACE_X[side],fy=FACE_Y[side];
+			if (!(op.erasedFaces&(1u<<side)) || r<=fx || l>=fx+128 || b<=fy || t>=fy+128) {
+				self(self,side+1,l,t,r,b);
+				return;
+			}
+			self(self,side+1,l,t,r,fy);
+			self(self,side+1,l,fy+128,r,b);
+			self(self,side+1,l,std::max(t,fy),fx,std::min(b,fy+128));
+			self(self,side+1,fx+128,std::max(t,fy),r,std::min(b,fy+128));
+		};
+		draw(draw,0,op.x,op.y,op.x+op.image->m_width,op.y+op.image->m_height);
+		glPopAttrib();
 	}
 }
 
@@ -367,7 +394,6 @@ void CDialogue::Run()
 	m_inBox=m_waiting=m_exitAfterWait=m_confirmHeld=m_waitReleased=m_fadeAligned=false;
 	m_dialogBGFadeTimer=m_activeChara=m_charDelay=m_refreshFrames=m_shakeFrames=0;
 	m_layerOps.clear();
-	m_faceClearedOrder[0]=m_faceClearedOrder[1]=0;
 	m_fadeTarget=-1;
 	m_face[0]=m_face[1]=-1;
 	m_x=TEXT_X[0]; m_y=BOX_Y[0];

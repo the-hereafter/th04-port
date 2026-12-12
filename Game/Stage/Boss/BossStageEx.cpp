@@ -1,3 +1,6 @@
+#ifdef TH04_DETAIL_AUDIT
+#include "../DetailAudit.h"
+#endif
 #include "BossStageEx.h"
 #include "../Stage.h"
 #include "../../Game.h"
@@ -126,12 +129,14 @@ void CBossStageEx::StartGengetsu()
 	m_curX=m_lastX=m_targetX=px(192);
 	m_curY=m_lastY=px(96); // PLAYFIELD_H * 6/23
 	m_velX=m_velY=0;
-	m_curHP=GengetsuHP;
-	m_curPhaseEndHP=14700;
+	// boss_reset leaves HP intact until the first gengetsu_update.
 	// ReC98 th04/main/boss/boss.cpp:283 + hud/hp.cpp: boss_reset() does NOT reset
 	// the shared HUD HP bar (m_lastDrawnHP carries over from Mugetsu into Gengetsu).
 	m_curPhase=m_curPhaseFrame=m_nModeChange=m_curMode=0;
-	m_bombGuard=m_waveAmplitude=m_waveAngle=m_clusterAngle=0;
+	m_bombGuard=m_waveAmplitude=m_clusterAngle=0;
+	// MAIN:18012-18022,10037-10060. boss_reset keeps Mugetsu's last
+	// ring angle. Gengetsu uses that byte as the initial wave phase.
+	m_waveAngle=m_angle;
 	m_curImage=128; // PAT_GENGETSU_TIPPING, followed by its right half.
 	m_pStage->m_pChara->m_bBombDisabled=false;
 	m_pStage->m_curScrFade=100;
@@ -156,7 +161,7 @@ bool CBossStageEx::AdvanceDamage()
 
 void CBossStageEx::ScoreBonus(int units)
 {
-	m_pStage->AddScore(units*1280);
+	m_pStage->AddScore(static_cast<unsigned short>(units*1280));
 	const auto* color=m_pStage->m_pStageRes->m_palette+11*3;
 	for (int i=0;i<units;++i) {
 		const int x=std::clamp(int(m_curX)+original::Random()%2048-1024,0,px(384));
@@ -184,6 +189,7 @@ void CBossStageEx::Shoot(int type,int count,int angle,int speed,int pat,int clou
 	shot.shootAngle=angle&255;
 	shot.bulletSpeed=speed;
 	shot.bulletImg=pat;
+	if (!pat) shot.pelletPatnum=m_pStage->m_pEnemyBullet->TemplatePatnum();
 	shot.bulletBornType=cloud;
 	shot.bulletMoveType=motion;
 	shot.specialMoveVar=turns;
@@ -220,6 +226,7 @@ void CBossStageEx::ShootShared(bool special,bool fixed,bool tune)
 	call.shootAngle=float(int(call.shootAngle)&255);
 	if (m_tplSpawn==SpawnPellet) {
 		call.bulletImg=0;
+		call.pelletPatnum=bullets.TemplatePatnum();
 		call.bulletBornType=0;
 		call.forceBullet16Pool=false;
 	} else {
@@ -548,6 +555,7 @@ void CBossStageEx::GengetsuPattern()
 				shot.nWay=16;
 				// TH04 gengetsu_1FC46 keeps BT_angle when the gather snapshots the template.
 				shot.shootAngle=m_pStage->m_pEnemyBullet->TemplateAngle();
+				shot.pelletPatnum=m_pStage->m_pEnemyBullet->TemplatePatnum();
 				shot.bulletSpeed=64;
 				shot.fromStageScript=true;
 				m_pStage->m_pGatherEffect->AddEffect(shot.shootOrigX,shot.shootOrigY,px(64),2,c[0]/255.f,c[1]/255.f,c[2]/255.f,8,&shot);
@@ -561,7 +569,7 @@ void CBossStageEx::GengetsuPattern()
 				bt.shootType=AimedSpread;
 				bt.bulletMoveType=0; // BSM_NONE
 				bt.nWayUnitAngle=bt.deltaSpeed=16;
-				bt.shootAngle=0;
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
 				bt.nWay=bt.nMulti=2;
 			}
 			if (state==1 && (f&15)==8) {
@@ -581,7 +589,7 @@ void CBossStageEx::GengetsuPattern()
 				bt.nWayUnitAngle=bt.deltaSpeed=10;
 				bt.bulletSpeed=32;
 				m_tplPat=BlueBall;
-				bt.shootAngle=0;
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
 			}
 			if (firing && !(f&3)) {
 				m_tplSpawn=SpawnCloudForward;
@@ -611,7 +619,7 @@ void CBossStageEx::GengetsuPattern()
 				bt.shootType=Spread;
 				bt.nWay=bt.nMulti=5;
 				bt.nWayUnitAngle=bt.deltaSpeed=11;
-				bt.shootAngle=0;
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
 				bt.bulletSpeed=90;
 			} else if (firing && !(sf&1)) {
 				m_tplSpawn=SpawnBullet16;
@@ -702,6 +710,7 @@ void CBossStageEx::StepGengetsu()
 		if (m_curPhaseFrame==0) m_bombGuard=0;
 		AdvanceDamage(); m_curHP=GengetsuHP;
 		if (m_curPhaseFrame>128) {
+			m_curPhaseEndHP=14700;
 			++m_curPhase; m_curPhaseFrame=0;
 			m_pStage->m_bPlaySound[13]=true;
 		}
@@ -781,6 +790,13 @@ void CBossStageEx::StartDefeat(bool defeated)
 	m_pStage->m_curScrFade=100;
 }
 
+// TH04 boss.cpp:270-315 resumes the same boss_update after dialog_animate.
+void CBossStageEx::FinishDefeatDialogue()
+{
+	if (!m_gengetsu) StartGengetsu();
+	else m_pStage->m_pSummary->Run();
+}
+
 void CBossStageEx::StepDefeat()
 {
 	++m_curPhaseFrame;
@@ -811,25 +827,19 @@ void CBossStageEx::StepDefeat()
 		}
 		return;
 	}
+	m_pStage->m_curScrFade=60;
 	if (!m_defeatDialogue) {
 		// ReC98 th04/main/boss/boss.cpp:248-250: both Mugetsu and Gengetsu defeat
 		// accumulate stage_graze into total_graze before dialogue / boss swap.
 		original::Stats().graze+=m_pStage->m_curNGraze;
 		m_defeatDialogue=true;
-		m_pStage->m_curScrFade=60;
 		m_pStage->m_pStageRes->LoadBossFaces(m_gengetsu?2:1);
 		m_pStage->m_pStageRes->ClearStagePatterns();
 		m_pStage->m_pDialogue->Run();
+		if (!m_pStage->m_pDialogue->IsRunning()) FinishDefeatDialogue();
 		return;
 	}
-	// Stage suspends boss updates until dialogue has finished loading the
-	// Gengetsu pattern bank (the script's \l command).
-	if (m_pStage->m_pDialogue->IsRunning()) { --m_curPhaseFrame; return; }
-	if (!m_gengetsu) { StartGengetsu(); return; }
-	if (m_curPhaseFrame==2) {
-		m_pStage->m_pSummary->Run();
-	}
-	if (m_curPhaseFrame==416) {
+	if (m_curPhaseFrame==417) {
 		// ReC98 th04/main/boss/boss.cpp:320-344 & th04_main.asm:1054-1068:
 		// Extra clear calls end_extra() (KAJA_SONG_FADE(4) + palette_black_out(16)) at frame 416.
 		m_pStage->m_pSummary->Stop();
@@ -841,7 +851,10 @@ void CBossStageEx::Step()
 {
 	SnapshotBackground();
 	m_lastX=m_curX; m_lastY=m_curY;
-	m_bHitThisFrame=false;
+	// MAIN:10060 skips the normal foreground damage clear at 10125.
+	// While waving, gengetsu_20202 also skips the hit test. Keep a hit
+	// from the first return-to-center tick until the next normal draw.
+	if (!m_gengetsu || !m_waveAmplitude) m_bHitThisFrame=false;
 	m_HPLostThisFrame=0;
 	StepExplodeEffect();
 	if (m_pStage->m_bInCharaBomb) m_bombGuard=32;
@@ -875,6 +888,10 @@ void CBossStageEx::DrawCel(int pat,float left,float top,bool wave,bool flash,flo
 	}
 	const auto pow2=[](int n) { int p=1; while (p<n) p*=2; return p; };
 	const float u=float(image->m_width)/pow2(image->m_width), dv=1.f/pow2(image->m_height);
+#ifdef TH04_DETAIL_AUDIT
+	detail_audit::image(image,left,top,4);
+	detail_audit::emit(13,m_waveAmplitude,m_waveDrawAngle,80-m_waveAmplitude);
+#endif
 	const int wavelength=80-m_waveAmplitude;
 	const auto* game=CGame::s_pCurGame;
 	glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
@@ -905,8 +922,8 @@ void CBossStageEx::DrawCel(int pat,float left,float top,bool wave,bool flash,flo
 void CBossStageEx::DrawBoss()
 {
 	if (!m_curImage || m_curPhase>=0xff) return;
-	const float x=m_pStage->m_playAreaUpperLeftX+int(m_curX)/16.f;
-	const float y=m_pStage->m_playAreaUpperLeftY+int(m_curY)/16.f-48;
+	const float x=m_pStage->m_playAreaUpperLeftX+(int(m_curX)>>4);
+	const float y=m_pStage->m_playAreaUpperLeftY+(int(m_curY)>>4)-48;
 	if (m_curPhase==0xfe) {
 		const float left=x-(m_gengetsu?48.f:32.f);
 		DrawCel(m_curImage,left,y,false,false,m_gengetsu?3.f:2.f);
@@ -943,10 +960,8 @@ void CBossStageEx::DrawPostLaserForeground()
 	if (!m_gengetsu || m_curPhase!=5 || m_curMode!=1 || m_curPhaseFrame<32 || m_curPhaseFrame>=96) return;
 	auto& res=*m_pStage->m_pStageRes;
 	const auto* rgb=res.m_palette+((m_pStage->GetCurFrameCount()&1)?9:15)*3;
-	for (float x : m_columns) {
-		const float ix=float(int(x)/16)*16.0f;
-		res.DrawLine(ix,0,ix,px(367),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,1);
-	}
+	for (float x : m_columns)
+		res.DrawWarningColumn(int(x)/16,0,rgb);
 }
 
 void CBossStageEx::DrawSpecialBullet()
@@ -967,6 +982,9 @@ void CBossStageEx::DrawBackground()
 	}
 	if (m_backgroundPhase==1) {
 		auto* bb=m_gengetsu?m_gengetsuBB:res.m_pStageBB;
+#ifdef TH04_DETAIL_AUDIT
+		detail_audit::emit(12,m_backgroundFrame/4,15);
+#endif
 		const auto* white=res.m_palette+15*3;
 		if (bb) res.DrawPlayAreaMask(bb->GetMaskPtr(std::clamp(m_backgroundFrame/4,0,15)),
 			white[0]/255.f,white[1]/255.f,white[2]/255.f);

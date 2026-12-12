@@ -360,6 +360,11 @@ def snapshot_dgroup(handle: int, mem_base: int, dgroup_addr: int, include_ring: 
     dg = read_mem(handle, dgroup_addr, 0xC000)
     if dg is None:
         return None
+    return decode_dgroup(dg, lambda addr: read_mem(handle, mem_base + addr, RESIDENT_SIZE), include_ring)
+
+
+def decode_dgroup(dg, resident_at, include_ring=False):
+    """Same retail layout for live polls and instruction-boundary snapshots."""
     frame = struct.unpack_from("<H", dg, OFF_STAGE_FRAME)[0]
     key_det = struct.unpack_from("<H", dg, OFF_KEY_DET)[0]
     shift = dg[OFF_SHIFT_RAW]
@@ -401,7 +406,7 @@ def snapshot_dgroup(handle: int, mem_base: int, dgroup_addr: int, include_ring: 
         row["randring_hex"] = ring.hex()
     res_lin = res_seg * 16 + res_off
     if res_seg != 0 and res_lin + RESIDENT_SIZE <= 0xA0000:
-        res = read_mem(handle, mem_base + res_lin, RESIDENT_SIZE)
+        res = resident_at(res_lin)
         if res and res.startswith(b"HUMAConfig\0"):
             row["resident_hex"] = res.hex()
             row.update({name: struct.unpack_from("<" + fmt, res, off)[0]

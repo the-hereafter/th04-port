@@ -13,6 +13,7 @@ class CDialogue
 		enum Kind { Face, Blit } kind;
 		int side,x,y;
 		C2DImage* image;
+		unsigned erasedFaces=0;
 	};
 	CStage* m_pStage;
 	unsigned char* m_pScript=nullptr;
@@ -27,7 +28,6 @@ class CDialogue
 	C2DImage* m_boxImages[3]{};
 	std::vector<Glyph> m_words[2];
 	std::vector<LayerOp> m_layerOps;
-	std::size_t m_faceClearedOrder[2]={0,0};
 
 	void LoadScript(bool badEnding);
 	int StepScript(bool fast);

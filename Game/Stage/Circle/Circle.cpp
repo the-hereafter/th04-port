@@ -35,6 +35,11 @@ void CCircle::SetPaletteColor(int index)
 void CCircle::AddCircle(float ctrX,float ctrY,float colorR,float colorG,float colorB,bool bExpanding)
 {
 	m_color[0]=colorR; m_color[1]=colorG; m_color[2]=colorB;
+	AddCircle(ctrX,ctrY,bExpanding);
+}
+
+void CCircle::AddCircle(float ctrX,float ctrY,bool bExpanding)
+{
 	for (int i=0;i<CIRCLE_N_RECORD;i++)
 		if (m_circle[i].flag==0)
 		{

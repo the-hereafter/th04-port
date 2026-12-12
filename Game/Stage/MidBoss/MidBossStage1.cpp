@@ -211,12 +211,13 @@ int CMidBossStage1::Step()
 
 void CMidBossStage1::Draw()
 {
+	const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
 	if (m_curPhase == 0)
 		return; // Rendered via background tile mutations
 	if (m_curPhase == 1)
 	{
 		C2DImage *pImage=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_curImage);
-		if (pImage) m_pStage->m_pStageRes->DrawStageObjectImage(pImage,m_curX,m_curY);
+		if (pImage) m_pStage->m_pStageRes->DrawStageObjectImage(pImage,drawX,drawY);
 	}
 	else if (m_curPhase == 2 || m_curPhase == 3)
 	{
@@ -225,16 +226,16 @@ void CMidBossStage1::Draw()
 		if (pTop)
 		{
 			if (m_bHitThisFrame)
-				m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(pTop,m_curX,m_curY-16.0f*16.0f);
+				m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(pTop,drawX,drawY-16.0f*16.0f);
 			else
-				m_pStage->m_pStageRes->DrawStageObjectImage(pTop,m_curX,m_curY-16.0f*16.0f);
+				m_pStage->m_pStageRes->DrawStageObjectImage(pTop,drawX,drawY-16.0f*16.0f);
 		}
 		if (pBot)
 		{
 			if (m_bHitThisFrame)
-				m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(pBot,m_curX,m_curY+16.0f*16.0f);
+				m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(pBot,drawX,drawY+16.0f*16.0f);
 			else
-				m_pStage->m_pStageRes->DrawStageObjectImage(pBot,m_curX,m_curY+16.0f*16.0f);
+				m_pStage->m_pStageRes->DrawStageObjectImage(pBot,drawX,drawY+16.0f*16.0f);
 		}
 	}
 	else if (m_curPhase == 0xfe)

@@ -2,6 +2,8 @@
 build/
 out/
 dist/
+/artifacts/
+/cmake-build-*/
 third_party/SDL3*/
 CMakeUserPresets.json
 *.obj
@@ -15,6 +17,14 @@ CMakeUserPresets.json
 # Local runtime saves, configs, replays, traces, and captures
 traces/
 *.jsonl
+*.t4fr
+*.avi
+*.zmbv
+oracle.bin
+terminal.bin
+detail.bin
+complete.bin
+stage.bin
 th04_game.cfg
 th04_score.dat
 thprac-th04.ini
@@ -25,12 +35,20 @@ APS.csv
 *.log
 
 # Original retail TH04 assets (not redistributed)
+GENSO/
 東方幻想.郷
 幻想郷ED.DAT
 MIKO.CFG
 GENSOU.SCR
+DEMO[1-4].REC
+MIKO.EFC
 
-# IDE & OS metadata
+# Local environments and IDE metadata
+.env
+.env.*
+!.env.example
+.venv/
+node_modules/
 .vscode/
 .vs/
 .idea/

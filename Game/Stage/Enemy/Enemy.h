@@ -12,7 +12,7 @@ namespace th5w{
 #define ENEMY_N_RECORD 32
 typedef struct strENEMY{
 	unsigned char flag;
-	int age;
+	unsigned char age; // TH04 enemy_t.age wraps at 256 (th04_main.asm:17184).
 	float curX,curY;
 	float lastX,lastY;
 	float velX,velY;

@@ -17,6 +17,7 @@ CPopupNumber::~CPopupNumber(void)
 void CPopupNumber::Initialize()
 {
 	memset(m_numbers,0,sizeof(m_numbers));
+	m_visibleCount=0;
 	m_whiteCursor=0;
 	m_yellowCursor=0;
 }
@@ -63,6 +64,9 @@ void CPopupNumber::AddNumber(float origX,float origY,int number,float colorR,flo
 
 void CPopupNumber::Step()
 {
+	// th04_main.asm:374-397 and pointnum/inv_upd.asm: the render list
+	// is built before bullets, enemies and items can spawn more numbers.
+	m_visibleCount=0;
 	// ReC98 th04/main/pointnum/inv_upd.asm:45-106: top clip <= -4px and age > 36 remove before render.
 	for (int i=0;i<POPUP_NUMBER_N_RECORD;i++)
 	{
@@ -82,17 +86,18 @@ void CPopupNumber::Step()
 		m_numbers[i].age++;
 		if (m_numbers[i].age>36)
 			m_numbers[i].flag=2;
+		else
+			m_visibleSlots[m_visibleCount++]=i;
 	}
 }
 
 void CPopupNumber::Draw()
 {
-	// ReC98 th04/main/pointnum/render.asm:26-99: only F_ALIVE entries are rendered;
-	// bomb item-pull renders trailing POINTNUM_TIMES (10) and POINTNUM_TIMES_2 (11).
-	for (int i=0;i<POPUP_NUMBER_N_RECORD;i++)
+	// ReC98 th04/main/pointnum/render.asm:20-99 walks _pointnums_alive.
+	// Reuse the actual slots so a wrapped ring still reads its new digits.
+	for (int n=0;n<m_visibleCount;n++)
 	{
-		if (m_numbers[i].flag!=1)
-			continue;
+		const int i=m_visibleSlots[n];
 		// ReC98 th04/main/pointnum/render.asm:43-72: truncate center to integer
 		// pixels and center the nDigit*8px string without +4px rightward bias.
 		const float baseX=float((int(m_numbers[i].curX)>>4)*16);

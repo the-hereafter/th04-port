@@ -26,6 +26,7 @@ void Shoot(CEnemyBullet& bullets, float x, float y, int group, int speed,
 	b.shootAngle = angle & 255;
 	b.bulletSpeed = speed;
 	b.bulletImg = pat;
+	if (!pat) b.pelletPatnum = bullets.TemplatePatnum();
 	b.bulletBornType = cloud;
 	b.nWayUnitAngle = spread;
 	b.fromStageScript = true;
@@ -224,6 +225,7 @@ void CBossStage3::ChargeAttack()
 			m_pStage->m_bPlaySound[9] = true;
 		} else {
 			m_bulletAngle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY, true)) + (mode == 5 ? 64 : -64);
+			bullets.SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle));
 		}
 		return;
 	}
@@ -247,6 +249,7 @@ void CBossStage3::ChargeAttack()
 		}
 	}
 	m_bulletAngle &= 255;
+	if (mode != 7) bullets.SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle));
 }
 
 void CBossStage3::ScytheAttack(float ox, float oy)
@@ -257,6 +260,7 @@ void CBossStage3::ScytheAttack(float ox, float oy)
 	if (f == 16) {
 		StartScythe();
 		m_bulletAngle = m_curMode == 0 ? 192 : m_curMode == 4 ? 64 : 0;
+		m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle));
 		if (m_curMode == 4) {
 			// ReC98 th04_main.asm: mode 4 configures & tunes shared _bullet_template at frame 16.
 			auto& bt = m_pStage->m_pEnemyBullet->SharedTemplate();
@@ -278,6 +282,7 @@ void CBossStage3::ScytheAttack(float ox, float oy)
 			m_mode6Shot.nWay = 16;
 			m_mode6Shot.shootAngle = 0;
 			m_mode6Shot.bulletImg = 0;
+			m_mode6Shot.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 			m_mode6Shot.bulletBornType = 0;
 			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_mode6Shot);
 		}
@@ -289,6 +294,7 @@ void CBossStage3::ScytheAttack(float ox, float oy)
 		if (sf % 16 == 0) {
 			Shoot(bullets, ox, oy, EST02_NWAY, 48, 5, m_bulletAngle, DirectionalYellow, 0, 16);
 			m_bulletAngle = (m_bulletAngle - 16) & 255;
+			bullets.SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle));
 		}
 		break;
 	case 2:

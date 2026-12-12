@@ -1,6 +1,7 @@
 #pragma once
 #include "Boss.h"
 #include <array>
+#include <vector>
 
 namespace th5w {
 
@@ -34,6 +35,7 @@ class CBossStage4 : public CBoss
 	std::array<Orb, 32> m_orbs{};
 	std::array<SmallExplosion, 2> m_smallExplosions{};
 	C2DImage* m_backdropIndexZero = nullptr;
+	std::vector<unsigned char> m_backdropIndices;
 	bool m_reimu = false;
 	bool m_bgFalling = false;
 	bool m_afterimage = false;

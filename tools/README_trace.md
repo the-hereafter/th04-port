@@ -165,3 +165,14 @@ post-init state restoration. Normal live traces remain live, not demo rules.
 No golden-state resynchronization, teleporting, forced Continue, or forced
 invulnerability is applied. Older replay containers remain readable; corrected
 simulation rules are not a promise of historical buggy-engine equivalence.
+
+
+## Runtime regression checks
+
+From the repository root, build the Windows executable and prepare a disposable working directory with both original archives and lossless copies of `DEMO1.REC` through `DEMO4.REC`. Supply a local JSONL reference recording containing segment 4 and its initial state. See [the recorder guide](README_recorder.md) for capture instructions. These inputs are not distributed with the repository.
+
+```powershell
+python -B tools/check_parity_runtime.py --exe build/th04-port.exe --work "C:/path/to/scratch" --golden "C:/path/to/capture.jsonl"
+```
+
+Use an explicit `--golden` path on a fresh checkout. The default refers to a local development recording. The script writes traces, logs and replays to the working directory's `parity_checks` subdirectory. The game may also write configuration and scores in the working directory.

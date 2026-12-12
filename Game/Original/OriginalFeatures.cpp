@@ -34,7 +34,15 @@ void Frame(bool scrolling,int score){++stats.frames;if(scrolling)++stats.stdFram
 void PausedFrame(){++stats.frames;++stats.slowFrames;stats.pendingFrame=false;}
 // ReC98 th04_main.asm:404-419 & slowdown.cpp: only increment slow_frames when
 // elapsed VSyncs reached slowdown_factor BEFORE waiting, not merely because factor>1.
-void RenderTiming(bool slow){if(stats.pendingFrame&&slow)++stats.slowFrames;stats.pendingFrame=false;}
+// TX_BLINK belongs to the display, so scene changes and paused gameplay
+// do not restart its phase. Keep the existing 96/128 duty cycle.
+static unsigned tramVSync=0;
+bool TramBlinkVisible(){return (tramVSync&127u)<96u;}
+void RenderTiming(bool slow){
+    tramVSync+=static_cast<unsigned>(FrameDelay());
+    if(stats.pendingFrame&&slow)++stats.slowFrames;
+    stats.pendingFrame=false;
+}
 void EndStage(int stage,int score,bool clear,bool allMissed){stats.stage=stage;stats.finalScore=score*10;stats.highestScore=(std::max)(stats.highestScore,stats.finalScore);if(stage<6)stats.stageScores[stage]=stats.finalScore;const auto& g=CGame::GVar();const bool stage5End=clear&&stage==4&&(g.m_playDifficulty==0||g.m_nContinueUsed>0);if(allMissed && stage==5){stats.endSequence=2;stats.complete=true;}else if(clear&&(stage>=5||stage5End)){stats.endSequence=stage==6?1:((stage5End||g.m_nContinueUsed)?2:3);stats.complete=true;}}
 void ItemSpawned(){++stats.itemsSpawned;}void ItemCollected(bool point,bool maxPoint){++stats.itemsCollected;if(point)++stats.points;if(maxPoint)++stats.maxPoints;}
 void EnemyGone(bool killed){++stats.enemiesGone;if(killed)++stats.enemiesKilled;}void Miss(){++stats.misses;}void Bomb(){++stats.bombs;}
@@ -232,7 +240,7 @@ void LoadTraceStart(const std::string& init,const std::string& config,int plaype
  if(!Value(init,"rank",false).empty())trace.difficulty=int(Number(init,"rank"));
  if(trace.difficulty<0||trace.difficulty>4)throw std::runtime_error("Invalid live trace rank");
  trace.power=int(Number(init,"power"));trace.score=int(Number(init,"score"));trace.pendingScore=int(Number(init,"score_delta"));trace.continues=trace.score%10;
- for(const char* key:{"playperf_min","playperf_max","score_delta_frame","extends_gained","stage_point_items","stage_graze","dream","dream_score","item_playperf_raise","item_playperf_lower","bullet_template_angle","item_drop_cycle","miss_time","bombing","bomb_frame","player_input_prev","shot_hit_counter","power_overflow"})
+ for(const char* key:{"playperf_min","playperf_max","score_delta_frame","extends_gained","stage_point_items","stage_graze","dream","dream_score","item_playperf_raise","item_playperf_lower","bullet_template_angle","item_drop_cycle","miss_time","bombing","bomb_frame","player_input_prev","option_x","option_y","shot_hit_counter","power_overflow"})
   if(!Value(init,key,false).empty())trace.carried[key]=int(Number(init,key));
  if(!Value(init,"continues",false).empty())trace.continues=int(Number(init,"continues"));
  if(!Value(init,"lives",false).empty())trace.lives=int(Number(init,"lives"));

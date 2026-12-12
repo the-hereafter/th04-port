@@ -1,3 +1,6 @@
+#ifdef TH04_DETAIL_AUDIT
+#include "../DetailAudit.h"
+#endif
 #include <stdio.h>
 #include ".\enemybullet.h"
 #include "../Stage.h"
@@ -30,6 +33,7 @@ void CEnemyBullet::Initialize()
 	memset(m_bullets,0,sizeof(m_bullets));
 	m_pelletRenderCount=0;
 	m_noEnemyBullet=false;
+	m_drawPelletsAsSprites=false;
 	m_templateSpreadAngle=0;
 	m_templateAngle=0;
 	m_templateSpawnType=1;
@@ -538,7 +542,8 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		{
 			m_bullets[freeRecIdx[i]].origSpeed=m_bullets[freeRecIdx[i]].curSpeed;
 		}
-		m_bullets[freeRecIdx[i]].imgIdx=shootInfo->bulletImg;
+		// ReC98 th04/main/bullet/add.cpp:489-500 copies patnum for both pools.
+		m_bullets[freeRecIdx[i]].imgIdx=startRec==0 ? shootInfo->pelletPatnum : shootInfo->bulletImg;
 		if (m_bullets[freeRecIdx[i]].imgIdx>=52)
 			m_bullets[freeRecIdx[i]].imgIdx=AdjustBulletImageBasedOnAngle(m_bullets[freeRecIdx[i]].imgIdx,m_bullets[freeRecIdx[i]].curAngle);
 	}
@@ -862,6 +867,10 @@ void CEnemyBullet::Step()
 
 void CEnemyBullet::Draw()
 {
+	// ReC98 th04_main.asm:9740-9746,9824-9831, scroll_y_1.asm:5
+	// and bullet/update.cpp:367-373 convert Q12.4 with SAR before drawing.
+	// Snap only the submitted sprite, preserving the simulation coordinates.
+	const auto pixel = [](float pos) { return float((int(pos) >> 4) * 16); };
 	// ReC98 th04_main.asm:9729-9802:
 	// - Reverse slot order (high -> low).
 	// - spawn_flag <= 3 (including BSF_CLOUD_BACKWARDS==3) draws 16x16 sprite.
@@ -884,16 +893,20 @@ void CEnemyBullet::Draw()
 			if (cel > 3) cel = 3;
 			unsigned char imgIdx = (unsigned char)(baseCloud + cel);
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),
-										   m_bullets[i].curX,m_bullets[i].curY);
+										   pixel(m_bullets[i].curX),pixel(m_bullets[i].curY));
 		}
 		else
 		{
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bullets[i].imgIdx),
-										   m_bullets[i].curX,m_bullets[i].curY);
+										   pixel(m_bullets[i].curX),pixel(m_bullets[i].curY));
 		}
 	}
 
-	if (m_noEnemyBullet||m_clearEnemyBulletTimeLeft!=0)
+#ifdef TH04_DETAIL_AUDIT
+	// Mark the boundary so collocated large bullets cannot stand in for pellets.
+	if (detail_audit::drawing) detail_audit::emit(14,m_drawPelletsAsSprites);
+#endif
+	if (m_drawPelletsAsSprites)
 	{
 		// TH04 main:9821-9839. A boss can start a clear after Step().
 		// Draw every live slot in reverse order, even before decay starts.
@@ -902,7 +915,7 @@ void CEnemyBullet::Draw()
 			const auto& pellet=m_bullets[i];
 			if (pellet.flag!=1) continue;
 			if (auto* image=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(pellet.imgIdx))
-				m_pStage->m_pStageRes->DrawStageObjectImage(image,pellet.curX,pellet.curY);
+				m_pStage->m_pStageRes->DrawStageObjectImage(image,pixel(pellet.curX),pixel(pellet.curY));
 		}
 	}
 	else
@@ -912,13 +925,18 @@ void CEnemyBullet::Draw()
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
-			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_pImgDotBullet,m_bullets[i].curX,m_bullets[i].curY);
+			// th04_main.asm:9807-9812 selects V_WHITE (palette 15).
+			// Keep the shared gather mask white and tint only the pellet pass.
+			const auto* rgb = m_pStage->m_pStageRes->m_palette + 15*3;
+			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(
+				m_pStage->m_pStageRes->m_pImgDotBullet,pixel(m_bullets[i].curX),pixel(m_bullets[i].curY),
+				rgb[0]/255.0f,rgb[1]/255.0f,rgb[2]/255.0f);
 		}
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
-			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,m_bullets[i].curX,
-													  m_bullets[i].curY,m_dotBulletShadowColor[0],
+			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,pixel(m_bullets[i].curX),
+													  pixel(m_bullets[i].curY),m_dotBulletShadowColor[0],
 													  m_dotBulletShadowColor[1],m_dotBulletShadowColor[2]);
 		}
 		for (int i=0;i<ENEMY_BULLET_N_RECORD_DOT;i++)
@@ -930,7 +948,7 @@ void CEnemyBullet::Draw()
 				if (cel > 3) cel = 3;
 				unsigned char imgIdx = (unsigned char)(20 + cel); // TH04 blue cloud 20..23
 				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),
-											   m_bullets[i].curX,m_bullets[i].curY);
+											   pixel(m_bullets[i].curX),pixel(m_bullets[i].curY));
 			}
 		}
 	}

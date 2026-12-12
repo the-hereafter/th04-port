@@ -72,6 +72,7 @@ void CBossStage5::Shoot(float x, float y, int pat, int group, int count, int spe
 	b.shootOrigX = x;
 	b.shootOrigY = y;
 	b.bulletImg = pat;
+	if (!pat) b.pelletPatnum=m_pStage->m_pEnemyBullet->TemplatePatnum();
 	b.bulletBornType = born;
 	b.shootType = group;
 	b.nWay = count;
@@ -146,6 +147,7 @@ void CBossStage5::Petals()
 	}
 	if (f == 1) {
 		m_angle = m_spiralClock = 0;
+		m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
 		m_spiralStep = 1;
 	} else if (f == 128 || f == 256) {
 		m_angle = (f == 128 ? 128 : 0);
@@ -212,6 +214,7 @@ void CBossStage5::LateFlowers()
 		if (f == 1) {
 			m_angle = original::math::Angle(int(m_pStage->m_pChara->GetCurY() - y),
 			                               int(m_pStage->m_pChara->GetCurX() - m_curX));
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 			m_spread = 66;
 			ENEMY_SHOOT_INFO spread{};
 			spread.shootType = EST02_NWAY;
@@ -239,6 +242,7 @@ void CBossStage5::DualSpark()
 	if (f == 16) m_gatherTurn = 3;
 	if (f == 48) {
 		m_angle = 0;
+		m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
 		m_tone = 100;
 		m_pStage->m_bPlaySound[8] = true;
 	}
@@ -256,12 +260,15 @@ void CBossStage5::DualSpark()
 	}
 	if (f == 96) m_pStage->m_pLaser->AddTh04ThickLaser(0, m_curX, y, 32, 144, 8, m_laserRadius, 6);
 	if (f >= 128) {
-		if (f <= 160) m_tone += 2;
-		else if (m_tone > 100) m_tone -= f & 1;
-		m_pStage->m_curScrFade = m_tone;
+		// loc_16453 skips the palette write once the ramp has finished.
+		if (f <= 160 || m_tone > 100) {
+			m_tone += f <= 160 ? 2 : -(f & 1);
+			m_pStage->m_curScrFade = m_tone;
+		}
 		if (f % 32 == 0) {
 			Shoot(m_curX, y, Blue, EST04_NWAY_ALLAROUND, 32, 72, m_angle, 0, 0, true);
 			m_angle = (m_angle + 2) & 255;
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 			m_pStage->m_bPlaySound[9] = true;
 		}
 		if (f >= 192 && (m_pStage->GetCurFrameCount() & 1))
@@ -442,8 +449,6 @@ void CBossStage5::Step()
 		DeathSequence(60);
 		break;
 	}
-	if (m_curPhase >= 2 && m_curPhase <= 18)
-		m_curImage = 129 + (m_pStage->GetCurFrameCount() % 16) / 4 * 2;
 	StepHPGauge(m_curHP, HP);
 	m_pStage->m_bHomingEnemyExist = m_curPhase < 0xfe;
 	m_pStage->m_homingEnemyX = m_curX;
@@ -458,8 +463,10 @@ void CBossStage5::DrawBoss()
 		return;
 	}
 	if (m_warp == 0) {
-		th04boss::PutPattern(res, m_curImage, m_curX - 16 * P, m_curY - 32 * P, m_bHitThisFrame);
-		th04boss::PutPattern(res, m_curImage + 1, m_curX + 32 * P, m_curY - 32 * P, m_bHitThisFrame);
+		// yuuka5_fg_render derives the paired cels without changing boss.sprite.
+		const int pat = 129 + (m_pStage->GetCurFrameCount() % 16) / 4 * 2;
+		th04boss::PutPattern(res, pat, m_curX - 16 * P, m_curY - 32 * P, m_bHitThisFrame);
+		th04boss::PutPattern(res, pat + 1, m_curX + 32 * P, m_curY - 32 * P, m_bHitThisFrame);
 	} else {
 		const int r = m_warp == 1 ? std::max(0, 80 - m_curPhaseFrame * 2) :
 		              m_warp == 2 ? 16 : 16 + m_curPhaseFrame * 8;

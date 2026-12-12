@@ -9,9 +9,11 @@
 #include "../gameLib/Graphic/Th5ExtFont.h"
 #include "../gameLib/CommonFunction/CommonFunctionSystem.h"
 #include "../third_party/imgui/imgui.h"
+#include <chrono>
 #include <memory>
 #include <algorithm>
 #include <ctime>
+#include <cstdlib>
 #include "Localization.hpp"
 #include <functional>
 #include <stdexcept>
@@ -60,7 +62,18 @@ bool CGame::Initialize(bool){
    web::ReportError("Failed to load GAMEFT.BFT");return false;
   }
  }
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+ // Archive members are decoded by the shared loader. Transfer only the bank.
+ for(auto* pack:{&m_th5Dat2,&m_th5Dat1}){
+  const int id=pack->GetChildFileIndex("MIKO.EFC");
+  if(id<0)continue;
+  const auto* bank=pack->GetChildFileContentPointer(id);
+  const int length=pack->GetChildFileLength(id);
+  if(!bank || length<=0 || length>65536)continue;
+  EM_ASM({Module['eaglerAudio']?.bank(HEAPU8.slice($0,$0+$1));},bank,length);
+  break;
+ }
+#else
  {
   bool efcLoaded=false;
   for(auto* efcPack:{&m_th5Dat2,&m_th5Dat1}){
@@ -84,6 +97,11 @@ bool CGame::Initialize(bool){
 #endif
  if(GVar().m_bUseMod){if(!m_modDat.LoadFile(GVar().m_modFileName))return false;LoadModConfig();}
  GVar().m_bUseSystemFont=true;
+#ifndef __EMSCRIPTEN__
+ // Optional user-supplied PC-98 font. No atlas is packaged with the port.
+ if(const char* path=std::getenv("TH04_PC98_FONT");path && *path && GVar().m_textCodePage==932)
+  GVar().m_bUseSystemFont=!CPC98Font::LoadAnex86BMP(path,false);
+#endif
  QueryPerformanceFrequency(&m_performanceFreq);QueryPerformanceCounter(&m_lastFrameTime);srand(unsigned(time(nullptr)));return true;
 }
 void CGame::Run(){s_pCurGame=this;if(!Initialize())return;practice::Initialize(nullptr);CSchemeSwitcher::GetFirstScheme(&m_pCurScheme,&m_curSchemeID);}
@@ -98,8 +116,40 @@ int Guard(const std::function<void()>& operation){try{operation();return 1;}catc
 }
 extern "C" {
 EMSCRIPTEN_KEEPALIVE int th05_initialize(){if(game)return 0;failed=false;return Guard([]{game=std::make_unique<th5w::CGame>();game->Run();if(!game->m_pCurScheme)throw std::runtime_error("TH05 initialization failed");});}
-EMSCRIPTEN_KEEPALIVE int th05_tick(int render){if(!game||failed||!game->m_pCurScheme)return 0;return Guard([render]{using namespace th5w;if(render){web::graphics::BeginFrame();practice::BeginFrame();}original::BeginTimingFrame();lastStep=practice::AdvancedOpen()?0:game->m_pCurScheme->Step();if(render){game->m_pCurScheme->Draw();practice::DrawStatus();practice::EndFrame();++renderVersion;}else{game->m_pCurScheme->PostPresent();}original::RenderTiming(false);++ticks;
- if(lastStep){game->m_pCurScheme->PostPresent();CScheme* next=nullptr;int id=0;if(CSchemeSwitcher::SwitchScheme(&next,&id,game->m_curSchemeID,lastStep)){delete game->m_pCurScheme;game->m_pCurScheme=next;game->m_curSchemeID=id;}}});}
+EMSCRIPTEN_KEEPALIVE int th05_tick(int render) {
+ if (!game || failed || !game->m_pCurScheme) return 0;
+ return Guard([render] {
+    using namespace th5w;
+    using Clock = std::chrono::steady_clock;
+    const auto begin = Clock::now();
+    if (render) { web::graphics::BeginFrame(); practice::BeginFrame(); }
+    original::BeginTimingFrame();
+    lastStep = practice::AdvancedOpen() ? 0 : game->m_pCurScheme->Step();
+    if (render) {
+        game->m_pCurScheme->Draw();
+        practice::DrawStatus();
+        practice::EndFrame();
+        web::graphics::Flush();
+        ++renderVersion;
+    } else {
+        // Headless trace playback has no swap callback.
+        game->m_pCurScheme->PostPresent();
+    }
+    // Sample work before presentation / vsync waiting, using this tick's factor.
+    const double budget = double(original::FrameDelay()) / std::max(1.f,game->m_fpsLimit);
+    original::RenderTiming(render && std::chrono::duration<double>(Clock::now()-begin).count() >= budget);
+    ++ticks;
+    if (lastStep) {
+        CScheme* next=nullptr;
+        int id=0;
+        if (CSchemeSwitcher::SwitchScheme(&next,&id,game->m_curSchemeID,lastStep)) {
+            delete game->m_pCurScheme;
+            game->m_pCurScheme=next;
+            game->m_curSchemeID=id;
+        }
+    }
+ });
+}
 EMSCRIPTEN_KEEPALIVE void th05_post_present(){if(game&&!failed&&game->m_pCurScheme)game->m_pCurScheme->PostPresent();}
 EMSCRIPTEN_KEEPALIVE int th05_step(){return th05_tick(1);}
 EMSCRIPTEN_KEEPALIVE double th05_frame_seconds(){return game?double(th5w::original::FrameDelay())/std::max(1.f,game->m_fpsLimit):1./56;}
@@ -306,3 +356,16 @@ extern "C" void th04_debug_status(char* out,int cap){
   snprintf(out,cap,"scheme=%d stg=%d ch=%d sh=%d ex=%d",game->m_curSchemeID,g.m_playStage,g.m_playChara,g.m_playShotType,g.ExtraUnlocked(g.m_playChara,g.m_playShotType)?1:0);
  }
 }
+
+#ifdef __EMSCRIPTEN__
+// Inspect with the native parser before replacing the active scene.
+extern "C" EMSCRIPTEN_KEEPALIVE int th04_replay_mask(const char* path) {
+ if (!game) return 0;
+ th5w::CReplay replay;
+ if (!replay.LoadFile(path)) return 0;
+ int mask=0;
+ for (int i=0;i<7;++i)
+  if (replay.m_stageFlag[i] && !replay.m_keyState[i].empty()) mask |= 1<<i;
+ return mask;
+}
+#endif

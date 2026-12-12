@@ -9,22 +9,49 @@
 #include <list>
 #include <string>
 #ifdef __EMSCRIPTEN__
+// Rasterize only requested strings. UI uploads run top-down, game textures bottom-up.
 EM_JS(void,th05_raster_text,(const void* ptr,int size,int codepage,int out,int width),{
- let text;
- if(codepage===12000){text='';for(let n=0;n<size;n++)text+=String.fromCodePoint(HEAPU32[(ptr>>2)+n]);}
- else text=new TextDecoder(codepage===932?'shift_jis':codepage===936?'gbk':'utf-8').decode(HEAPU8.subarray(ptr,ptr+size));
- const canvas=new OffscreenCanvas(width,16),ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.font='16px TH05GameFont, monospace';ctx.textBaseline='top';ctx.fillStyle='white';let x=0;
- for(const glyph of text){const cells=glyph.codePointAt(0)<128?8:16;ctx.fillText(glyph,x,0,cells);x+=cells;}
+ const ui=codepage===12001;
+ const stats=Module.eaglerFontStats || (Module.eaglerFontStats={strings:0,practiceGlyphs:0});
+ const canvas=Module.th04TextCanvas || (Module.th04TextCanvas=
+     typeof OffscreenCanvas==='function'?new OffscreenCanvas(16,16):document.createElement('canvas'));
+ if(canvas.width<width)canvas.width=width;
+ if(canvas.height!==16)canvas.height=16;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.clearRect(0,0,width,16);
+ ctx.font='15px "MS Gothic", "Yu Gothic", "Microsoft YaHei", "Noto Sans CJK JP", monospace';
+ ctx.textBaseline='middle';
+ ctx.textAlign='center';
+ ctx.fillStyle='white';
+ let text="";
+ if(codepage===12000 || ui){
+   for(let i=0;i<size;++i)text+=String.fromCodePoint(HEAPU32[(ptr>>2)+i]);
+ }else{
+   const encoding=codepage===932?'shift_jis':codepage===936?'gbk':'utf-8';
+   text=new TextDecoder(encoding).decode(HEAPU8.subarray(ptr,ptr+size));
+ }
+ let x=0;
+ for(const glyph of text){
+   const c=glyph.codePointAt(0);
+   const cell=c<128 || (codepage===932 && c>=65377 && c<=65439)?8:16;
+   ctx.fillText(glyph,x+cell/2,8,cell);
+   x+=cell;
+ }
  const data=ctx.getImageData(0,0,width,16).data;
- for(let y=0;y<16;y++)HEAPU8.set(data.subarray(y*width*4,(y+1)*width*4),out+(15-y)*width*4);
-});
-EM_JS(void,th05_simplify_atlas,(int pixels,int table,int count),{
- Module.eaglerFontStats={simplifiedGlyphs:count};
- const canvas=new OffscreenCanvas(16,16),ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.font='16px TH05GameFont, monospace';ctx.textBaseline='top';ctx.fillStyle='white';
- for(let i=0;i<count;i++){const at=(table>>2)+i*3,x=HEAP32[at],bottom=HEAP32[at+1],glyph=HEAP32[at+2];ctx.clearRect(0,0,16,16);ctx.fillText(String.fromCodePoint(glyph),0,0,16);const data=ctx.getImageData(0,0,16,16).data;
-  for(let y=0;y<16;y++)for(let dx=0;dx<16;dx++){const out=pixels+((bottom+15-y)*2048+x+dx)*4;HEAPU8[out]=HEAPU8[out+1]=HEAPU8[out+2]=255;HEAPU8[out+3]=data[(y*16+dx)*4+3]>=128?255:0;}
+ if(ui){
+   ++stats.practiceGlyphs;
+   for(let i=0;i<data.length;i+=4)data[i]=data[i+1]=data[i+2]=255;
+   HEAPU8.set(data,out);
+ }else{
+   ++stats.strings;
+   for(let y=0;y<16;++y)HEAPU8.set(data.subarray(y*width*4,(y+1)*width*4),out+(15-y)*width*4);
  }
 });
+namespace th5w::web {
+void RasterPracticeGlyph(unsigned codepoint,unsigned char* rgba){
+ th05_raster_text(&codepoint,1,12001,reinterpret_cast<intptr_t>(rgba),16);
+}
+}
 #else
 static void th05_raster_text(const void* ptr,int size,int codepage,intptr_t out,int width){
  th04_desktop::RasterTextRgba(ptr,size,codepage,reinterpret_cast<unsigned char*>(out),width);
@@ -50,6 +77,10 @@ int CPC98Font::ConvertCharToTexXY(float* x,float* y,unsigned char* str){
  if(!((a>=0x81&&a<=0x9f)||(a>=0xe0&&a<=0xfc))||b<0x40||b>0xfc||b==0x7f)return 0;
  if(b>0x7f)b--;if(a>=0xe0)a-=0x40;int cx=16+(a-0x81)*32;if(b>=0x9e){cx+=16;b-=0x5e;}*x=cx/2048.f;*y=(2032-(528+(b-0x40)*16))/2048.f;return 2;
 }
+#ifdef __EMSCRIPTEN__
+// Returning no ROM atlas selects the existing per-string fallback in cutscenes.
+GLuint CPC98Font::LoadAuxiliaryAtlas(const char*,bool){return 0;}
+#else
 GLuint CPC98Font::LoadAuxiliaryAtlas(const char* path,bool simplified){auto bitmap=web::ReadBitmap(path);if(bitmap.width!=2048||bitmap.height!=2048)return 0;GLuint id;glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);for(size_t i=0;i<bitmap.rgba.size();i+=4){unsigned char ink=255-bitmap.rgba[i];bitmap.rgba[i]=bitmap.rgba[i+1]=bitmap.rgba[i+2]=255;bitmap.rgba[i+3]=ink;}if(simplified&&locale::GameLanguage()=="lang_zh-hans"){
  static const unsigned short replacements[][2]={
 #include "SimplifiedGlyphs.inc"
@@ -57,6 +88,7 @@ GLuint CPC98Font::LoadAuxiliaryAtlas(const char* path,bool simplified){auto bitm
  for(const auto& entry:replacements){unsigned char sjis[]={static_cast<unsigned char>(entry[0]>>8),static_cast<unsigned char>(entry[0]&255)};float x,y;ConvertCharToTexXY(&x,&y,sjis);cells.push_back(int(x*2048));cells.push_back(int(y*2048));cells.push_back(entry[1]);}
  th05_simplify_atlas(reinterpret_cast<intptr_t>(bitmap.rgba.data()),reinterpret_cast<intptr_t>(cells.data()),cells.size()/3);
  }glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,2048,2048,0,GL_RGBA,GL_UNSIGNED_BYTE,bitmap.rgba.data());glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);return id;}
+#endif
 bool CPC98Font::LoadAnex86BMP(const char* path,bool chinese){s_fontTex=LoadAuxiliaryAtlas(path,chinese);return s_bFontLoaded=s_fontTex!=0;}
 bool CPC98Font::DrawStringFromAtlas(GLuint atlas,char* text,int count,int x,int y,float r,float g,float b,float alpha){if(!atlas)return DrawString(text,count,x,y,r,g,b,alpha);for(int n=0;n<count&&*text;n++){float sx,sy;int len=ConvertCharToTexXY(&sx,&sy,reinterpret_cast<unsigned char*>(text));if(!len||len==2&&!text[1])break;Quad(atlas,len*8,16,x,480-y-16,sx,sy,len*8/2048.f,16/2048.f,r,g,b,alpha);x+=len*8;text+=len;}return true;}
 bool CPC98Font::DrawString(char* text,int count,int x,int y,float r,float g,float b,float alpha,bool upper,float scale){

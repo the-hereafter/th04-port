@@ -426,15 +426,18 @@ void CChara::Draw()
 		if (m_deltaX<0)
 			imgIdx=1;
 
+		// ReC98 th04/main/player/render.asm:18-25,55-70: SAR before sprite placement.
+		const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
 		if (m_invulnerableTimeLeft==0||m_pStage->m_curFrame%4!=0)
-			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),m_curX,m_curY);
+			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),drawX,drawY);
 		else
-			m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),m_curX,m_curY);
+			m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),drawX,drawY);
 		if (m_powerLevel>=2)
 		{
+			const float optionX=float((int(GetOptionX())>>4)*16), optionY=float((int(GetOptionY())>>4)*16);
 			auto* option=GetStagePattern(CGame::GVar().m_playChara==1?39:38);
-			m_pStage->m_pStageRes->DrawStageObjectImage(option,GetOptionX()-24*16,GetOptionY());
-			m_pStage->m_pStageRes->DrawStageObjectImage(option,GetOptionX()+24*16,GetOptionY());
+			m_pStage->m_pStageRes->DrawStageObjectImage(option,optionX-24*16,optionY);
+			m_pStage->m_pStageRes->DrawStageObjectImage(option,optionX+24*16,optionY);
 		}
 	}
 	else
@@ -518,14 +521,9 @@ void CChara::StepBombStars(bool marisa)
 
 void CChara::AddBombCircle(int x,int y)
 {
-	// ReC98 th04_main.asm:6485,6598 & circle.cpp:19,78: share the global 16-slot CCircle pool and color.
-	auto& res=*m_pStage->m_pStageRes;
-	const bool marisa=CGame::GVar().m_playChara==1;
-	const int idx=marisa?15:9;
-	const float r=CStageResource::Palette4To8(res.m_palette[idx*3]>>4)/255.f;
-	const float g=CStageResource::Palette4To8(res.m_palette[idx*3+1]>>4)/255.f;
-	const float b=CStageResource::Palette4To8(res.m_palette[idx*3+2]>>4)/255.f;
-	m_pStage->m_pCircle->AddCircle(float(x),float(y),r,g,b,true);
+	// th04_main.asm:6457,6485,6529,6598. Only the first part of the
+	// bomb writes circles_color. A later boss write survives new rings.
+	m_pStage->m_pCircle->AddCircle(float(x),float(y),true);
 }
 
 void CChara::StepBomb()
@@ -553,7 +551,9 @@ void CChara::StepBomb()
 	if (frame>=48 && frame<176) {
 		// TH04 main:6457,6529. Recolor existing circles even before the first bomb ring.
 		if (frame<=80) stage.m_pCircle->SetPaletteColor(marisa?15:9);
-		stage.m_curScrFade=frame<=80?196-3*(frame-48):100;
+		// TH04 main:6455-6465,6527-6537: 81..175 do not write PaletteTone.
+		// The preceding boss update may have set it for an attack or the tally.
+		if (frame<=80) stage.m_curScrFade=196-3*(frame-48);
 		if (frame>80 && frame<=160 && !(stage.m_curFrame&3)) {
 			if (marisa) {
 				const int span=8*(frame<120 ? frame-80 : 161-frame);
@@ -585,17 +585,6 @@ void CChara::StepBomb()
 		stage.m_curScrFade=100;
 		m_bombDrawFrame=-1;
 	}
-}
-
-int CChara::GetBombPaletteTone() const
-{
-	// ReC98 th04_main.asm:6455-6465,6527-6537,6695-6705.
-	// Rendering only: bomb_frame has already advanced in StepBomb().
-	if (m_bombDrawFrame>=48 && m_bombDrawFrame<=80)
-		return 196-3*(m_bombDrawFrame-48);
-	if (m_bombDrawFrame>=176 && m_bombDrawFrame<226)
-		return 200-2*(m_bombDrawFrame-176);
-	return 100;
 }
 
 void CChara::DrawBomb()

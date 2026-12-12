@@ -34,6 +34,13 @@ unsigned short CCommonFunctionInput::GetAllKeyState()
 	ret|=((unsigned short)CGame::s_pCurGame->m_input.GetKeyState(DIK_LSHIFT))<<6;
 	ret|=((unsigned short)CGame::s_pCurGame->m_input.GetKeyState(DIK_LCONTROL))<<7;
 
+	// TH04 input_s.asm stores diagonal keypad keys separately from the arrows.
+	auto& input=CGame::s_pCurGame->m_input;
+	if(input.GetKeyState(DIK_NUMPAD7)) ret|=0x0100;
+	if(input.GetKeyState(DIK_NUMPAD9)) ret|=0x0200;
+	if(input.GetKeyState(DIK_NUMPAD1)) ret|=0x0400;
+	if(input.GetKeyState(DIK_NUMPAD3)) ret|=0x0800;
+
 	ret|=((unsigned short)CGame::s_pCurGame->m_input.GetKeyState(DIK_ESCAPE))<<12;
 	ret|=((unsigned short)CGame::s_pCurGame->m_input.GetKeyState(DIK_RETURN))<<13;
 	ret|=((unsigned short)CGame::s_pCurGame->m_input.GetKeyState(DIK_Q))<<14;

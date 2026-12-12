@@ -58,6 +58,7 @@ void CTitleScreen::Initialize(bool bRollTama, int cursorInitialPos, bool bSwitch
     for (int chara = 0; chara < 2; ++chara)
         for (int shot = 0; shot < 2; ++shot)
             m_extraUnlocked |= g.ExtraUnlocked(chara, shot);
+    if (bRollTama) CMusicRoom::BeginOP();
     m_musicRoomAvailable = CMusicRoom::Available();
 
     // SchemeSwitcher still passes pre-port cursor IDs (4 = High Score, 5 = Music Room).
@@ -158,23 +159,18 @@ int CTitleScreen::Step()
         m_fade = (std::min)(100, m_fade + 6);
         return 0;
     }
-    // ReC98 th04/op/m_main.cpp:631-662: increment resident->rand on each title menu loop iteration.
-    ++CGame::GVar().m_titleRandSeed;
+    // OP resumes at the loop tail only if character selection returns.
+    const bool mainMenu = !m_optionMenu;
     ParseMenuKey(pressed);
-    if (!m_quitCode && !m_optionMenu) {
-        if (!held) {
-            // ReC98 th04/op/m_main.cpp:631-662: test accumulated idle_frame before incrementing.
-            if (m_idleFrame >= 640) {
-                m_quitCode = TITLESCREEN_END_DEMO;
-            } else {
-                ++m_idleFrame;
-            }
-        } else {
-            m_idleFrame = 0;
-        }
-    } else {
-        m_idleFrame = 0;
+    if (m_quitCode == TITLESCREEN_END_START_GAME || m_quitCode == TITLESCREEN_END_START_EXTRA)
+        return 0;
+    if (mainMenu && !m_quitCode && m_idleFrame >= 640) {
+        m_quitCode = TITLESCREEN_END_DEMO;
+        return 0;
     }
+    if (held) m_idleFrame = 0;
+    else if (m_idleFrame < 640) ++m_idleFrame;
+    ++CGame::GVar().m_titleRandSeed;
     return 0;
 }
 

@@ -1,3 +1,6 @@
+#ifdef TH04_DETAIL_AUDIT
+#include "../../Game/Stage/DetailAudit.h"
+#endif
 #include "../../Game/Game.h"
 #include ".\2dimage.h"
 
@@ -58,6 +61,9 @@ void C2DImage::Draw(float drawX,float drawY,float fadeInScale,float drawScale,
 {
 	if (m_texID==0)
 		return;
+#ifdef TH04_DETAIL_AUDIT
+	if (coordIsUpperLeft) detail_audit::image(this,drawX,drawY,0,0,drawScale);
+#endif
 
 	if (coordIsUpperLeft)
 		drawY=CGame::s_pCurGame->m_gameWindow.m_height-1-drawY-(m_height-1);
@@ -111,6 +117,9 @@ void C2DImage::DrawColorScaled(float drawX,float drawY,float colorScaleR,float c
 {
 	if (m_texID==0)
 		return;
+#ifdef TH04_DETAIL_AUDIT
+	if (coordIsUpperLeft) detail_audit::image(this,drawX,drawY,1,0,1.f);
+#endif
 
 	if (coordIsUpperLeft)
 		drawY=CGame::s_pCurGame->m_gameWindow.m_height-1-drawY-(m_height-1);
@@ -161,6 +170,9 @@ void C2DImage::DrawColorMask(float drawX,float drawY,float colorR,float colorG,f
 {
 	if (m_texID==0)
 		return;
+#ifdef TH04_DETAIL_AUDIT
+	if (coordIsUpperLeft) detail_audit::image(this,drawX,drawY,2,0,1.f);
+#endif
 
 	if (coordIsUpperLeft)
 		drawY=CGame::s_pCurGame->m_gameWindow.m_height-1-drawY-(m_height-1);

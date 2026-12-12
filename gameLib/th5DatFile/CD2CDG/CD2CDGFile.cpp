@@ -68,8 +68,10 @@ bool CCD2CDGFile::ValidateFormat()
 	return true;
 }
 
-bool CCD2CDGFile::ExtractImage(unsigned char *outBuf, int recordIdx,unsigned char *palette)
+bool CCD2CDGFile::ExtractImage(unsigned char *outBuf, int recordIdx,unsigned char *palette,
+	std::vector<unsigned char>* orBits)
 {
+	if (orBits) orBits->clear();
 	if (m_bValidFormat==false)
 		return false;
 
@@ -118,10 +120,13 @@ bool CCD2CDGFile::ExtractImage(unsigned char *outBuf, int recordIdx,unsigned cha
 					if (bits[k]&&k) bits[k]=1<<(k-1);
 				}
 				bits[1]+=bits[2]+bits[3]+bits[4];
-				// ReC98 th04/formats/cdg_put.asm:74-115: alpha clears bg, then all 4
-				// color planes are ORed unconditionally. Preserve non-zero color bits
-				// even when alpha==0 instead of dropping them to transparent.
-				if (bits[0] || bits[1])
+				// A zero clear bit preserves the destination planes. Keep the
+				// color nibble separate for the subsequent OR pass.
+				if (!bits[0] && bits[1] && orBits) {
+					if (orBits->empty()) orBits->resize(m_recordSize/5*8);
+					(*orBits)[i*8+j]=bits[1];
+				}
+				if (bits[0] || (!orBits && bits[1]))
 				{
 					outBuf[(i*8+j)*4]=palette[bits[1]*3];
 					outBuf[(i*8+j)*4+1]=palette[bits[1]*3+1];

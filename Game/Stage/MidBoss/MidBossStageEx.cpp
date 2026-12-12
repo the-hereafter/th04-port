@@ -51,6 +51,7 @@ void CMidBossStageEx::Shoot(float x,float y,int type,int count,int angle,int spe
 	shot.shootAngle=angle&255;
 	shot.bulletSpeed=speed;
 	shot.bulletImg=pat;
+	if (!pat) shot.pelletPatnum=m_pStage->m_pEnemyBullet->TemplatePatnum();
 	shot.bulletBornType=cloud;
 	shot.nWayUnitAngle=spread;
 	shot.bulletMoveType=motion;

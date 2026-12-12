@@ -55,11 +55,13 @@ static void ApplyTh04SpawnAndPat(ENEMY *pEnemy)
 	case 1: // BST_PELLET
 		pEnemy->shootInfo.bulletBornType = 0;
 		pEnemy->shootInfo.bulletImg = 0;
+		pEnemy->shootInfo.pelletPatnum = pEnemy->th04BulletPat;
 		pEnemy->shootInfo.forceBullet16Pool = false;
 		break;
 	case 3: // BST_GATHER_PELLET
 		pEnemy->shootInfo.bulletBornType = 1;
 		pEnemy->shootInfo.bulletImg = 0;
+		pEnemy->shootInfo.pelletPatnum = pEnemy->th04BulletPat;
 		pEnemy->shootInfo.forceBullet16Pool = false;
 		break;
 	case 4: // BST_BULLET16_CLOUD_FORWARDS
@@ -146,6 +148,8 @@ void CEnemy::AddEnemy(unsigned char enemyType,unsigned char subType,float enemyX
 			m_enemy[i].shootInfo.shootOrigX=0.0f;
 			m_enemy[i].shootInfo.shootOrigY=0.0f;
 			m_enemy[i].shootInfo.bulletImg=0;
+			// enemies_add resets spawn_type but retains the slot's patnum.
+			m_enemy[i].shootInfo.pelletPatnum=m_enemy[i].th04BulletPat;
 			m_enemy[i].shootInfo.forceBullet16Pool=false;
 			m_enemy[i].shootInfo.fromStageScript=true;
 			break;
@@ -224,9 +228,24 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 	}
 	unsigned char *&ptr=pEnemy->pScript;
 	if (!ptr) VANISH_AND_RETURN;
-	int safetyGuard=0;
-	while(++safetyGuard < 65536)
-	{
+	// Instant instructions dispatch until a timed instruction or removal.
+	// Detect malformed cycles by repeated VM control state (Brent), without
+	// splitting long finite 0x80/0x81 loops across frames.
+	auto checkpoint=ptr;
+	auto loop=pEnemy->loopCounter;
+	auto timer=pEnemy->accumulator;
+	size_t span=1, distance=0;
+	for (;;) {
+		if (distance && ptr==checkpoint && loop==pEnemy->loopCounter &&
+		    timer==pEnemy->accumulator) VANISH_AND_RETURN;
+		if (distance==span) {
+			checkpoint=ptr;
+			loop=pEnemy->loopCounter;
+			timer=pEnemy->accumulator;
+			span*=2;
+			distance=0;
+		}
+		++distance;
 		// Exact TH04 enemy script VM opcodes from ReC98 th04_main.asm:sub_155DD/off_15B4D
 		switch(*ptr)
 		{
@@ -715,7 +734,9 @@ void CEnemy::Draw()
 		else
 		{
 			// ReC98 th04/main/enemy/render.asm:58-85: clear damage flash only when actually rendered.
-			image->DrawWhiteMask(left,top);
+			// PLANE_PUT or GC_BRGI selects the current palette entry 15.
+			const auto* rgb=m_pStage->m_pStageRes->m_palette+45;
+			image->DrawColorMask(left,top,rgb[0]/255.0f,rgb[1]/255.0f,rgb[2]/255.0f);
 			m_enemy[i].hitThisFrame=false;
 		}
 	}

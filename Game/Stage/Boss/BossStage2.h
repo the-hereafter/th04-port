@@ -35,7 +35,7 @@ class CBossStage2 : public CBoss
 	};
 	std::array<SpawnRay, 6> m_rays{};
 	th04boss::Explosions m_explosions;
-	int m_pose = 0, m_orbitAngle = 192, m_turnParity = 0;
+	int m_orbitAngle = 192, m_turnParity = 0;
 	int m_rightAngle = 0, m_leftAngle = 0, m_stackCount = 0, m_stackSpeed = 0;
 	int m_spreadInterval = 128;
 

@@ -75,6 +75,10 @@ list(APPEND FILTERED_ENGINE_SOURCES
 )
 
 add_library(th04_engine STATIC ${FILTERED_ENGINE_SOURCES})
+option(TH04_DETAIL_AUDIT "Instrument desktop rendering for the offline retail audit" OFF)
+if(TH04_DETAIL_AUDIT)
+    target_compile_definitions(th04_engine PRIVATE TH04_DETAIL_AUDIT=1)
+endif()
 target_include_directories(th04_engine PRIVATE
     "${STAGED_DIR}"
     "${STAGED_DIR}/portable/shims"
@@ -99,12 +103,13 @@ target_compile_options(th04_engine PRIVATE
 )
 
 # Desktop SDL3 + OpenGL + YM2608 Audio + Win32 GDI Dynamic Font Host (compiled cleanly without Platform.hpp shims)
-add_executable(th04-port
+set(TH04_DESKTOP_SOURCES
     desktop/desktop_host.cpp
     desktop/opna_chip.cpp
     desktop/pmd_synth.cpp
     desktop/audio_driver.cpp
 )
+add_executable(th04-port ${TH04_DESKTOP_SOURCES})
 target_include_directories(th04-port PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/desktop")
 target_link_libraries(th04-port PRIVATE th04_engine SDL3::SDL3)
 if (WIN32)
@@ -129,4 +134,18 @@ if (WIN32)
             )
         endif()
     endif()
+endif()
+
+# Optional retail-asset probe. Keep the platform shim and test flags local.
+if(MINGW)
+    add_executable(th04-round2 EXCLUDE_FROM_ALL ${TH04_DESKTOP_SOURCES} tools/round2_runtime.cpp)
+    target_compile_definitions(th04-round2 PRIVATE TH04_ROUND2_TEST=1)
+    target_include_directories(th04-round2 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/desktop")
+    set_source_files_properties(tools/round2_runtime.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:th04_engine,INCLUDE_DIRECTORIES>"
+        COMPILE_DEFINITIONS "$<TARGET_PROPERTY:th04_engine,COMPILE_DEFINITIONS>"
+        COMPILE_OPTIONS "-UNDEBUG;-fno-access-control")
+    target_link_libraries(th04-round2 PRIVATE th04_engine SDL3::SDL3 opengl32 gdi32)
+    target_link_options(th04-round2 PRIVATE -static-libgcc -static-libstdc++)
+    add_dependencies(th04-round2 th04-port)
 endif()

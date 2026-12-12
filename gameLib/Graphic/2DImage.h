@@ -1,5 +1,6 @@
 #pragma once
 #include <stdio.h>
+#include <vector>
 #ifdef __EMSCRIPTEN__
 #include "../../portable/Graphics.hpp"
 #else
@@ -17,6 +18,9 @@ class C2DImage
 {
 public:
 	int m_width,m_height;
+	// Bottom-up, unpadded. UploadToTexture frees the original RGBA buffer.
+	// BFT masks use 0/F, CD2 stores only color bits outside the clear mask.
+	std::vector<unsigned char> m_planeBits;
 protected:
 	int m_texWidth,m_texHeight;
 protected:

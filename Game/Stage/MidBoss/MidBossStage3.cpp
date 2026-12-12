@@ -62,6 +62,8 @@ void CMidBossStage3::Attack()
 		b.nWay = count;
 		b.nWayUnitAngle = step;
 		b.bulletImg = pat;
+		// th04_main.asm:10762: BST_PELLET keeps the shared patnum.
+		if (!pat) b.pelletPatnum = bullets->TemplatePatnum();
 		b.bulletBornType = cloud;
 		b.fromStageScript = true;
 		bullets->TuneEnemyShootInfo(&b);
@@ -180,7 +182,7 @@ void CMidBossStage3::Draw()
 	if (m_curPhase > 2) return;
 	const int cel = (m_curPhaseFrame % 32) / 4;
 	const int pat = 144 + (m_flying ? (cel < 4 ? cel : 7 - cel) : 0);
-	th04boss::DrawPattern(*m_pStage->m_pStageRes, pat, m_curX, m_curY, m_hit);
+	th04boss::DrawPattern(*m_pStage->m_pStageRes, pat, float((int(m_curX)>>4)*16), float((int(m_curY)>>4)*16), m_hit);
 }
 
 void CMidBossStage3::DrawStatistics()

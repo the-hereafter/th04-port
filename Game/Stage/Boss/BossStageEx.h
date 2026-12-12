@@ -33,6 +33,7 @@ class CBossStageEx : public CBoss
 	bool AdvanceDamage();
 	void StartDefeat(bool defeated);
 	void StepDefeat();
+	void FinishDefeatDialogue();
 	void ScoreBonus(int units);
 	void Gather(float x,float y,int color,bool circle=false);
 	void Shoot(int type,int count,int angle,int speed,int pat=0,int cloud=0,int spread=0,

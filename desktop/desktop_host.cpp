@@ -130,7 +130,11 @@ int sdl_scancode_to_vk(SDL_Scancode sc) noexcept {
         case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_KP_4: return 37;       // VK_LEFT
         case SDL_SCANCODE_RIGHT:
-        case SDL_SCANCODE_KP_6: return 39;       // VK_RIGHT
+        case SDL_SCANCODE_KP_6: return 39;
+    case SDL_SCANCODE_KP_7: return 103;
+    case SDL_SCANCODE_KP_9: return 105;
+    case SDL_SCANCODE_KP_1: return 97;
+    case SDL_SCANCODE_KP_3: return 99;       // VK_RIGHT
         case SDL_SCANCODE_Z:
         case SDL_SCANCODE_J: return 'Z';
         case SDL_SCANCODE_X:
@@ -173,6 +177,7 @@ bool is_vk_held(int vk) noexcept {
     static constexpr SDL_Scancode kMapped[] = {
         SDL_SCANCODE_UP, SDL_SCANCODE_KP_8, SDL_SCANCODE_DOWN, SDL_SCANCODE_KP_2,
         SDL_SCANCODE_LEFT, SDL_SCANCODE_KP_4, SDL_SCANCODE_RIGHT, SDL_SCANCODE_KP_6,
+        SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_9, SDL_SCANCODE_KP_1, SDL_SCANCODE_KP_3,
         SDL_SCANCODE_Z, SDL_SCANCODE_J, SDL_SCANCODE_X, SDL_SCANCODE_K,
         SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL,
         SDL_SCANCODE_ESCAPE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_SPACE,
@@ -1054,9 +1059,13 @@ int run_desktop(const RunOptions& opt) {
         accumulator_s += dt_s * ((opt.watch&&fast)?4.0:1.0);
 
         const double step_s = std::max(0.005, th05_frame_seconds()*(opt.watch?56.0/56.4:1.0));
+        // A playable tick owns one swap and one subsequent sound commit.
+        // Only the accelerated trace viewer may skip intermediate renders.
+        const int max_steps = opt.watch && fast ? 4 : 1;
+        if (max_steps == 1) accumulator_s = std::min(accumulator_s, 2 * step_s);
         int steps = 0;
-        while (accumulator_s >= step_s && steps < 4 && th05_alive()) {
-            const bool is_last = (accumulator_s - step_s < step_s) || (steps == 3);
+        while (accumulator_s >= step_s && steps < max_steps && th05_alive()) {
+            const bool is_last = (accumulator_s - step_s < step_s) || (steps + 1 == max_steps);
             if(opt.watch){
                 for(const auto& k:opt.keys){if(watched==k.start_frame)th05_key(k.vk,1);if(watched==k.end_frame)th05_key(k.vk,0);}
                 bool capture=false;for(const auto& c:opt.captures)if(c.frame==watched)capture=true;
@@ -1075,7 +1084,7 @@ int run_desktop(const RunOptions& opt) {
                 }
                 if(++watched>=smoke_frames){running=false;++steps;break;}
             }else {
-                th05_tick((dump_frames||is_last) ? 1 : 0);
+                th05_tick(1);
                 if(dump_frames&&!frames.completed_stage_body(dump_segment)){th05_shutdown();return 1;}
             }
             accumulator_s -= step_s;
@@ -1108,7 +1117,15 @@ int run_desktop(const RunOptions& opt) {
 
 } // namespace
 
-#ifdef _WIN32
+#if defined(TH04_ROUND2_TEST)
+int RunRound2Tests();
+int main() {
+    g_smoke_mode = true;
+    if (sdl_scancode_to_vk(SDL_SCANCODE_KP_7)!=103 || sdl_scancode_to_vk(SDL_SCANCODE_KP_9)!=105 ||
+        sdl_scancode_to_vk(SDL_SCANCODE_KP_1)!=97 || sdl_scancode_to_vk(SDL_SCANCODE_KP_3)!=99) return 1;
+    return RunRound2Tests();
+}
+#elif defined(_WIN32)
 int wmain(int argc, wchar_t* argv[]) {
     SetConsoleOutputCP(CP_UTF8);
     RunOptions opt;

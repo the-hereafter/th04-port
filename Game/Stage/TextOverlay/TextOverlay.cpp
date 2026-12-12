@@ -1,4 +1,6 @@
 #include "TextOverlay.h"
+#include "../Summary/Summary.h"
+#include "../../Original/OriginalFeatures.h"
 #include "../Stage.h"
 #include "../FloatingText/FloatingText.h"
 #include "../../../gameLib/Graphic/Th5ExtFont.h"
@@ -9,17 +11,36 @@
 
 namespace th5w {
 namespace {
+// ReC98 th04/main/hud/overlay[data].asm:40-68, CP932.
+// Spaces are part of the TRAM column count and the TXT.BB dissolve.
 constexpr const char* STAGE_TITLES[]={
-	"Phantom Land", "Phantom Night", "Lake of Blood", "Darkness",
-	"Dream of Frail Girl", "Phantasmagoria", "Raspberry Trap", "Puckish Angel"
+	" \214\266\226\354 \201` Phantom Land ",
+	" \214\266\226\351 \201` Phantom Night",
+	" \214\315\212\211 \201` Lake of Blood",
+	" \226\273\227H \201` Darkness ",
+	" \226\262\214\266 \201` Dream of Frail Girl",
+	" \214\266\221z \201` Phantasmagoria ",
+	" \222\307\214\202 \201` Raspberry Trap ",
+	"  \346\250\224\374\226\255\223I\352\232\210\300\350\316\222n\225\302\217\343\212\341\341\313 \201` Puckish Angel "
 };
 constexpr const char* BGM_TITLES[]={
-	"Witching Dream", "Selene's light", "Decoration Battle", "Break the Sabbath",
-	"Scarlet Phoneme", "Bad Apple!!", "Perdition crisis",
-	"\x83\x41\x83\x8a\x83\x58\x83\x7d\x83\x47\x83\x58\x83\x65\x83\x89", // Alice Maestra
-	"Casket of Star", "Lotus Love", "Sleeping Terror", "Dream Land", "Inanimate Dream",
-	"\x8b\xd6\x82\xb6\x82\xb4\x82\xe9\x82\xf0\x82\xa6\x82\xc8\x82\xa2\x97\x56\x8b\x59",
-	"Icemilk Magic", "Innocence", "Capriccio"
+	"Witching Dream",
+	"Selene's light",
+	"\221\225\217\374\220\355\201@\201` Decoration Battle",
+	"Break the Sabbath",
+	" \215g\213\277\213\310 \201` Scarlet Phoneme",
+	"BAD Apple!!",
+	" \227\354\220\355 \201` Perdition crisis ",
+	" Alice Maestera ",
+	" \220\257\224V\212\355 \201` Casket of Star ",
+	"Lotus Love",
+	" \347\243\220\207\223I\213\260\225| \201` Sleeping Terror",
+	"Dream Land",
+	" \227H\226\262 \201` Inanimate Dream ",
+	"   \225s\223\276\225s\213\326\216~\223I\227V\235E  ",
+	"  \217\227\226l\214\266\221z \201` Icemilk Magic  ",
+	"  \211\302\210\244\223I\234\246\226\202 \201` Innocence ",
+	" \217\255\217\227\343Y\221z\213\310 \201` Capriccio "
 };
 constexpr unsigned char POPUP_STRINGS[][8]={
 	{0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47}, {0x48,0x49,0x4a,0x4b,0x4c},
@@ -76,7 +97,6 @@ void CTextOverlay::Initialize()
 	m_popup=m_nextPopup=-1;
 	m_popupFrame=m_popupNumber=m_nextPopupNumber=0;
 	m_demoLabelActive=false;
-	m_tramBlinkTick=0;
 	SetMode(TEXT_OVERLAY_STAGE_FADE_IN);
 }
 
@@ -97,11 +117,23 @@ void CTextOverlay::DrawStageFadeIn()
 	DrawFade(*m_pStage->m_pStageRes,m_pStage->m_playAreaUpperLeftX,m_pStage->m_playAreaUpperLeftY,m_stageFadeTimer/8);
 }
 
-void CTextOverlay::StepStageFadeOut() { if (m_stageFadeTimer<72) ++m_stageFadeTimer; }
+void CTextOverlay::StepStageFadeOut()
+{
+	// th04/main/hud/overlay.cpp:126-143,174-180. TRAM keeps its
+	// previous contents until a nonzero cel replaces the bonus table.
+	if (m_stageFadeTimer<73) ++m_stageFadeTimer;
+	// TRAM is live, unlike double-buffered GVRAM. As on stage enter,
+	// the first completed scanout includes the next overlay write.
+	// Keep the quit boundary (overlay_black) on its actual body.
+	if (m_stageFadeTimer+1==8) m_pStage->m_pSummary->Stop();
+}
 
 void CTextOverlay::DrawStageFadeOut()
 {
-	DrawFade(*m_pStage->m_pStageRes,m_pStage->m_playAreaUpperLeftX,m_pStage->m_playAreaUpperLeftY,8-m_stageFadeTimer/8);
+	const int visible=m_stageFadeTimer+1;
+	if (visible<8) return;
+	const int band=m_stageFadeTimer>72 ? 0 : std::max(1,9-visible/8);
+	DrawFade(*m_pStage->m_pStageRes,m_pStage->m_playAreaUpperLeftX,m_pStage->m_playAreaUpperLeftY,band);
 }
 
 void CTextOverlay::StepStageNameBGMName()
@@ -111,15 +143,23 @@ void CTextOverlay::StepStageNameBGMName()
 
 void CTextOverlay::DrawStageNameBGMName()
 {
-	const int frame=m_stageNameBGMNameTimer;
-	const int cel=frame<32 ? 16+frame/4 : frame>=DISSOLVE_OUT ? (frame-DISSOLVE_OUT)/2 : -1;
+	// overlay.cpp:310-365. Stage enter installs this routine for the next
+	// frame. The first dissolve cel lasts five calls, subsequent cels four.
+	const int frame=m_stageNameBGMNameTimer-1;
+	if (frame<0) return;
+	const int cel=frame<=32 ? 16+std::max(0,frame-1)/4 : frame>=DISSOLVE_OUT ? (frame-DISSOLVE_OUT)/2 : -1;
 	auto* mask=m_pStage->m_pStageRes->m_txtBBArray.GetImagePtr(cel);
 	const int dx=m_pStage->m_playAreaUpperLeftX-32,dy=m_pStage->m_playAreaUpperLeftY-16;
 	const auto dissolve=[&](int x,int y,int cells,bool yellow) {
 		if (!mask) return;
-		for (int i=0;i<cells;i++) mask->DrawColorScaled(float(x+dx-8+i*16),float(y+dy-8),1,1,yellow?0.f:1.f);
+		const auto* c=m_pStage->m_pStageRes->m_palette+(yellow?11:15)*3;
+		for (int i=0;i<cells;i++) mask->DrawColorScaled(float(x+dx-8+i*16),float(y+dy-8),
+			c[0]/255.f,c[1]/255.f,c[2]/255.f);
 	};
-	const bool show=frame>=24 && frame<DISSOLVE_OUT;
+	// TRAM glyph writes are visible one scanout before the associated
+	// back-page GVRAM dissolve. Leave the mask on its own clock.
+	const int textFrame=frame+1;
+	const bool show=textFrame>=25 && textFrame<DISSOLVE_OUT;
 	if (m_showStageTitle) {
 		const int stage=std::clamp(CGame::GVar().m_playStage,0,6);
 		const unsigned char numbered[]={0xbc,0xbd,0xaa,0xb0,0xae,2,static_cast<unsigned char>(0xa1+stage)};
@@ -188,7 +228,7 @@ void CTextOverlay::DrawPopup()
 	const int x=std::max(dest,right-16*std::max(n,m_popupFrame+1));
 	CTh5ExtFont::DrawExtString(POPUP_STRINGS[m_popup],n,x,y,1,1,1);
 	if (x==dest && m_popup==FLOATING_TEXT_BONUS)
-		m_pStage->m_pStageRes->DrawNumber(dest+80,y,m_popupNumber,7,false,true,1,1,1);
+		m_pStage->m_pStageRes->DrawNumber(right-192,y,m_popupNumber,8,false,true,1,1,1);
 }
 
 void CTextOverlay::DrawDemoPlay()
@@ -197,9 +237,9 @@ void CTextOverlay::DrawDemoPlay()
 	// DEMO PLAY is written once to TRAM with hardware TX_BLINK at frame 72,
 	// and permanently erased when dialogue finishes (overlay_wipe).
 	if (!m_demoLabelActive || m_pStage->BrowserDialogue() ||
-		(m_curMode==TEXT_OVERLAY_STAGE_FADE_OUT && m_stageFadeTimer>=8)) return;
+		(m_curMode==TEXT_OVERLAY_STAGE_FADE_OUT && m_stageFadeTimer+1>=8)) return;
 	// TX_BLINK is a free-running hardware GDC VSync attribute: 96 visible, 32 hidden.
-	if ((m_tramBlinkTick&127u)>=96u) return;
+	if (!original::TramBlinkVisible()) return;
 	const unsigned char demo[]={0xad,0xae,0xb6,0xb8,2,0xb9,0xb5,0xaa,0xc2};
 	// ReC98 overlay.cpp: TRAM (18,12), deliberately 8 pixels left of center.
 	CTh5ExtFont::DrawExtString(demo,9,
@@ -225,7 +265,6 @@ void CTextOverlay::Draw()
 	case TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME: DrawStageNameBGMName(); break;
 	case TEXT_OVERLAY_STAGE_FADE_OUT: DrawStageFadeOut(); break;
 	}
-	DrawPopup();
 }
 
 void CTextOverlay::SetMode(int mode,char* stageName,char* bgmName)

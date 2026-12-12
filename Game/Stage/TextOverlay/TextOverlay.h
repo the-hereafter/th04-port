@@ -40,7 +40,6 @@ protected:
 	int m_nextPopup=-1,m_nextPopupNumber=0;
 	bool m_showStageTitle=false;
 	bool m_demoLabelActive=false;
-	unsigned int m_tramBlinkTick=0;
 
 public:
 	static const char* StageTitle(int stage,bool marisa);
@@ -48,7 +47,6 @@ public:
 	void Initialize();
 	void Step();
 	void Draw();
-	void TickTramBlink() { ++m_tramBlinkTick; }
 	void ClearDemoPlay() { m_demoLabelActive=false; }
 	void SetMode(int mode,char *stageName=NULL,char *bgmName=NULL);
 public:

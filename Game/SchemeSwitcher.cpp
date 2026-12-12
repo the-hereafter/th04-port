@@ -62,7 +62,7 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
   const auto& g=CGame::GVar();
   if(curSchemeID==11){
    // Post-Ending VerdictOnly (UDE.PI): matches ReC98 th04/end/entry.cpp
-   const bool showCong=original::Stats().complete&&((g.m_playStage==5&&g.m_nContinueUsed==0)||g.m_playDifficulty==0);
+   const bool showCong=original::Stats().complete&&(original::Stats().endSequence==3||g.m_playDifficulty==0);
    if(showCong){
     COriginalEnd* next=new COriginalEnd(COriginalEnd::Congratulations);next->Initialize();
     *ppOutNextScheme=next;*pOutNextSchemeID=12;
@@ -138,6 +138,7 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
 		}
 		if (curSchemeExitValue==SELECTCHARASCREEN_END_BACK)
 		{
+			if (!CGame::GVar().m_bPracticeMode) ++CGame::GVar().m_titleRandSeed;
 			CTitleScreen *pScheme=new CTitleScreen;
 			pScheme->Initialize(false,CGame::GVar().m_bPracticeMode?2:(CGame::GVar().m_playDifficulty==4?1:0),false);
 			*ppOutNextScheme=(CScheme*)pScheme;

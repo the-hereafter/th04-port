@@ -5,6 +5,9 @@ namespace th5w {
 
 class CBossStage6 : public CBoss
 {
+#ifdef TH04_DETAIL_AUDIT
+	friend class CStage;
+#endif
 	struct ChaseCross {
 		int hp = 0, age = 0, angle = 0, deathFrame = -1;
 		float x = 0, y = 0;
@@ -32,6 +35,7 @@ class CBossStage6 : public CBoss
 	int m_clone = 0, m_lastTwinMode = -1;
 	bool m_orb = false, m_hitParity = false, m_cloneHitParity = false, m_cloneHit = false;
 	bool m_finalPellets = true;
+	bool m_drawBombTiles = false;
 	int m_bgState = 0, m_bgClock = 0, m_bgPattern = 120, m_bgSpeed = 16, m_checkerOffset = 0;
 	int m_checkerDrawOffset = 0; // Pre-update checker position for DrawBackground.
 	int m_bgDrawColor = 8;

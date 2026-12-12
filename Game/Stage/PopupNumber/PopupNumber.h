@@ -27,6 +27,8 @@ friend class CStage;
 protected:
 	CStage *m_pStage;
 	POPUP_NUMBER m_numbers[POPUP_NUMBER_N_RECORD];
+	int m_visibleSlots[POPUP_NUMBER_N_RECORD];
+	int m_visibleCount;
 	unsigned char m_whiteCursor;
 	unsigned char m_yellowCursor;
 

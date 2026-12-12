@@ -239,7 +239,12 @@ void CCharaBullet::StepBullets()
 		if (shot.curX<=m_clipXLow || shot.curX>=m_clipXHigh || shot.curY<=m_clipYLow || shot.curY>=m_clipYHigh)
 			shot.flag=REMOVE;
 		else if (shot.flag==ALIVE) { ++shot.age; shot.inHitSnapshot=true; }
-		else ++shot.flag;
+		else {
+			// th04_main.asm:7001-7010 advances the stored hit sprite
+			// after incrementing the flag, including the last removal tick.
+			++shot.flag;
+			if ((shot.flag & (HIT_FRAMES-1))==HIT) ++shot.imgIdx;
+		}
 	}
 }
 
@@ -270,7 +275,7 @@ void CCharaBullet::DrawBullets()
 	for (int i=CHARA_BULLET_N_RECORD-1;i>=0;i--) {
 		const auto& shot=m_bullets[i];
 		if (shot.flag==FREE || shot.flag>=REMOVE) continue;
-		const int pat=shot.flag==ALIVE?shot.imgIdx+(shot.age&1):HIT_PAT+(shot.flag-HIT)/HIT_FRAMES;
+		const int pat=shot.imgIdx+(shot.flag==ALIVE ? (shot.age&1) : 0);
 		// ReC98 th04_main.asm:7073-7091: integer pixel coordinates via arithmetic right shift.
 		const float drawX=float((int(shot.curX)>>4)*16);
 		const float drawY=float((int(shot.curY)>>4)*16);
@@ -282,6 +287,7 @@ void CCharaBullet::ConvertToHitRecord(int i)
 {
 	auto& shot=m_bullets[i];
 	shot.flag=HIT;
+	shot.imgIdx=HIT_PAT; // ReC98 th04_main.asm:7156-7166
 	shot.velX=float(int(shot.velX)/6);
 	shot.velY=float(int(shot.velY)/6);
 }

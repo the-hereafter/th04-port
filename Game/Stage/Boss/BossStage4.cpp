@@ -101,6 +101,7 @@ void CBossStage4::Recenter(int y, bool moveX)
 void CBossStage4::Fire(ENEMY_SHOOT_INFO shot, bool tune, bool adjustSpeed, bool forceSpecial)
 {
 	auto& bullets = *m_pStage->m_pEnemyBullet;
+	if (!shot.bulletImg) shot.pelletPatnum = bullets.TemplatePatnum();
 	if (tune) bullets.TuneEnemyShootInfo(&shot);
 	if (m_reimu) m_speed = int(shot.bulletSpeed);
 	bullets.Shoot(&shot, forceSpecial || shot.bulletMoveType != 0, adjustSpeed);
@@ -651,27 +652,34 @@ void CBossStage4::MarisaAttack()
 		switch (mode) {
 		case 1:
 			m_preparedShot = Shot(x, y, Pellet, 56, EST02_NWAY, 0, 3, 8);
+			m_preparedShot.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_preparedShot);
 			break;
 		case 2:
 			m_speed = 16;
 			m_preparedShot = Shot(x, y, Pellet, m_speed);
+			m_preparedShot.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_preparedShot);
 			for (auto& bit : m_bits) bit.spin *= 2;
+			break;
+		case 4: // marisa_17335 configures the aimed ring on charge completion.
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
+			m_pStage->m_pEnemyBullet->SharedTemplate().bulletImg = BlueBall;
 			break;
 		case 5:
 			m_preparedShot = Shot(x, y, Star, 92);
 			m_preparedShot.bulletMoveType = EBMT04_SLOW_DOWN_AND_TURN;
 			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_preparedShot);
 			break;
-		case 6: m_angle = -64; break;
+		case 6: m_angle = -64; m_pStage->m_pEnemyBullet->SetTemplateAngle(192); break;
 		case 7:
 			m_speed = 32;
 			m_angleDelta = (original::Random() & 1) ? -1 : 1;
 			break;
-		case 10: m_angle = 128; break;
+		case 10: m_angle = 128; m_pStage->m_pEnemyBullet->SetTemplateAngle(128); break;
 		case 11:
 			m_preparedShot = Shot(x, y, Pellet, 56, EST04_NWAY_ALLAROUND, m_angle, 32);
+			m_preparedShot.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_preparedShot);
 			m_angleDelta = (original::Random() & 1) ? -1 : 1;
 			break;
@@ -726,6 +734,7 @@ void CBossStage4::MarisaAttack()
 				if (f % 32 == 0) Fire(Shot(x, y, Pellet, 32, EST05_NWAY_ALLAROUND_TO_CHARA, m_angle, 16));
 				if (f % 4 == 0) {
 					auto shot = Shot(x, y, Pellet, 64, EST02_NWAY, 0, 3, 6);
+					shot.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 					m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shot);
 					FireBits(shot, true);
 					sound(9);
@@ -738,6 +747,7 @@ void CBossStage4::MarisaAttack()
 			if (m_subpattern == 0) {
 				m_subpattern = 1;
 				m_angle = 128;
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(128);
 				sound(15);
 			}
 			if (f % 2 == 0) {
@@ -789,17 +799,20 @@ void CBossStage4::MarisaAttack()
 					shot.specialBulletDelta = up ? ((i & 1) ? 80 : 48) : f <= 96 ? 64 : f <= 160 ? 112 : f <= 192 ? 16 : 64;
 					Fire(shot, false, false);
 				}
+				if (f <= 96 || f > 128) m_pStage->m_pEnemyBullet->SetTemplateAngle(144);
 				sound(3);
 			}
 		} else {
 			MarisaReflect(128);
 			if (m_subpattern == 0) {
 				m_angle = 128 - (original::Random() & 31);
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 				m_subpattern = 1;
 			}
 			if (f % 8 == 0) {
 				Fire(Shot(x, y, BlueBall, 16, EST06_MULTI, m_angle, 16, 5, CloudForward), true, false);
 				m_angle = Byte(m_angle - 8);
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 				sound(15);
 			}
 			if (m_angle > 128 && m_angle <= 224) { MarisaRest(); break; }
@@ -827,11 +840,13 @@ void CBossStage4::MarisaAttack()
 			MarisaReflect(160);
 			if (m_subpattern == 0) {
 				m_angle = original::Random() & 31;
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 				m_subpattern = 1;
 			}
 			if (f % 8 == 0) {
 				Fire(Shot(x, y, BlueBall, 16, EST06_MULTI, m_angle, 16, 5, CloudForward), true, false);
 				m_angle = Byte(m_angle + 8);
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 				sound(15);
 			}
 			if (f >= 192) MarisaRest();
@@ -842,6 +857,7 @@ void CBossStage4::MarisaAttack()
 			if (f % 4 == 0) {
 				m_angle = Byte(m_pStage->GetCurFrameCount() * 8 * m_angleDelta);
 				auto shot = Shot(x, y, Pellet, 32, EST00_SINGLE, m_angle);
+				shot.pelletPatnum = m_pStage->m_pEnemyBullet->TemplatePatnum();
 				m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shot);
 				FireBits(shot, false);
 				if (f % 8 == 0) {
@@ -871,6 +887,7 @@ void CBossStage4::MarisaAttack()
 			m_preparedShot.shootAngle = m_angle;
 			Fire(m_preparedShot, false);
 			m_angle = Byte(m_angle + m_angleDelta);
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 			sound(9);
 		}
 		if (f >= 128) MarisaRest();
@@ -1059,7 +1076,8 @@ void CBossStage4::DrawBoss()
 		if (m_afterimage) {
 			// ReC98 th04_main.asm:9917-9933: super_put_1plane(PLANE_PUT | GC_BI) sets B+I bitplanes (0x09).
 			if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
-				res.DrawStageObjectImagePlaneOR(image, m_lastX, m_lastY, 0x09);
+				res.DrawStageObjectImagePlaneOR(image, m_lastX, m_lastY, 0x09,
+					m_backdropIndices.empty() ? nullptr : m_backdropIndices.data());
 		}
 		const int pat = m_reimu && m_curImage == 136 ? 136 + (frame & 15) / 4 : m_curImage;
 		DrawPattern(pat, m_curX, m_curY, m_bHitThisFrame);
@@ -1103,6 +1121,7 @@ void CBossStage4::DrawBoss()
 
 void CBossStage4::LoadBackdropIndexZero()
 {
+	m_backdropIndices.clear();
 	if (m_backdropIndexZero) {
 		m_backdropIndexZero->Destroy();
 		m_backdropIndexZero = nullptr;
@@ -1125,11 +1144,19 @@ void CBossStage4::LoadBackdropIndexZero()
 	if (!m_backdropIndexZero) return;
 	auto* out = m_backdropIndexZero->GetDataPointer();
 	const auto* color = data + offset;
+	m_backdropIndices.assign(384*368,1); // stage border
 	for (int i = 0; i < plane; ++i) {
 		const int nonzero = color[i] | color[i + plane] | color[i + 2 * plane] | color[i + 3 * plane];
 		for (int bit = 0; bit < 8; ++bit, out += 4) {
 			out[0] = out[1] = out[2] = 255;
 			out[3] = (nonzero & (0x80 >> bit)) ? 0 : 255;
+			const int x=64+(8*i+bit)%image->m_width;
+			const int y=56+image->m_height-1-(8*i+bit)/image->m_width;
+			if (x<384 && y<368) {
+				unsigned char idx=0;
+				for (int p=0;p<4;++p) if (color[i+p*plane]&(0x80>>bit)) idx|=1u<<p;
+				m_backdropIndices[y*384+x]=idx;
+			}
 		}
 	}
 	m_backdropIndexZero->UploadToTexture();

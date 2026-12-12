@@ -1,4 +1,5 @@
 #include "Summary.h"
+#include "../../Original/OriginalFeatures.h"
 #include "../../../gameLib/Graphic/Th5ExtFont.h"
 #include "../../../gameLib/Graphic/PC98Font.h"
 #include "../Stage.h"
@@ -186,7 +187,8 @@ void CSummary::Draw()
 	DrawRow(strGraze_x50,all?12:13,m_snapshot.components[3]);
 	if (all) DrawRow(m_snapshot.extra?strRemainingLifeX30000:strRemainingLifeX10000,14,m_snapshot.components[4]);
 	const int pointRow=all?17:16;
-	CPC98Font::DrawString(strPointItem,100,6*8+offX,pointRow*16+offY,1,1,1);
+	// The five gaiji at column 40 replace the trailing text cells, including spaces.
+	CPC98Font::DrawString(strPointItem,17,6*8+offX,pointRow*16+offY,1,1,1);
 	unsigned char count[6]={};
 	unsigned int value=m_snapshot.pointCount,divisor=10000;
 	bool significant=false;
@@ -200,10 +202,8 @@ void CSummary::Draw()
 	for (int i=0;i<3;++i)
 		if (m_snapshot.modifiers[i]>=0) DrawItem(m_snapshot.modifiers[i],18+i,m_snapshot.red[i]);
 	DrawRow(strTotal,21,m_snapshot.bonus);
-	// ReC98 th04_main.asm:24933: Bomb Extend uses GDC TX_BLINK (96 on / 32 off).
-	const int blinkFrame=m_pStage->GetCurFrameCount()+
-		(m_pStage->m_bQuit ? 50-m_pStage->m_nQuitFrameLeft : 0);
-	if (!all && (blinkFrame&127)<96)
+	// th04_main.asm:24933 uses the same TX_BLINK clock as DEMO PLAY.
+	if (!all && original::TramBlinkVisible())
 		CPC98Font::DrawString(strBombExtend,100,6*8+offX,22*16+offY,1,1,0);
 }
 }

@@ -92,6 +92,12 @@ bool CSelectCharaScreen::CharaAvailable(int chara) const
 
 int CSelectCharaScreen::Step()
 {
+    // sync_pages_and_delay() blocks input sampling. Finish the original
+    // sample's confirm/cancel checks after both page waits.
+    if (m_syncDelay > 0) {
+        if (--m_syncDelay == 0) ParseKey(m_afterSyncKey);
+        return 0;
+    }
     const auto held = op::MenuKeys();
     const auto pressed = static_cast<unsigned short>(m_lastKey ? 0 : held);
     m_lastKey = held;
@@ -105,9 +111,7 @@ int CSelectCharaScreen::Step()
         ++m_practiceAge;
     } else if (m_flash) {
         m_flash = (std::max)(0, m_flash - 6); // palette_white_in(1)
-    } else if (m_syncDelay > 0) {
-        // ReC98 th04/m_char.cpp:501-503,542-544: two 1-frame VRAM page sync waits on cursor redraw.
-        --m_syncDelay;
+
     } else {
         ParseKey(pressed);
     }
@@ -122,6 +126,8 @@ void CSelectCharaScreen::ParseKey(unsigned short key)
             if (CharaAvailable(1 - m_chara)) m_chara = 1 - m_chara;
             op::Sound(1);
             m_syncDelay = 2;
+            m_afterSyncKey = key & ~0x0f;
+            return;
         }
         if (op::Confirm(key) && CharaAvailable(m_chara)) {
             op::Sound(11);
@@ -141,6 +147,8 @@ void CSelectCharaScreen::ParseKey(unsigned short key)
             if (ShotAvailable(m_chara, 1 - m_shot)) m_shot = 1 - m_shot;
             op::Sound(1);
             m_syncDelay = 2;
+            m_afterSyncKey = key & ~0x0f;
+            return;
         }
         if (op::Confirm(key) && ShotAvailable(m_chara, m_shot)) {
             op::Sound(11);
