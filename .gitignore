@@ -2,6 +2,7 @@
 build/
 out/
 dist/
+third_party/SDL3*/
 CMakeUserPresets.json
 *.obj
 *.o
