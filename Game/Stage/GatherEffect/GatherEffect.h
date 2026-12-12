@@ -34,6 +34,7 @@ protected:
 
 protected:
 	GATHER_EFFECT m_gather[GATHER_EFFECT_N_RECORD];
+	float m_templateColorR,m_templateColorG,m_templateColorB;
 public:
 	void AddEffect(float ctrX,float ctrY,float initR,float deltaAngle,float colorR,float colorG,float colorB,
 				   int nDots,ENEMY_SHOOT_INFO *pShootInfo=NULL,float velX=0.0f,float velY=0.0f);

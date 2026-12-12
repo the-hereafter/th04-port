@@ -110,7 +110,8 @@ void CMidBossStage1::Phase2()
 	{
 		m_curPhase=3;
 		m_curPhaseFrame=0;
-		m_curImage=147;
+		// ReC98 th04_main.asm:10450-10466,1544-1549: transition immediately renders Phase 3 frame-indexed top cel.
+		m_curImage = 147 + ((m_pStage->GetCurFrameCount() >> 3) % 5);
 		m_bottomImage=146;
 		m_phase3ShootAngle=1;
 	}
@@ -131,7 +132,8 @@ void CMidBossStage1::Phase3()
 		m_pStage->m_homingEnemyX=m_curX;
 		m_pStage->m_homingEnemyY=m_curY;
 		// Native hit test precedes firing (and its possible spawn collision).
-		int dmg = GetDamageAndPlaySoundWhenHit(24.0f*16.0f,16.0f*16.0f,4);
+		// ReC98 th04_main.asm:10503-10522: only request hit SE 4 if midboss survives the hit.
+		int dmg = m_pStage->GetDamageFromChara(m_curX,m_curY,24.0f*16.0f,16.0f*16.0f,true);
 		if (dmg != 0) m_bHitThisFrame = true;
 		// Fire before subtracting HP: every 8 phase frames while local y < 256
 		if ((m_curPhaseFrame % 8) == 0 && m_curY < 256.0f * 16.0f)
@@ -156,6 +158,8 @@ void CMidBossStage1::Phase3()
 			m_phase3ShootAngle = (unsigned char)(m_phase3ShootAngle + 0x0C);
 		}
 		m_curHP -= dmg;
+		if (dmg != 0 && m_curHP > 0)
+			m_pStage->m_bPlaySound[4] = true;
 	}
 
 	if (m_curHP <= 0 || scrollSpd > 2)
@@ -200,10 +204,8 @@ int CMidBossStage1::Step()
 		return ret;
 	}
 	}
-	if (m_curPhase >= 1)
-	{
-		StepHPGauge(m_curHP,620);
-	}
+	// ReC98 th04_main.asm:10353-10357,10540-10541: midboss1_update runs HUD HP ramp in Phase 0 too.
+	StepHPGauge(m_curHP,620);
 	return 0;
 }
 
@@ -243,8 +245,7 @@ void CMidBossStage1::Draw()
 
 void CMidBossStage1::DrawStatistics()
 {
-	if (m_curPhase >= 1)
-		DrawHPGaugeAndExtStrEnemy(620);
+	DrawHPGaugeAndExtStrEnemy(620);
 }
 
 practice::PhaseTimeout CMidBossStage1::GetPhaseTimeout() const {

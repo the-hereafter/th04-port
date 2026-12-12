@@ -9,7 +9,11 @@ class CDialogue
 {
 	friend class CStage;
 	struct Glyph { int x,y; unsigned char first,second; bool gaiji; };
-	struct Blit { int x,y; C2DImage* image; };
+	struct LayerOp {
+		enum Kind { Face, Blit } kind;
+		int side,x,y;
+		C2DImage* image;
+	};
 	CStage* m_pStage;
 	unsigned char* m_pScript=nullptr;
 	unsigned char* m_scriptBegin=nullptr;
@@ -19,9 +23,11 @@ class CDialogue
 	int m_dialogBGFadeTimer=0,m_activeChara=0,m_face[2]={-1,-1};
 	int m_x=0,m_y=0,m_charDelay=0,m_refreshFrames=0,m_scene=0;
 	int m_fadeTarget=-1,m_fadeInterval=1,m_fadeClock=0,m_shakeFrames=0;
+	bool m_fadeAligned=false;
 	C2DImage* m_boxImages[3]{};
 	std::vector<Glyph> m_words[2];
-	std::vector<Blit> m_blits;
+	std::vector<LayerOp> m_layerOps;
+	std::size_t m_faceClearedOrder[2]={0,0};
 
 	void LoadScript(bool badEnding);
 	int StepScript(bool fast);
@@ -42,6 +48,7 @@ public:
 	// Separate PC-98 graphics and TRAM layers for Stage's palette fade pass.
 	void DrawGraphics();
 	void DrawText();
+	int ShakeOffsetY() const;
 	void Run();
 	void SetDialogueScript(unsigned char* pScript);
 	__forceinline bool IsRunning() {return m_bRunning;}

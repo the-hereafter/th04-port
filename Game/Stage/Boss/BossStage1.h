@@ -8,22 +8,23 @@ class CBossStage1 : public CBoss
 {
 protected:
 	int m_lastMode;
-	float m_targetX;
-	float m_targetY;
-	float m_p2Angle;
-	float m_p2Speed;
-	float m_p3SineAngle;
-	float m_p3VelX;
-	float m_p4SpiralAngle;
+	unsigned char m_bossAngle;
+	unsigned char m_phaseState;
+	unsigned char m_p2Speed;
 	float m_bgR, m_bgG, m_bgB;
-	bool m_phase4Returned;
 
 protected:
 	void Phase0();
 	void Phase1();
+	int Phase2Move();
+	void Phase2Mode1();
+	void Phase2Mode2();
+	void Phase2Mode3();
+	void Phase2Mode4();
+	void TransitionPhase2To3();
 	void Phase2();
-	void Phase2ShootMode(int mode);
 	void Phase3();
+	void MoveTowardCenter();
 	void Phase4();
 	void Phase5();
 

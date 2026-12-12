@@ -22,6 +22,7 @@ class CTitleScreen : public CScheme {
     C2DImageArray m_menuSprites;
     C2DImageArray m_cursors;
     int m_mainCursor = 0, m_optionCursor = 0;
+    int m_nameFadeAge = 0;
     int m_fade = 0, m_quitCode = 0;
     int m_introFrame = 0, m_lastPaletteFrame = -1, m_idleFrame = 0;
     unsigned short m_lastKey = 0;

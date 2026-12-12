@@ -115,14 +115,15 @@ int CMidBossStage3::Step()
 	}
 	++m_curPhaseFrame;
 	m_hit = false;
+	// ReC98 th04_main.asm:10727-10732: publish homing target before phase check (including defeat animation).
+	m_pStage->m_bHomingEnemyExist = true;
+	m_pStage->m_homingEnemyX = m_curX;
+	m_pStage->m_homingEnemyY = m_curY;
 	if (m_curPhase == 0xfe) {
 		const int done = DeathSequence();
 		StepHPGauge(0, HP);
 		return done;
 	}
-	m_pStage->m_bHomingEnemyExist = true;
-	m_pStage->m_homingEnemyX = m_curX;
-	m_pStage->m_homingEnemyY = m_curY;
 	m_lastX = m_curX;
 	m_lastY = m_curY;
 	m_curX += m_velX;
@@ -173,15 +174,7 @@ void CMidBossStage3::Draw()
 {
 	if (m_curY <= 0 || m_curY >= 368 * P || m_curX <= 0 || m_curX >= 384 * P) return;
 	if (m_curPhase == 0xfe) {
-		auto& res = *m_pStage->m_pStageRes;
-		const int r = std::min(m_curPhaseFrame, 48) * P;
-		const int angle = std::max(0, m_curPhaseFrame - 47);
-		for (int i = 0; i < 16; ++i) {
-			const float x = m_curX + original::math::X(angle + i * 16, r);
-			const float y = m_curY + original::math::Y(angle + i * 16, r);
-			if (x > -16 * P && x < 400 * P && y > -16 * P && y < 384 * P)
-				th04boss::DrawPattern(res, m_curImage, x + 16 * P, y + 16 * P, false);
-		}
+		DrawExplode();
 		return;
 	}
 	if (m_curPhase > 2) return;

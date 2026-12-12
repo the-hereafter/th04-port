@@ -53,7 +53,7 @@ void CBossStage5::Initialize()
 	m_bSuccessDefeat = m_bHitThisFrame = false;
 	m_bTimeoutPhaseEnd = m_bDrawBoss = true;
 	m_explosions = {};
-	m_warp = m_backdrop = m_angle = m_pelletAngle = m_spread = m_count = 0;
+	m_warp = m_angle = m_pelletAngle = m_spread = m_count = 0;
 	m_spiralStep = m_spiralClock = 0;
 	m_tone = 100;
 	m_gatherTurn = 3;
@@ -332,12 +332,13 @@ void CBossStage5::Defeat()
 {
 	if (++m_curPhaseFrame == 16) SmallExplosion(Vertical);
 	if (m_curPhaseFrame != 32) return;
+	m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 0);
 	m_explosions.AddBig(SW_NE, m_curX, m_curY);
 	m_curPhase = 0xfe;
 	m_curPhaseFrame = 0;
 	m_curImage = 4;
 	m_bDrawBoss = false; // Use the TH04 typed explosion, drawn in DrawSpecialBullet.
-	m_pStage->m_pLaser->ClearTh04ThickLasers();
+	// ReC98 th04_main.asm:14675-14708,3966-3968: thick lasers remain visible during PHASE_EXPLODE_BIG.
 	m_pStage->m_bPlaySound[15] = true;
 	m_pStage->m_bPlaySound[12] = true;
 	m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
@@ -366,7 +367,9 @@ void CBossStage5::Step()
 		break;
 	case 1:
 		GetDmgOffAndCrashChara();
-		if (++m_curPhaseFrame == 32) m_backdrop = 64;
+		if (++m_curPhaseFrame == 32) {
+			m_pStage->m_pStageRes->SetGlobalPalette0(64, 64, 64);
+		}
 		if (m_curPhaseFrame == 64) {
 			m_curPhase = 2;
 			m_curPhaseFrame = 0;
@@ -399,7 +402,9 @@ void CBossStage5::Step()
 		DualSpark();
 		GetDmgOffAndCrashChara();
 		if (++m_curPhaseFrame >= 288) {
-			EndAttack(m_curPhase == 16 ? 0 : m_curPhaseEndHP - 1200, Vertical, false, true);
+			const bool enteringFinal = (m_curPhase == 16);
+			EndAttack(enteringFinal ? 0 : m_curPhaseEndHP - 1200, Vertical, false, true);
+			if (enteringFinal) m_pStage->m_pStageRes->SetGlobalPalette0(128, 64, 64);
 			m_pStage->m_curScrFade = 100;
 		}
 		break;
@@ -421,6 +426,7 @@ void CBossStage5::Step()
 		Defeat();
 		break;
 	case 0xfe: {
+		original::RequestSlowdown(2);
 		const int toneFrame = ++m_curPhaseFrame + 1;
 		m_pStage->m_curScrFade = toneFrame < 8 && (toneFrame & 1) ? 150 :
 			(toneFrame >= 8 && toneFrame < 16 ? 196 - toneFrame * 6 : 100);
@@ -481,11 +487,11 @@ void CBossStage5::DrawBackground()
 		m_pStage->m_pBackground->Draw();
 	} else {
 		const int left = m_pStage->m_playAreaUpperLeftX, top = m_pStage->m_playAreaUpperLeftY;
-		const float gray = m_backdrop / 255.f;
-		const float red = m_curPhase >= 17 ? 128 / 255.f : gray;
+		// Geometry is snapshotted before Boss update, palette_show runs after it.
+		const auto* color = res.m_palette;
 		// yuuka5_backdrop_colorfill: upper 112 rows, then the left 96 pixels.
 		// Fill behind the CDG too, since the loader makes palette index 0 transparent.
-		res.ClearPlayArea(red, gray, gray);
+		res.ClearPlayArea(color[0] / 255.f, color[1] / 255.f, color[2] / 255.f);
 		if (auto* img = res.m_spriteArray.GetImagePtr(16)) img->Draw(float(left + 96), float(top + 112));
 	}
 	if (m_backgroundPhase == 1 && res.m_pStageBB) {

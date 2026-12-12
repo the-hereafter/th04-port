@@ -43,10 +43,17 @@
 
 namespace th5w{
 namespace {
-// byte_25980 lives for one native MAIN.EXE run. The port creates a new
-// CStage for each level, so hand it over only on a normal stage clear.
+// Native MAIN.EXE BSS state persists across sequential stages in one run.
+// The port creates a new CStage per level, so hand it over on normal stage clears.
 int shotHitCounterNextStage = -1;
 unsigned char carriedShotHitCounter = 0;
+int carriedSparkRingOffset = 0;
+bool carriedHomingExist = true;
+float carriedHomingX = 0.0f, carriedHomingY = 0.0f;
+bool carriedOptionValid = false;
+float carriedOptionX = 0.0f, carriedOptionY = 0.0f;
+bool carriedHiscorePopupShown = false;
+constexpr int kDreamScoreTable[8] = {0, 100, 200, 400, 600, 800, 1000, 1280};
 }
 
 CStage::CStage(void) : m_bPlaySound(this)
@@ -127,14 +134,55 @@ void CStage::DownloadVarFromGlobal()
 {
 	//make sure that after creation of CStage, no original::Random() calls before this statement,
 	//otherwise, replays may work incorrectly!
-	original::ResetStageRng(CGame::GVar().m_randomSeed[CGame::GVar().m_playStage]);
+	auto& g = CGame::GVar();
+	const int stage = g.m_playStage;
+	const bool sequentialStage = (shotHitCounterNextStage == stage &&
+		!g.m_bPracticeMode && !g.m_bReplayMode &&
+		!original::DemoActive() && !original::TraceReplayActive());
+	const bool replayCarried = (g.m_bReplayMode && stage >= 0 && stage < 7 && g.m_replay.m_stageCarry[stage].valid != 0);
+	if (sequentialStage) {
+		if (stage >= 0 && stage < 7) {
+			auto& dst = g.m_replay.m_stageCarry[stage];
+			dst = CReplay::StageCarryState();
+			dst.valid = 1;
+			dst.bulletTemplateAngle = original::Demo().bulletTemplateAngle;
+			dst.midbossExplodeAngle = g.m_midbossExplodeAngle;
+			dst.flags = static_cast<unsigned char>((carriedHomingExist ? 1 : 0) |
+				(carriedOptionValid ? 2 : 0) | (carriedHiscorePopupShown ? 4 : 0));
+			dst.liveSeed = original::Demo().seed;
+			dst.shotHitCounter = carriedShotHitCounter;
+			dst.sparkRingOffset = carriedSparkRingOffset & ~15;
+			dst.itemMissRankProgress = g.m_itemMissRankProgress;
+			dst.extendsGained = g.m_extendsGained;
+			dst.homingX = carriedHomingX;
+			dst.homingY = carriedHomingY;
+			dst.optionX = carriedOptionX;
+			dst.optionY = carriedOptionY;
+		}
+		original::RefillStageRngFromLivePrng();
+	} else if (replayCarried) {
+		const auto& c = g.m_replay.m_stageCarry[stage];
+		original::Demo().seed = c.liveSeed;
+		original::Demo().bulletTemplateAngle = c.bulletTemplateAngle;
+		g.m_itemMissRankProgress = c.itemMissRankProgress;
+		g.m_extendsGained = c.extendsGained;
+		g.m_midbossExplodeAngle = c.midbossExplodeAngle;
+		original::RefillStageRngFromLivePrng();
+	} else {
+		if (!g.m_bReplayMode && stage >= 0 && stage < 7)
+			g.m_replay.m_stageCarry[stage] = CReplay::StageCarryState();
+		original::ResetStageRng(g.m_randomSeed[stage]);
+	}
 	//printf("------------------\n");
 	//printf("%d\n",CGame::GVar().m_randomSeed[CGame::GVar().m_playStage]);
 	//printf("------------------\n");
 	m_nCurLife=CGame::GVar().m_nCurLife;
 	m_nCurBomb=CGame::GVar().m_nCurBomb;
 	m_powerOverflowLevel=CGame::GVar().m_powerOverflowLevel;
-	m_curDream=CGame::GVar().m_curDream;
+	// ReC98 th04_main.asm:319-325,934-945: normal stage entry resets Dream count and bonus cache to 0.
+	m_curDream=(CGame::GVar().m_bPracticeMode || CGame::GVar().m_bReplayMode)
+		? std::clamp(CGame::GVar().m_curDream,0,7) : 0;
+	m_dreamScore=kDreamScoreTable[m_curDream];
 	m_curScore=CGame::GVar().m_curScore;
 	m_highScore=CGame::GVar().m_curHighScore;
 	if (m_highScore<m_curScore)			//this may occur if we play a replay file from stage 2+
@@ -204,13 +252,19 @@ void CStage::InitChara()
 
 void CStage::Initialize()
 {
+	bool replayOpenFailed = false;
 	if (original::DemoActive()) {}
 	else if (CGame::GVar().m_bReplayMode==false)
 		CGame::GVar().m_replay.OpenStage(CGame::GVar().m_playStage,false);
 	else
-		CGame::GVar().m_replay.OpenStage(CGame::GVar().m_playStage,true);
+		replayOpenFailed = !CGame::GVar().m_replay.OpenStage(CGame::GVar().m_playStage,true);
 
-	m_bQuit=false;
+	m_bQuit=replayOpenFailed;
+	if (replayOpenFailed) m_quitCode=STAGE_END_REPLAY_END;
+	m_quitFadeActive=false;
+	m_quitFadeSpeed=0;
+	m_quitFadeClock=0;
+	m_demoSavedKeyState=0;
  m_lockTimer=0;m_lockPhase=-1;m_lockKind=0;m_fastRetryCountdown=0;m_practiceDialoguePending=false;m_bossBar=practice::BossBarAnimation();m_bossRings[0]=m_bossRings[1]=practice::BossRingAnimation();
 
 	m_bLogo=true;
@@ -230,6 +284,8 @@ void CStage::Initialize()
 
 	m_curFrame=-1;					//assign -1 so that when Step() is called the first time,
 									//its first statement, which is m_curFrame++ will make it 0
+	m_shakeFromFrame=-1;
+	m_shakeUntilFrame=-1;
 
 	m_bInCharaBomb=false;
 	m_bInCharaBombForItem=false;
@@ -243,21 +299,51 @@ void CStage::Initialize()
 	m_drawScore=m_curScore;
 	m_drawScoreDelta=0;
 	m_drawHighScore=m_highScore;
+	m_hiscorePopupShown=false;
 
 	m_playAreaUpperLeftX=CGame::s_pCurGame->m_playArea.left;
 	m_playAreaUpperLeftY=CGame::s_pCurGame->m_playArea.top;
 
 	m_pStageRes=new CStageResource(this);
 
+	const int curStage = CGame::GVar().m_playStage;
+	const bool carryingOver = (shotHitCounterNextStage == curStage &&
+		!CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
+		!original::DemoActive() && !original::TraceReplayActive());
+	const bool replayCarried = (CGame::GVar().m_bReplayMode && curStage >= 0 && curStage < 7 &&
+		CGame::GVar().m_replay.m_stageCarry[curStage].valid != 0);
 	InitChara();
+	if (carryingOver && carriedOptionValid)
+		m_pChara->SetCarriedOptionPos(carriedOptionX, carriedOptionY);
+	else if (replayCarried && (CGame::GVar().m_replay.m_stageCarry[curStage].flags & 2)) {
+		const auto& c = CGame::GVar().m_replay.m_stageCarry[curStage];
+		m_pChara->SetCarriedOptionPos(c.optionX, c.optionY);
+	}
 	m_pCharaBullet=new CCharaBullet(this);
-	if (shotHitCounterNextStage == CGame::GVar().m_playStage &&
-		!CGame::GVar().m_bPracticeMode && !original::DemoActive() && !original::TraceReplayActive())
+	if (carryingOver) {
 		m_pCharaBullet->m_originalHitCounter = carriedShotHitCounter;
+		m_bHomingEnemyExist = carriedHomingExist;
+		m_homingEnemyX = carriedHomingX;
+		m_homingEnemyY = carriedHomingY;
+		m_hiscorePopupShown = carriedHiscorePopupShown;
+	} else if (replayCarried) {
+		const auto& c = CGame::GVar().m_replay.m_stageCarry[curStage];
+		m_pCharaBullet->m_originalHitCounter = c.shotHitCounter;
+		m_bHomingEnemyExist = (c.flags & 1) != 0;
+		m_homingEnemyX = c.homingX;
+		m_homingEnemyY = c.homingY;
+		m_hiscorePopupShown = (c.flags & 4) != 0;
+	}
 	shotHitCounterNextStage = -1;
 	m_pEnemyBullet=new CEnemyBullet(this);
+	if (carryingOver) m_pEnemyBullet->SetTemplateAngle(original::Demo().bulletTemplateAngle);
+	else if (replayCarried) m_pEnemyBullet->SetTemplateAngle(CGame::GVar().m_replay.m_stageCarry[curStage].bulletTemplateAngle);
 	m_pGatherEffect=new CGatherEffect(this);
 	m_pSparkEffect=new CSparkEffect(this);
+	if (carryingOver)
+		m_pSparkEffect->m_nativeRingOffset = carriedSparkRingOffset & ~15;
+	else if (replayCarried)
+		m_pSparkEffect->m_nativeRingOffset = CGame::GVar().m_replay.m_stageCarry[curStage].sparkRingOffset & ~15;
 	m_pPopupNumber=new CPopupNumber(this);
 	m_pCircle=new CCircle(this);
 
@@ -309,6 +395,8 @@ void CStage::ApplyTraceStart(){
  restore("playperf_min",m_playerPerformanceLowerBound);restore("playperf_max",m_playerPerformanceUpperBound);
  restore("score_delta_frame",m_drawScoreDelta);restore("stage_point_items",m_curNPointItem);
  restore("stage_graze",m_curNGraze);restore("dream",m_curDream);
+ m_dreamScore=(m_curDream>=0&&m_curDream<=7)?kDreamScoreTable[m_curDream]:0;
+ restore("dream_score",m_dreamScore);
  restore("item_playperf_raise",m_itemRankProgress);restore("item_playperf_lower",m_itemMissRankProgress);
  restore("power_overflow",m_powerOverflowLevel);
  int shotHit=0;if(t.carried.find("shot_hit_counter")!=t.carried.end()){restore("shot_hit_counter",shotHit);m_pCharaBullet->m_originalHitCounter=static_cast<unsigned char>(shotHit);}
@@ -319,11 +407,6 @@ void CStage::ApplyTraceStart(){
  int direction=0;restore("player_input_prev",direction);m_pChara->m_originalLastDirection=static_cast<unsigned short>(direction);
  CGame::GVar().m_runTurboMode=t.turbo!=0;
  if(t.residentTurbo>=0)CGame::GVar().m_turboMode=t.residentTurbo!=0;
- // No independent dream_score exists: native's cache corresponds to this exact lookup.
- const int dreamScores[]={0,100,200,400,600,800,1000,1280};
- auto ds=t.carried.find("dream_score");
- if(ds!=t.carried.end()&&(m_curDream<0||m_curDream>7||ds->second!=dreamScores[m_curDream]))
-  fprintf(stderr,"[trace] WARNING: dream_score is inconsistent with dream; port has no independent cache to hydrate.\n");
  // Undo only the 96 post-item-cycle IRand calls. Recover session-only state
  // without refilling or advancing the captured ring/LCG a second time.
  uint32_t seed=t.seed;for(int i=0;i<96;++i)seed=(seed-1u)*0x2925141du;
@@ -340,7 +423,7 @@ void CStage::ApplyTraceStart(){
 }
 
 void CStage::DumpTrace(bool initial) const {
- if(!original::TraceDumpActive())return;
+ if(!original::TraceDumpActive()&&!original::LiveMirrorActive())return;
  const auto& rng=original::Demo();const auto& stats=original::Stats();
  const bool replay=original::TraceReplayActive();const auto input=(!initial&&replay)?original::TraceFrameInput(m_curFrame):original::TraceInput();
  const int key=initial?0:(m_curGameKeyState&~64);
@@ -349,16 +432,23 @@ void CStage::DumpTrace(bool initial) const {
  snprintf(line,sizeof(line),"{\"type\":\"%s\",\"demo\":%d,\"stage\":%d,\"frame\":%d,\"key_det\":%d,\"shift\":%d,\"score\":%d,\"score_delta\":%d,\"lcg_seed\":%u,\"ring_p\":%u,\"ring_crc32\":%u,\"px\":%d,\"py\":%d,\"power\":%d,\"lives\":%d,\"bombs\":%d,\"misses\":%u,\"bombs_used\":%u,\"playperf\":%d,\"hit\":%d,\"invinc\":%d,\"respawn\":%d,\"mb\":%d,\"boss\":%d,\"sum\":%d,\"cont\":%d,\"continues\":%d,\"interpolated\":%s,\"trace_rng_active\":%s,\"initial_playperf_known\":%s,\"initial_turbo_known\":%s}",
  initial?"stage_init":"frame",original::DemoActive()?rng.number:0,CGame::GVar().m_playStage,initial?0:m_curFrame,key,shift,
  m_drawScore*10+m_nContinueUsed,m_curScore-m_drawScore,rng.seed,unsigned(rng.ringIndex),original::TraceRingCrc(),int(m_pChara->GetCurX()),int(m_pChara->GetCurY()),m_pChara->GetPower(),m_nCurLife,m_nCurBomb,unsigned(stats.misses),unsigned(stats.bombs),m_playerPerformance,int(m_pChara->m_bMiss),m_pChara->m_invulnerableTimeLeft,m_pChara->m_cannotControlTimeLeft,m_pMidBoss?m_pMidBoss->m_curPhase:-1,m_pBoss?m_pBoss->m_curPhase:-1,int(m_pSummary->m_bRunning),int(m_bContinueScr),m_nContinueUsed,input.interpolated?"true":"false",original::traceRngActive?"true":"false",(!replay||original::Trace().playperfKnown)?"true":"false",(!replay||original::Trace().turboKnown)?"true":"false");
- const int dreamScores[]={0,100,200,400,600,800,1000,1280};
- const int dreamScore=(m_curDream>=0&&m_curDream<=7)?dreamScores[m_curDream]:0;
+ const int dreamScore=m_dreamScore;
  const size_t end=strlen(line)-1; // Extend the existing v1 object, preserving all keys.
  snprintf(line+end,sizeof(line)-end,",\"schema_version\":2,\"rank\":%d,\"turbo_mode\":%d,\"resident_turbo_mode\":%d,\"playperf_min\":%d,\"playperf_max\":%d,\"score_delta_frame\":%d,\"extends_gained\":%d,\"stage_point_items\":%d,\"stage_graze\":%d,\"dream\":%d,\"dream_score\":%d,\"item_playperf_raise\":%d,\"item_playperf_lower\":%d,\"bullet_template_angle\":%u,\"item_drop_cycle\":%d,\"miss_time\":%d,\"bombing\":%d,\"bomb_frame\":%d,\"shot_hit_counter\":%u,\"power_overflow\":%d,\"input_key_det\":%d,\"input_shift\":%d,\"input_source\":\"port_consumed\",\"input_missing\":%s}",
  CGame::GVar().m_playDifficulty,int(CGame::GVar().m_runTurboMode),int(CGame::GVar().m_turboMode),m_playerPerformanceLowerBound,m_playerPerformanceUpperBound,m_drawScoreDelta,m_extendsGained,m_curNPointItem,m_curNGraze,m_curDream,dreamScore,m_itemRankProgress,m_itemMissRankProgress,unsigned(rng.bulletTemplateAngle),m_pEnemy->m_enemyDropTableIdx,m_pChara->m_nextLifeComeTimeLeft,int(m_bInCharaBomb),m_pChara->m_bombTimer,unsigned(m_pCharaBullet->m_originalHitCounter),m_powerOverflowLevel,key,shift,input.interpolated?"true":"false");
  original::WriteTraceLine(line);
+ if(original::LiveMirrorActive()&&!initial){
+  std::string state(line);state.replace(state.find("\"frame\""),7,"\"mirror_state\"");
+  state.insert(state.size()-1,",\"segment\":"+std::to_string(original::Trace().segment));
+  fputs(state.c_str(),stdout);fputc('\n',stdout);fflush(stdout);
+ }
 }
 
 void CStage::DebugWarp(int warpMode)
 {
+	// RPY-02: Debug-warped runs cannot be saved as normal replays.
+	CGame::GVar().m_bDebugWarped = true;
+	CGame::GVar().m_bCanSaveReplay = false;
 	// warpMode:
 	//   1 = midboss, 2 = boss, 3 = boss + full-power invulnerable (defeat test)
 	//   4 = boss + full-power invulnerable + continueUsed=1 (bad-ending branch test)
@@ -517,6 +607,7 @@ void CStage::ApplyPracticeSection()
   }
  }
  m_practiceSeekDamage=0;m_curFrame=stageFrame;
+ m_shakeFromFrame=-1;m_shakeUntilFrame=-1;
  if(m_pBoss){m_pBoss->m_lastDrawnHP=0;m_pBoss->m_bHitThisFrame=false;m_pBoss->m_HPLostThisFrame=0;}
  if(m_pMidBoss)m_pMidBoss->m_lastDrawnHP=0;
  memset(m_pEnemyBullet->m_bullets,0,sizeof(m_pEnemyBullet->m_bullets));m_pEnemyBullet->m_clearEnemyBulletTimeLeft=0;
@@ -545,13 +636,20 @@ void CStage::StepScore()
 	if (m_drawScoreDelta<curDelta)
 		m_drawScoreDelta=curDelta;
 	m_drawScore+=m_drawScoreDelta;
-	if (m_drawScore>m_drawHighScore)
+	// ReC98 th04/main/scoreupd.asm:150-158,267-295:
+	// First tie or beat of hiscore during score step sets _hiscore_popup_shown
+	// and enqueues POPUP_ID_HISCORE_ENTRY.
+	if (m_drawScore>=m_drawHighScore)
+	{
 		m_drawHighScore=m_drawScore;
+		if (!m_hiscorePopupShown)
+		{
+			m_hiscorePopupShown=true;
+			m_pFloatingText->SetTextType(FLOATING_TEXT_HISCORE);
+		}
+	}
 
 	UpdateScoreExtend();
-
-	//unlike PC98 ver, we don't trigger "hiscore" floating text here, because this may cause incorrect "hiscore"
-	//during replay.
 }
 
 void CStage::UpdateScoreExtend()
@@ -586,6 +684,14 @@ void CStage::CheckMidBoss()
 	// Stage 4 spawns its midboss twice (2800 and 5600); Stages 5 & 6 have no midboss.
 	const int midBossAppearFrame[]={3100,2600,1600,2800,300000,300000,5400};
 	const int stg = CGame::GVar().m_playStage;
+	if (stg == 3 && m_curFrame == 5600 && m_pMidBoss != NULL)
+	{
+		// ReC98 th04_main.asm:363-364,12427-12431: rearm Stage 4's second
+		// midboss before StepEnemyTable so STD enemy spawns are suppressed on frame 5600.
+		static_cast<CMidBossStage4*>(m_pMidBoss)->RearmSecondEncounter();
+		m_pEnemy->m_noAddEnemy = true;
+		return;
+	}
 	const bool stage4SecondMidboss = (stg == 3 && m_curFrame == 5600 && m_pMidBoss == NULL);
 	if (m_curFrame==midBossAppearFrame[stg] || stage4SecondMidboss)
 	{
@@ -677,6 +783,7 @@ int CStage::Step()
 
 int CStage::StepFrame(unsigned short liveInput)
 {
+ if (m_sePendingPostPresent) { UpdateSound(); m_sePendingPostPresent = false; }
  original::BeginTimingFrame();
  if(practice::AdvancedOpen())return 0;
 	CGame::s_pCurGame->m_fpsLimit=practice::GameFPS();
@@ -688,9 +795,25 @@ int CStage::StepFrame(unsigned short liveInput)
  }
 
 
+	if (m_pTextOverlay)
+		m_pTextOverlay->TickTramBlink();
+
 	if (m_bQuit)
 	{
-		if (m_nQuitFrameLeft>0)
+		if (m_quitFadeActive)
+		{
+			// ReC98 libs/master.lib/palette_black_out.asm:49-66:
+			// Call site already rendered 1 alignment VSync at tone 100;
+			// step PaletteTone by -6 every m_quitFadeSpeed VSyncs until <= 0.
+			if (m_quitFadeSpeed>0 && ++m_quitFadeClock<m_quitFadeSpeed)
+				return 0;
+			m_quitFadeClock=0;
+			m_curScrFade-=6;
+			if (m_curScrFade>0)
+				return 0;
+			m_curScrFade=0;
+		}
+		else if (m_nQuitFrameLeft>0)
 		{
 			m_nQuitFrameLeft--;
 			if (!original::DemoActive())
@@ -705,10 +828,19 @@ int CStage::StepFrame(unsigned short liveInput)
 			CPMDPlayer::Pause();
 			CPMDPlayer::SetVolume(100);
 		}
-		if (m_quitCode==STAGE_END_CLEAR && CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode)
+		if (m_quitCode==STAGE_END_CLEAR && CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
+			!practice::LiveToolUsed() && !CGame::GVar().m_bDebugWarped)
             CGame::GVar().m_bCanSaveReplay=true;
+		// ReC98 th04_main.asm:3720-3747 (GameExecl -> sub_E7DE):
+		// Transitions into MAINE.EXE copy the already-rolled _score (m_drawScore)
+		// to resident->score_last without committing unrolled _score_delta remainder.
+		const bool toMaine = (m_quitCode==STAGE_END_ALL_MISSED) ||
+			(m_quitCode==STAGE_END_CLEAR && (CGame::GVar().m_playStage>=5 ||
+				(CGame::GVar().m_playStage==4 && (CGame::GVar().m_playDifficulty==0 || m_nContinueUsed>0))));
+		if (toMaine)
+			m_curScore=m_drawScore;
 		UploadVarToGlobal();
- original::EndStage(CGame::GVar().m_playStage,m_curScore,m_quitCode==STAGE_END_CLEAR);
+ original::EndStage(CGame::GVar().m_playStage,m_curScore,m_quitCode==STAGE_END_CLEAR,m_quitCode==STAGE_END_ALL_MISSED);
 		//make sure to upload var before close stage
 		//otherwise, replay will not get the correct score
 		if (original::DemoActive()) {}
@@ -723,8 +855,19 @@ int CStage::StepFrame(unsigned short liveInput)
 				m_quitCode=STAGE_END_REPLAY_END;
 		shotHitCounterNextStage = -1;
 		if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_playStage < 5 &&
-			!CGame::GVar().m_bPracticeMode && !original::DemoActive() && !original::TraceReplayActive()) {
+			!CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
+			!original::DemoActive() && !original::TraceReplayActive()) {
 			carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
+			carriedSparkRingOffset = m_pSparkEffect ? m_pSparkEffect->m_nativeRingOffset : 0;
+			carriedHomingExist = m_bHomingEnemyExist;
+			carriedHomingX = m_homingEnemyX;
+			carriedHomingY = m_homingEnemyY;
+			carriedOptionValid = m_pChara && m_pChara->HasValidOptionPos();
+			if (carriedOptionValid) {
+				carriedOptionX = m_pChara->GetOptionX();
+				carriedOptionY = m_pChara->GetOptionY();
+			}
+			carriedHiscorePopupShown = m_hiscorePopupShown;
 			shotHitCounterNextStage = CGame::GVar().m_playStage + 1;
 		}
 		return m_quitCode;
@@ -732,11 +875,6 @@ int CStage::StepFrame(unsigned short liveInput)
 
 	if (m_bLogo)
 	{
-		if (original::DemoActive() && liveInput != 0)
-		{
-			SetQuit(STAGE_END_PLAYER_QUIT);
-			return 0;
-		}
 		if (CGame::GVar().m_bReplayMode)
 			if (CCommonFunctionInput::LCtrlKey(liveInput))
 				CGame::s_pCurGame->m_fpsLimit=1000;
@@ -772,15 +910,24 @@ int CStage::StepFrame(unsigned short liveInput)
 	}
 
  if(original::TraceReplayActive()){
-  if(size_t(m_curFrame+1)>=original::Trace().inputs.size()){SetQuit(STAGE_END_REPLAY_END);return 0;}
+  if(!original::LiveMirrorActive()&&size_t(m_curFrame+1)>=original::Trace().inputs.size()){SetQuit(STAGE_END_REPLAY_END);return 0;}
   const auto input=original::TraceFrameInput(m_curFrame+1);
   m_lastGameKeyState=m_curGameKeyState;m_curGameKeyState=(input.key&~64)|(input.shift?64:0);
  }else if(original::DemoActive()){
   if(m_pDialogue->IsRunning()){
-   if(original::Demo().extraPart2){SetQuit(STAGE_END_PLAYER_QUIT);return 0;}
-   m_curGameKeyState=128;for(int i=0;i<10000&&m_pDialogue->IsRunning();i++)m_pDialogue->Step();m_curGameKeyState=0;original::DemoDialogueEnded();return 0;
+   if(original::Demo().extraPart2){SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT,10,0);return 0;}
+   // ReC98 th04_main.asm:351-362, dialog/shared.cpp:233-244:
+   // Dialogue inside demo waits on live input instead of injecting Ctrl fast-forward.
+   m_lastGameKeyState=m_curGameKeyState;
+   m_curGameKeyState=liveInput;
+  } else {
+   m_lastGameKeyState=m_curGameKeyState;
+   if(!original::DemoInput(liveInput,m_curGameKeyState,m_curFrame+1)){
+    SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT,10,0);
+    return 0;
+   }
+   m_demoSavedKeyState=m_curGameKeyState;
   }
-  m_lastGameKeyState=m_curGameKeyState;if(!original::DemoInput(liveInput,m_curGameKeyState)){SetQuit(STAGE_END_PLAYER_QUIT);return 0;}
  }else if (CGame::GVar().m_bReplayMode==false)
  {
   m_lastGameKeyState=m_curGameKeyState;
@@ -826,7 +973,12 @@ int CStage::StepFrame(unsigned short liveInput)
 	// Dialogue VSyncs are not stage bodies (ReC98 dialog_animate blocks
 	// inside std_update / boss_update). Trace Run() completes the resource
 	// VM synchronously, so no gameplay input is reused to drive a key wait.
+	const bool wasInDemoDialogue = original::DemoActive() && m_pDialogue->IsRunning();
 	if (m_pDialogue->Step()==0){TickBossBar();return 0;}
+	if (wasInDemoDialogue) {
+		m_curGameKeyState = m_demoSavedKeyState;
+		original::DemoDialogueEnded();
+	}
 	if (m_resumeAfterBossDialogue) {
 		m_resumeAfterBossDialogue=false;
 		return FinishFrame();
@@ -834,23 +986,20 @@ int CStage::StepFrame(unsigned short liveInput)
 	CheckBoss(m_curFrame+1);
 	if (m_pDialogue->IsRunning()){TickBossBar();return 0;}
 
-	original::Frame(m_pBackground->GetCurScrollSpeed()!=0,m_curScore);
+	// ReC98 th04_main.asm:361-364,871-879: total_std_frames counts every frame before boss
+	// dialogue starts (including an odd frame when scroll speed already reached 0).
+	original::Frame(!m_bInBossBattle,m_curScore);
 	m_curFrame++;
-
-	if (m_curFrame>0)
-	{
-		const int perfInterval=(m_nCurLife>=10)?1000:(6000-m_nCurLife*500);
-		if (m_curFrame>0 && (m_curFrame%perfInterval)==0)
-			ChangePlayerPerformance(1);
-
-		StepScore();
-	}
 
 	CheckMidBoss();
 
 	m_pEnemy->StepEnemyTable();
 
-	if (m_pBoss) m_pBoss->StepBackgroundPreActor();
+	m_pBackground->SnapshotPreActor();
+	// ReC98 th04_main.asm:6654-6697: Bomb replaces stage_render with nullfunc
+	// during frames 48..176, pausing Stage 6 background state/RNG progression.
+	if (m_pBoss && !(m_bInCharaBomb && m_pChara->BombHidesBackground()))
+		m_pBoss->StepBackgroundPreActor();
 	m_pPopupNumber->Step();
 	m_pCircle->Step();
 	m_pSparkEffect->Step();
@@ -869,8 +1018,16 @@ int CStage::StepFrame(unsigned short liveInput)
 			m_pMidBoss=NULL;
 			m_pEnemy->m_noAddEnemy=false;
 		}
-	if (m_pBoss)
+	if (m_pBoss) {
+		// TH04 main:14708,23010,29488. Count newly spawned beams on this tick.
+		// The transition to 0xfe still runs this tail, later defeat ticks skip it.
+		const int stage = CGame::GVar().m_playStage;
+		const bool stepBeams = m_pBoss->GetCurPhase() < 0xfe &&
+			(stage == 4 || stage == 5 ||
+			 (stage == 6 && static_cast<CBossStageEx*>(m_pBoss)->m_gengetsu));
 		m_pBoss->Step();
+		if (stepBeams) m_pLaser->StepTh04ThickLasers();
+	}
 	if (m_pDialogue->IsRunning()) {
 		// A defeat/Extra dialogue blocks inside boss_update, after the
 		// preceding actors but before items/gather/scroll/frame completion.
@@ -900,10 +1057,24 @@ int CStage::FinishFrame()
  if(practice::Options().showKeys)practice::RecordKey(5,m_curGameKeyState);
  TickLockTimer();TickBossBar();
 	m_pBackground->Step(); // Native end-of-frame scroll, including frame 0.
-	UpdateSound();
+	// ReC98 th04_main.asm:403-432: defer snd_se_update until PostPresent (after Draw + swap).
+	m_sePendingPostPresent=true;
+	// TH04 main:434-476 tests the incremented frame before score extends.
+	const int perfInterval=(m_nCurLife>=10)?1000:(6000-m_nCurLife*500);
+	if (((m_curFrame+1)&0xffff)%perfInterval==0) ChangePlayerPerformance(1);
+	// ReC98 th04_main.asm:432-476: score_update_and_render runs at the end of each frame body.
+	StepScore();
  DumpTrace();
 
 	return 0;
+}
+
+void CStage::PostPresent()
+{
+	if (m_sePendingPostPresent) {
+		UpdateSound();
+		m_sePendingPostPresent=false;
+	}
 }
 
 void CStage::RequestFastRetry(){
@@ -940,7 +1111,12 @@ void CStage::Draw()
 		m_pChara->DrawBomb();
 
 	if (m_pBoss)
+	{
 		m_pBoss->Draw();
+		if (m_pBoss->GetCurPhase() < 0xff)
+			m_pLaser->DrawTh04ThickLasers();
+		m_pBoss->DrawPostLaserForeground();
+	}
 	if (m_pMidBoss)
 		m_pMidBoss->Draw();
 	m_pEnemy->Draw();
@@ -964,19 +1140,45 @@ void CStage::Draw()
 	m_pTextOverlay->Draw();
 	m_pDialogue->DrawGraphics();
 
-	//cut pixels drawn outside play area
+	// ReC98 th04_main.asm:403, th04/main/playfld.cpp:58-92, midboss/defeat.cpp:47-55,
+	// and boss/boss.cpp:224-234. Boss ±4px shake runs for the first 12 bodies of
+	// PHASE_EXPLODE_BIG (m_curPhaseFrame 1..12 after Step increment); midboss timer
+	// takes precedence (playfld.cpp:60-63). Presentation-only, also when paused.
+	int shake = m_pBoss && m_pBoss->m_curPhase == 0xfe &&
+		m_pBoss->m_curPhaseFrame >= 1 && m_pBoss->m_curPhaseFrame <= 12 ? 4 : 0;
+	if (m_curFrame >= m_shakeFromFrame && m_curFrame < m_shakeUntilFrame) shake = 2;
+	const int dialogueShakeY = m_pDialogue->ShakeOffsetY();
+	if (shake || dialogueShakeY) {
+		const int phase = m_curFrame;
+		const int dx = shake ? ((phase & 1) ? shake : -shake) : 0;
+		const int dy = (shake ? ((phase & 3) <= 1 ? -shake : shake) : 0) + dialogueShakeY;
+		m_playfieldShake.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, dx, dy);
+	}
+	// The unshaken TRAM border masks the shifted graphics. Keep the hidden
+	// tile rows until after the EGC copy so no black seams enter the field.
 	CCommonFunctionGraphic::DrawRectangle(0,0,639,(float)m_playAreaUpperLeftY-1,0,0,0);
 	CCommonFunctionGraphic::DrawRectangle(0,(float)m_playAreaUpperLeftY+368,639,479,0,0,0);
 	CCommonFunctionGraphic::DrawRectangle(0,0,(float)m_playAreaUpperLeftX-1,479,0,0,0);
 	CCommonFunctionGraphic::DrawRectangle((float)m_playAreaUpperLeftX+384,0,639,479,0,0,0);
-
-	PlayAreaFade((float)m_curScrFade);
-	m_pDialogue->DrawText();
+	const int bombTone=m_bInCharaBomb?m_pChara->GetBombPaletteTone():100;
+	if (bombTone<=100) PlayAreaFade((float)m_curScrFade);
+	// TRAM is not affected by the hardware palette (ReC98 th04_main.asm:420-423).
+	if (bombTone<=100) {
+		m_pTextOverlay->DrawDemoPlay();
+		m_pDialogue->DrawText();
+	}
 
 	m_pFloatingText->Draw();
 	m_pSummary->Draw();
 
 	DrawStatistics();
+
+	// ReC98 th04_main.asm:420-423 applies PaletteTone to all GVRAM, HUD too.
+	if (bombTone>100) {
+		m_pStageRes->ApplyBombPaletteTone(bombTone);
+		m_pTextOverlay->DrawDemoPlay();
+		m_pDialogue->DrawText();
+	}
 
 	if (m_bPaused)
 		DrawPause();
@@ -989,9 +1191,9 @@ void CStage::Draw()
 
 void CStage::EnableContinueScreen()
 {
- if(original::DemoActive()){SetQuit(STAGE_END_PLAYER_QUIT);return;}
- // TH04 Stage 6 game over goes straight to the bad ending, before Continue.
- if(CGame::GVar().m_playStage==5){SetQuit(STAGE_END_ALL_MISSED);return;}
+ if(original::DemoActive()){SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT,10,0);return;}
+ // TH04 Stage 6 game over goes straight to the bad ending (end_game_bad: KAJA_SONG_FADE(4) + palette_black_out(16)).
+ if(CGame::GVar().m_playStage==5){SetQuitPaletteBlackOut(STAGE_END_ALL_MISSED,16,4);return;}
 	if (m_bContinueScr==false)
 	{
 		m_bContinueScr=true;
@@ -999,6 +1201,56 @@ void CStage::EnableContinueScreen()
 		m_continueScrTimer=32;
 		m_continueInputReleased=false;
 	}
+}
+
+void CStage::CommitContinueAccept()
+{
+	// ReC98 th04_main.asm:3674-3691 & hiscore.cpp:23-94:
+	// Immediately on Yes selection (before the 2-stage cover/uncover transitions):
+	// record "CONTINUE" high score if Turbo, reset power/dream/lives/bombs,
+	// increment continues_used, reset score AND score_extends_gained to 0.
+	auto& g=CGame::GVar();
+	if (g.m_runTurboMode && !g.m_bPracticeMode && !g.m_bReplayMode &&
+		!original::DemoActive() && !original::TraceReplayActive())
+	{
+		const int ch=g.m_playChara & 1;
+		const int rk=std::clamp(g.m_playDifficulty,0,4);
+		int place=10;
+		for (int i=9;i>=0;--i) {
+			if (m_curScore>g.m_highScore[ch][rk][i]) place=i;
+			else break;
+		}
+		if (place<10) {
+			for (int i=8;i>=place;--i) {
+				memcpy(g.m_highScoreName[ch][rk][i+1],g.m_highScoreName[ch][rk][i],10);
+				g.m_highScore[ch][rk][i+1]=g.m_highScore[ch][rk][i];
+				g.m_highScoreFlag[ch][rk][i+1]=g.m_highScoreFlag[ch][rk][i];
+			}
+			static const unsigned char gContinue[10]={0xAC,0xB8,0xB7,0xBD,0xB2,0xB7,0xBE,0xAE,0,0};
+			memcpy(g.m_highScoreName[ch][rk][place],gContinue,10);
+			g.m_highScore[ch][rk][place]=m_curScore;
+			g.m_highScoreFlag[ch][rk][place]=static_cast<unsigned char>(
+				g.m_playStage!=6 ? (0xA1+g.m_playStage) : 0xA1);
+			// ReC98 th04/main/hiscore.cpp:50-100 & scoredat/encode.cpp:7-23:
+			// Writing CONTINUE draws 2 encoding keys via irand() without modifying current stage's ring.
+			original::IRandom();
+			original::IRandom();
+			g.SaveHighScore();
+		}
+	}
+	m_pChara->SetPower(1);
+	// ReC98 th04_main.asm:3679,4305: continue clears _dream_items_collected (preserving cached _dream_score)
+	// and resets _hiscore_popup_shown via sub_EEB0.
+	ResetDreamCountOnly();
+	m_nCurLife=m_nLifeOnContinue;
+	m_nCurBomb=m_nBombOnMiss;
+	m_nContinueUsed++;
+	m_curScore=0;
+	m_drawScore=0;
+	m_drawScoreDelta=0;
+	m_extendsGained=0;
+	m_hiscorePopupShown=false;
+	CGame::GVar().m_bCanSaveReplay=false;
 }
 
 void CStage::StepContinue(unsigned short liveInput)
@@ -1019,7 +1271,8 @@ void CStage::StepContinue(unsigned short liveInput)
 	case 1:
 		if (m_continueScrTimer==0)
 			m_curScrFade=50;
-		if (m_continueScrTimer<31)
+		// ReC98 th04_main.asm:3303-3372 (sub_E461): 36 frames (4 solid-black + 8x4 dissolve 0x3F..0x38).
+		if (m_continueScrTimer<36)
 			m_continueScrTimer++;
 		else
 		{
@@ -1067,40 +1320,33 @@ void CStage::StepContinue(unsigned short liveInput)
 			m_continueScrCurPart++;
 		} else if (sensed&0x2020) {
 			m_bContinued=(m_continueCursorPos==0);
+			if (m_bContinued) CommitContinueAccept();
 			m_continueScrCurPart++;
 		}
 		break;
 	case 6:
-		if (m_continueScrTimer==32)
-			if (m_bContinued==false)
-			{
-				SetQuit(STAGE_END_ALL_MISSED);
-				m_bContinueScr=false;
-			}
+		// ReC98 th04_main.asm:3520-3558: run the full 32-frame cover animation on both
+		// Yes and No/no-credits; on rejection, then trigger KAJA_SONG_FADE(4) + palette_black_out(4).
 		if (m_continueScrTimer>0)
 			m_continueScrTimer--;
-		else
+		else if (m_bContinued)
 			m_continueScrCurPart++;
+		else
+		{
+			m_bContinueScr=false;
+			SetQuitPaletteBlackOut(STAGE_END_ALL_MISSED,4,4);
+		}
 		break;
 	case 7:
 		if (m_continueScrTimer==0)
 			m_curScrFade=100;
-		if (m_continueScrTimer<31)
+		// ReC98 th04_main.asm:3303-3372 (sub_E461): 36 frames (4 solid-black + 8x4 dissolve 0x3F..0x38).
+		if (m_continueScrTimer<36)
 			m_continueScrTimer++;
 		else
 		{
 			m_bContinueScr=false;
-			m_pChara->SetPower(1);
-			SetDream(0);
-			m_nCurLife=m_nLifeOnContinue;
-			m_nCurBomb=m_nBombOnMiss;
-			m_curScore=0;
-			//unlike PC98 ver, we do not update global highscore here.
-			//like PC98 ver, we do not update graze here
-			m_nContinueUsed++;
 			m_pChara->EnableDraw();
-
-			CGame::GVar().m_bCanSaveReplay=false;
 		}
 		break;
 	}
@@ -1111,14 +1357,37 @@ void CStage::DrawContinue()
 	switch(m_continueScrCurPart)
 	{
 	case 0:
-	case 1:
 	case 6:
-	case 7:
 		{
-			int fontIdx=0x40-1-m_continueScrTimer/4;
+			// ReC98 th04_main.asm:3379-3448 (sub_E4D1): timer counts 31..0.
+			// 31..29 draw nothing; 28..5 draw 0x39..0x3E (4f each); 4..0 hold 0x3F (5f).
+			if (m_continueScrTimer>=29)
+				break;
+			const int step=(m_continueScrTimer<=0) ? 1 : (m_continueScrTimer+3)/4;
+			const int fontIdx=0x40-step;
 			unsigned char s[25];
 			for (int i=0;i<24;i++)
-				s[i]=fontIdx;
+				s[i]=static_cast<unsigned char>(fontIdx);
+			s[24]=0;
+			for (int i=0;i<23;i++)
+				CTh5ExtFont::DrawExtString(s,24,m_playAreaUpperLeftX,i*16+m_playAreaUpperLeftY,0,0,0);
+		}
+		break;
+	case 1:
+	case 7:
+		{
+			// ReC98 th04_main.asm:3303-3372 (sub_E461): 0 (from @overlay_black) & 1..4 hold solid black;
+			// 5..36 step 0x3F..0x38 (4f each).
+			if (m_continueScrTimer<=4)
+			{
+				m_pStageRes->ClearPlayArea(0,0,0);
+				break;
+			}
+			const int step=(m_continueScrTimer-1)/4;
+			const int fontIdx=0x40-step;
+			unsigned char s[25];
+			for (int i=0;i<24;i++)
+				s[i]=static_cast<unsigned char>(fontIdx);
 			s[24]=0;
 			for (int i=0;i<23;i++)
 				CTh5ExtFont::DrawExtString(s,24,m_playAreaUpperLeftX,i*16+m_playAreaUpperLeftY,0,0,0);
@@ -1261,17 +1530,9 @@ bool CStage::Pause()
 
 void CStage::PlayAreaFade(float fadeScale)
 {
-	if (fadeScale<0) fadeScale=0;
-	if (fadeScale>200) fadeScale=200;
-	float overlayColor;
-	if (fadeScale<100)
-		overlayColor=0;
-	else
-		overlayColor=1;
-	float overlayAlpha=fabs(fadeScale-100)/100;
-	CCommonFunctionGraphic::DrawRectangle((float)(m_playAreaUpperLeftX),(float)(m_playAreaUpperLeftY),
-										  (float)(m_playAreaUpperLeftX+384),(float)(m_playAreaUpperLeftY+368),
-										  overlayColor,overlayColor,overlayColor,overlayAlpha);
+	const int tone=static_cast<int>(fadeScale+0.5f);
+	if (tone==100) return;
+	CCommonFunctionGraphic::ApplyHardwarePaletteTone(tone,m_playAreaUpperLeftX,m_playAreaUpperLeftY,384,368);
 }
 
 
@@ -1369,11 +1630,7 @@ void CStage::DrawStatistics()
 	CTh5ExtFont::DrawExtChar(0xe6,0x3a*8,15*16+40,1,1,0);
 	m_pStageRes->DrawNumber(0x3e*8,15*16+40,m_curNPointItem,5,false,true,1,1,1);
 	CTh5ExtFont::DrawExtChar(0xe7,0x3a*8,17*16+40,1,1,0);
-	{
-		static const int kDreamTable[8]={0,100,200,400,600,800,1000,1280};
-		int d=m_curDream; if(d<0)d=0; if(d>7)d=7;
-		m_pStageRes->DrawNumber(0x3e*8,17*16+40,kDreamTable[d]*10,5,false,true,1,1,1);
-	}
+	m_pStageRes->DrawNumber(0x3e*8,17*16+40,m_dreamScore*10,5,false,true,1,1,1);
 	CTh5ExtFont::DrawExtChar(0xe8,0x3a*8,19*16+40,1,1,0);
 	m_pStageRes->DrawNumber(0x3e*8,19*16+40,m_curNGraze,5,false,true,1,1,1);
 
@@ -1443,18 +1700,36 @@ void CStage::UpdateSound()
 void CStage::SetQuit(int quitCode)
 {
 	m_bQuit=true;
+	m_quitFadeActive=false;
+	m_quitFadeSpeed=0;
+	m_quitFadeClock=0;
 	m_nQuitFrameLeft=50;
 	m_quitCode=quitCode;
 	m_bCanPause=false;
 }
 
+void CStage::SetQuitPaletteBlackOut(int quitCode, int speed, int musicFadeSpeed)
+{
+	m_bQuit=true;
+	m_quitFadeActive=true;
+	m_quitFadeSpeed=std::max(0,speed);
+	m_quitFadeClock=0;
+	m_nQuitFrameLeft=0;
+	m_curScrFade=100;
+	m_quitCode=quitCode;
+	m_bCanPause=false;
+	if (musicFadeSpeed>0)
+		CPMDPlayer::FadeOut(musicFadeSpeed);
+}
+
 void CStage::SetDream(int newDream)
 {
  if(practice::Enabled(practice::LockDream))return;
-	// TH04 Dream count saturates at 0..7 (no TH05 1..128 Dream Max clear).
+	// TH04 Dream count saturates at 0..7 and refreshes cached _dream_score.
 	if (newDream>7) newDream=7;
 	if (newDream<0) newDream=0;
 	m_curDream=newDream;
+	m_dreamScore=kDreamScoreTable[m_curDream];
 }
 
 int CStage::GetDamageFromChara(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss)

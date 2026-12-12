@@ -17,6 +17,26 @@ constexpr int Spread=EST02_NWAY, AimedSpread=EST03_NWAY_TO_CHARA;
 constexpr int Stack=EST06_MULTI, AimedStack=EST07_MULTI_TO_CHARA, Single=EST00_SINGLE;
 constexpr int Turn=EBMT02_SLOW_DOWN_THEN_TURN;
 constexpr int Horizontal=3, Vertical=4, NW_SE=1, SW_NE=2;
+constexpr int SpawnPellet=1, SpawnBullet16=2, SpawnCloudForward=4, SpawnCloudBackward=5;
+// Exact libs/master.lib/sin7[data].asm table used by super_wave_put (ReC98).
+constexpr signed char SinTable7[256]={
+	   0,   3,   6,   9,  12,  15,  18,  21,  24,  28,  31,  34,  37,  40,  43,  46,
+	  48,  51,  54,  57,  60,  63,  65,  68,  71,  73,  76,  78,  81,  83,  85,  88,
+	  90,  92,  94,  96,  98, 100, 102, 104, 106, 108, 109, 111, 112, 114, 115, 117,
+	 118, 119, 120, 121, 122, 123, 124, 124, 125, 126, 126, 127, 127, 127, 127, 127,
+	 127, 127, 127, 127, 127, 127, 126, 126, 125, 124, 124, 123, 122, 121, 120, 119,
+	 118, 117, 115, 114, 112, 111, 109, 108, 106, 104, 102, 100,  98,  96,  94,  92,
+	  90,  88,  85,  83,  81,  78,  76,  73,  71,  68,  65,  63,  60,  57,  54,  51,
+	  48,  46,  43,  40,  37,  34,  31,  28,  24,  21,  18,  15,  12,   9,   6,   3,
+	   0,  -3,  -6,  -9, -12, -15, -18, -21, -24, -28, -31, -34, -37, -40, -43, -46,
+	 -48, -51, -54, -57, -60, -63, -65, -68, -71, -73, -76, -78, -81, -83, -85, -88,
+	 -90, -92, -94, -96, -98,-100,-102,-104,-106,-108,-109,-111,-112,-114,-115,-117,
+	-118,-119,-120,-121,-122,-123,-124,-124,-125,-126,-126,-127,-127,-127,-127,-127,
+	-127,-127,-127,-127,-127,-127,-126,-126,-125,-124,-124,-123,-122,-121,-120,-119,
+	-118,-117,-115,-114,-112,-111,-109,-108,-106,-104,-102,-100, -98, -96, -94, -92,
+	 -90, -88, -85, -83, -81, -78, -76, -73, -71, -68, -65, -63, -60, -57, -54, -51,
+	 -48, -46, -43, -40, -37, -34, -31, -28, -24, -21, -18, -15, -12,  -9,  -6,  -3,
+};
 int Rand(int mask) { return original::Random()&mask; }
 }
 
@@ -52,7 +72,7 @@ void CBossStageEx::LoadBackdrop(bool gengetsu)
 					for (int p=0;p<4;++p) color|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
 					const int j=i*4;
 					memcpy(dst+j,palette+color*3,3);
-					dst[j+3]=color?255:0;
+					dst[j+3]=255; // Opaque CDG: internal index 0 retains palette[0] color.
 				}
 				m_backdrop->UploadToTexture();
 			}
@@ -85,12 +105,15 @@ void CBossStageEx::Initialize()
 	m_bossDmgAreaHalfWidth=px(24);
 	m_bossDmgAreaHalfHeight=px(48);
 	m_bombGuard=m_angle=m_waveAngle=m_waveAmplitude=m_teleport=0;
+	m_tplSpawn=SpawnPellet;
+	m_tplPat=0;
 	m_lane=2;
 	m_pStage->m_pEnemy->m_noAddEnemy=true;
 	m_pStage->m_pLaser->ClearTh04ThickLasers();
 	LoadBackdrop(false);
 	m_pStage->m_pStageRes->LoadBossFaces(1);
-	m_pStage->m_pStageRes->PlayMusic("ST06B");
+	// ReC98 th04/main/dialog/dialog.cpp & boss.cpp: ST06B is started by pre-boss dialogue \m,ST06B;
+	// do not restart the track when combat begins.
 }
 
 void CBossStageEx::StartGengetsu()
@@ -105,14 +128,16 @@ void CBossStageEx::StartGengetsu()
 	m_velX=m_velY=0;
 	m_curHP=GengetsuHP;
 	m_curPhaseEndHP=14700;
-	m_curPhase=m_curPhaseFrame=m_nModeChange=m_curMode=m_lastDrawnHP=0;
+	// ReC98 th04/main/boss/boss.cpp:283 + hud/hp.cpp: boss_reset() does NOT reset
+	// the shared HUD HP bar (m_lastDrawnHP carries over from Mugetsu into Gengetsu).
+	m_curPhase=m_curPhaseFrame=m_nModeChange=m_curMode=0;
 	m_bombGuard=m_waveAmplitude=m_waveAngle=m_clusterAngle=0;
 	m_curImage=128; // PAT_GENGETSU_TIPPING, followed by its right half.
 	m_pStage->m_pChara->m_bBombDisabled=false;
 	m_pStage->m_curScrFade=100;
 	LoadBackdrop(true);
 	m_pStage->m_pStageRes->LoadBossFaces(2);
-	m_pStage->m_pStageRes->PlayMusic("ST06C");
+	// ReC98 th04/main/boss/boss.cpp:268-309: ST06C is started by dialogue \m,ST06C; only show title.
 	char title[100];
 	std::strcpy(title,MusicTracks[17].title);
 	m_pStage->m_pTextOverlay->SetMode(TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME,nullptr,title);
@@ -126,9 +151,7 @@ bool CBossStageEx::AdvanceDamage()
 		return false;
 	}
 	if (!m_curImage || (m_gengetsu?m_waveAmplitude!=0:m_curImage>130)) return false;
-	const bool hitEnd=GetDmgOnAndCrashChara()!=0;
-	if (m_bHitThisFrame) m_flash=!m_flash;
-	return hitEnd;
+	return GetDmgOnAndCrashChara()!=0;
 }
 
 void CBossStageEx::ScoreBonus(int units)
@@ -152,7 +175,7 @@ void CBossStageEx::Gather(float x,float y,int color,bool circle)
 }
 
 void CBossStageEx::Shoot(int type,int count,int angle,int speed,int pat,int cloud,int spread,
-                         int motion,int turns,int turnAngle,bool tune,bool fixed)
+                         int motion,int turns,int turnAngle,bool tune,bool fixed,bool forceSpecial)
 {
 	ENEMY_SHOOT_INFO shot{};
 	shot.shootOrigX=m_shotX;
@@ -166,15 +189,62 @@ void CBossStageEx::Shoot(int type,int count,int angle,int speed,int pat,int clou
 	shot.specialMoveVar=turns;
 	shot.specialBulletDelta=turnAngle;
 	shot.fromStageScript=true; // Fixed-point angles, speeds and allocation order.
-	if (type==Stack || type==AimedStack) {
-		shot.nMulti=count;
-		shot.deltaSpeed=spread;
-	} else {
-		shot.nWay=count;
-		shot.nWayUnitAngle=spread;
-	}
+	shot.nWay=count;
+	shot.nMulti=count;
+	shot.nWayUnitAngle=spread;
+	shot.deltaSpeed=spread;
 	if (tune) m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shot);
-	m_pStage->m_pEnemyBullet->Shoot(&shot,motion!=0,!fixed);
+	m_pStage->m_pEnemyBullet->Shoot(&shot,motion!=0||forceSpecial,!fixed);
+	if (cloud==BackCloud) m_tplSpawn=SpawnCloudBackward;
+	else if (cloud==ForwardCloud) m_tplSpawn=SpawnCloudForward;
+	else m_tplSpawn=(pat!=0)?SpawnBullet16:SpawnPellet;
+	if (pat!=0) m_tplPat=pat;
+}
+
+void CBossStageEx::SyncTemplateOriginAndPellet()
+{
+	auto& bt=m_pStage->m_pEnemyBullet->SharedTemplate();
+	bt.shootOrigX=m_shotX;
+	bt.shootOrigY=m_shotY;
+	bt.fromStageScript=true;
+	m_tplSpawn=SpawnPellet;
+	m_pStage->m_pEnemyBullet->SetTemplateSpawnType(SpawnPellet);
+}
+
+void CBossStageEx::ShootShared(bool special,bool fixed,bool tune)
+{
+	auto& bullets=*m_pStage->m_pEnemyBullet;
+	auto& bt=bullets.SharedTemplate();
+	bt.fromStageScript=true;
+	ENEMY_SHOOT_INFO call=bt;
+	call.shootAngle=float(int(call.shootAngle)&255);
+	if (m_tplSpawn==SpawnPellet) {
+		call.bulletImg=0;
+		call.bulletBornType=0;
+		call.forceBullet16Pool=false;
+	} else {
+		call.bulletImg=static_cast<unsigned char>(m_tplPat);
+		call.forceBullet16Pool=true;
+		if (m_tplSpawn==SpawnCloudForward) call.bulletBornType=ForwardCloud;
+		else if (m_tplSpawn==SpawnCloudBackward) call.bulletBornType=BackCloud;
+		else call.bulletBornType=0;
+	}
+	if (tune) {
+		bullets.TuneEnemyShootInfo(&call);
+		bt.shootType=call.shootType;
+		bt.nWay=call.nWay;
+		bt.nMulti=call.nMulti;
+		bt.nWayUnitAngle=call.nWayUnitAngle;
+		bt.deltaSpeed=call.deltaSpeed;
+	}
+	bullets.Shoot(&call,special,!fixed);
+	// Preserve shared union fields (count, delta, patnum) across BST_PELLET calls.
+	auto& after=bullets.SharedTemplate();
+	after.nWay=bt.nWay;
+	after.nMulti=bt.nMulti;
+	after.nWayUnitAngle=bt.nWayUnitAngle;
+	after.deltaSpeed=bt.deltaSpeed;
+	after.bulletImg=static_cast<unsigned char>(m_tplPat);
 }
 
 void CBossStageEx::RandomOrigin(int yOffset)
@@ -221,39 +291,83 @@ void CBossStageEx::MugetsuPattern()
 		return;
 	}
 	if (!state) return;
+	auto& bt=m_pStage->m_pEnemyBullet->SharedTemplate();
 	switch (m_curMode) {
-	case 0: case 6: // mugetsu_18314
-		if (state==1) { m_angle=Rand(255); m_deltaAngle=Rand(1)?4:-4; m_speed=32; }
-		else if (!(sf&3)) {
-			Shoot(Ring,8,m_angle,m_speed);
-			m_angle=(m_angle+m_deltaAngle)&255;
-			m_speed=(m_speed+3)&255;
+	case 0: case 6: // mugetsu_18314 (ReC98 th04_main.asm:17655-17714)
+		if (state==1) {
+			bt.shootType=Ring;
+			bt.nWay=bt.nMulti=8;
+			bt.bulletSpeed=32;
+			bt.shootAngle=float(Rand(255));
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(int(bt.shootAngle)));
+			m_deltaAngle=Rand(1)?4:-4;
+		} else if (!(sf&3)) {
+			ShootShared(false,false);
+			bt.bulletSpeed=float((int(bt.bulletSpeed)+3)&255);
+			bt.shootAngle=float((int(bt.shootAngle)+m_deltaAngle)&255);
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(int(bt.shootAngle)));
 			m_pStage->m_bPlaySound[3]=true;
 		}
 		break;
-	case 1: case 4: case 5: // mugetsu_1845E
-		Shoot(Ring,40,Rand(255),16,BlueBall,BackCloud);
+	case 1: case 4: case 5: // mugetsu_1845E (ReC98 th04_main.asm:17820-17831)
+		m_tplSpawn=SpawnCloudBackward;
+		m_tplPat=BlueBall;
+		bt.shootType=Ring;
+		bt.nWay=bt.nMulti=40;
+		bt.bulletSpeed=16;
+		bt.shootAngle=float(Rand(255));
+		ShootShared(false,false);
 		m_pStage->m_bPlaySound[15]=true;
 		break;
-	case 2: case 7: // mugetsu_1838A
+	case 2: case 7: // mugetsu_1838A (ReC98 th04_main.asm:17738-17790)
 		if (state==1) {
-			Shoot(Ring,32,0,40,YellowCross,0,0,Turn,2,-32,true,true);
-			Shoot(Ring,32,0,40,YellowCross,0,0,Turn,2,32,true,true);
-			m_angle=int(m_pStage->m_pChara->AngleToChara(m_curX,m_curY,true));
-			m_spread=66;
 			m_pStage->m_bPlaySound[15]=true;
+			m_tplSpawn=SpawnBullet16;
+			m_tplPat=YellowCross;
+			bt.shootAngle=0;
+			bt.shootType=Ring;
+			bt.nWay=bt.nMulti=32;
+			bt.bulletMoveType=Turn;
+			bt.bulletSpeed=40;
+			bt.specialMoveVar=2;
+			bt.specialBulletDelta=-32;
+			ShootShared(true,true,true);
+			bt.specialBulletDelta=32;
+			ShootShared(true,true,false);
+			bt.shootAngle=float(int(m_pStage->m_pChara->AngleToChara(m_curX,m_curY,true))&255);
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(int(bt.shootAngle)));
+			bt.nWayUnitAngle=bt.deltaSpeed=66;
 		} else {
-			if (!(f&7)) m_spread=(m_spread-8)&255;
-			Shoot(Spread,2,m_angle,32+12*(f&7),BlueDirectional,0,m_spread);
+			const int k=f&7;
+			if (!k) bt.nWayUnitAngle=bt.deltaSpeed=float((int(bt.nWayUnitAngle)-8)&255);
+			m_tplSpawn=SpawnBullet16;
+			m_tplPat=BlueDirectional;
+			bt.bulletSpeed=float((32+12*k)&255);
+			bt.shootType=Spread;
+			bt.nWay=bt.nMulti=2;
+			ShootShared(false,false);
 			if (!(sf&3)) m_pStage->m_bPlaySound[3]=true;
 		}
 		break;
-	case 3: // mugetsu_184AC
-		if (state==2 && (sf&1)) {
-			const int speed=16+Rand(63);
+	case 3: // mugetsu_184AC (ReC98 th04_main.asm:17861-17898)
+		if (state==1) {
+			bt.bulletMoveType=Turn;
+			bt.shootType=Single;
+			bt.specialMoveVar=1;
+		} else if (state==2 && (sf&1)) {
+			m_tplSpawn=SpawnBullet16;
+			m_tplPat=YellowBall;
+			bt.bulletSpeed=float(16+Rand(63));
 			RandomOrigin(-26);
-			Shoot(Single,1,0,speed,YellowBall,0,0,Turn,1,64);
-			Shoot(Single,1,128,16+Rand(63),YellowBall,0,0,Turn,1,-64);
+			bt.shootOrigX=m_shotX;
+			bt.shootOrigY=m_shotY;
+			bt.shootAngle=0;
+			bt.specialBulletDelta=64;
+			ShootShared(true,false);
+			bt.bulletSpeed=float(16+Rand(63));
+			bt.shootAngle=128;
+			bt.specialBulletDelta=-64;
+			ShootShared(true,false);
 			m_pStage->m_bPlaySound[9]=true;
 		}
 		break;
@@ -262,7 +376,18 @@ void CBossStageEx::MugetsuPattern()
 
 void CBossStageEx::TimeoutRings()
 {
-	if (!(m_pStage->GetCurFrameCount()&7)) Shoot(Ring,32,Rand(255),112,BlueDirectional);
+	// ReC98 mugetsu_18655 (L18034-18046) / gengetsu_2023B (L28992-29009):
+	// Writes shared _bullet_template without touching BT_origin, BT_delta, or BT_special_motion.
+	if (!(m_pStage->GetCurFrameCount()&7)) {
+		auto& bt=m_pStage->m_pEnemyBullet->SharedTemplate();
+		bt.shootType=Ring;
+		bt.nWay=bt.nMulti=32;
+		m_tplPat=BlueDirectional;
+		m_tplSpawn=SpawnBullet16;
+		bt.shootAngle=float(Rand(255));
+		bt.bulletSpeed=112;
+		ShootShared(false,false);
+	}
 }
 
 void CBossStageEx::StepMugetsu()
@@ -271,6 +396,9 @@ void CBossStageEx::StepMugetsu()
 	const int f=m_curPhaseFrame;
 	switch (m_curPhase) {
 	case 0:
+		// ReC98 th04_main.asm:18121-18135: phase 0 frame 0 clears byte_259EF (bomb guard)
+		// before calling mugetsu_186B9.
+		if (m_curPhaseFrame==0) m_bombGuard=0;
 		AdvanceDamage();
 		if (m_curPhaseFrame>128) {
 			++m_curPhase; m_curPhaseFrame=0;
@@ -375,14 +503,22 @@ void CBossStageEx::GengetsuPattern()
 	const bool fire=state==2, firing=state==3;
 	const auto se=[this](int id) { m_pStage->m_bPlaySound[id]=true; };
 	const auto aim=[this]() { return int(m_pStage->m_pChara->AngleToChara(m_shotX,m_shotY,true)); };
+	auto& bt=m_pStage->m_pEnemyBullet->SharedTemplate();
 	if (m_curPhase==2) {
 		if (!m_curMode) {
 			if (fire) { Shoot(Ring,90,Rand(255),70,RedHeart,BackCloud); se(9); }
-		} else if (fire) m_angle=(aim()-64)&255;
-		else if (firing && !(sf&1)) {
-			const int speed=8+Rand(63), count=5+Rand(3);
-			Shoot(Spread,count,m_angle,speed,0,0,8);
-			Shoot(Spread,count,128-m_angle,speed,0,0,8);
+		} else if (fire) {
+			// ReC98 gengetsu_1FAF7 (th04_main.asm:28218-28255):
+			bt.shootType=Spread;
+			bt.nWayUnitAngle=bt.deltaSpeed=8;
+			m_angle=(aim()-64)&255;
+		} else if (firing && !(sf&1)) {
+			bt.bulletSpeed=float(8+Rand(63));
+			bt.nWay=bt.nMulti=static_cast<unsigned char>(5+Rand(3));
+			bt.shootAngle=float(m_angle&255);
+			ShootShared(false,false);
+			bt.shootAngle=float((128-m_angle)&255);
+			ShootShared(false,false);
 			m_angle=(m_angle+7)&255;
 			se(9);
 		}
@@ -410,6 +546,8 @@ void CBossStageEx::GengetsuPattern()
 				shot.shootOrigY=m_shotY;
 				shot.shootType=AimedRing;
 				shot.nWay=16;
+				// TH04 gengetsu_1FC46 keeps BT_angle when the gather snapshots the template.
+				shot.shootAngle=m_pStage->m_pEnemyBullet->TemplateAngle();
 				shot.bulletSpeed=64;
 				shot.fromStageScript=true;
 				m_pStage->m_pGatherEffect->AddEffect(shot.shootOrigX,shot.shootOrigY,px(64),2,c[0]/255.f,c[1]/255.f,c[2]/255.f,8,&shot);
@@ -417,24 +555,71 @@ void CBossStageEx::GengetsuPattern()
 		}
 	} else if (m_curPhase==4) {
 		if (!m_curMode) {
-			if (!state) { m_count=2; m_spread=16; }
+			// ReC98 gengetsu_1FD30 (th04_main.asm:28446-28505):
+			if (!state) {
+				m_tplPat=RedHeart;
+				bt.shootType=AimedSpread;
+				bt.bulletMoveType=0; // BSM_NONE
+				bt.nWayUnitAngle=bt.deltaSpeed=16;
+				bt.shootAngle=0;
+				bt.nWay=bt.nMulti=2;
+			}
 			if (state==1 && (f&15)==8) {
-				for (int speed=16;speed<=76;speed+=20)
-					Shoot(AimedSpread,m_count,0,speed,RedHeart,ForwardCloud,m_spread,EBMT10_STRAIGHT,0,0,false,true);
-				m_count+=2;
-				m_spread-=2;
+				m_tplSpawn=SpawnCloudForward;
+				bt.bulletSpeed=16;
+				for (int i=0;i<4;++i) {
+					ShootShared(true,true); // _bullets_add_special_fixedspeed
+					bt.bulletSpeed=float((int(bt.bulletSpeed)+20)&255);
+				}
+				se(15);
+				bt.nWay=bt.nMulti=static_cast<unsigned char>(bt.nWay+2);
+				bt.nWayUnitAngle=bt.deltaSpeed=float((int(bt.nWayUnitAngle)-2)&255);
+			}
+			if (fire) {
+				bt.shootType=AimedStack;
+				bt.nWay=bt.nMulti=8;
+				bt.nWayUnitAngle=bt.deltaSpeed=10;
+				bt.bulletSpeed=32;
+				m_tplPat=BlueBall;
+				bt.shootAngle=0;
+			}
+			if (firing && !(f&3)) {
+				m_tplSpawn=SpawnCloudForward;
+				ShootShared(false,false);
 				se(15);
 			}
-			if (firing && !(f&3)) { Shoot(AimedStack,8,0,32,BlueBall,ForwardCloud,10); se(15); }
-		} else if (fire) { m_angle=aim(); m_count=1; }
-		else if (firing && !(sf&3)) { Shoot(Spread,m_count++,m_angle,80,0,0,6); se(9); }
+		} else if (fire) {
+			// ReC98 th04_main.asm:28542-28562: configure shared _bullet_template at frame 80;
+			// TimeoutRings on sf%8==0 overwrites this same template so sf%8==4 inherits it.
+			m_angle=aim(); m_count=1;
+			bt.shootOrigX=m_shotX; bt.shootOrigY=m_shotY;
+			bt.shootType=Spread; bt.nWay=bt.nMulti=1; bt.nWayUnitAngle=bt.deltaSpeed=6;
+			bt.shootAngle=float(m_angle&255); bt.bulletSpeed=80;
+			bt.fromStageScript=true;
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
+		} else if (firing && !(sf&3)) {
+			ShootShared(false,false);
+			bt.nWay=bt.nMulti=static_cast<unsigned char>(bt.nWay+1);
+			m_count=bt.nWay;
+			se(9);
+		}
 	} else if (m_curPhase==5) {
 		if (!m_curMode) {
-			if (fire) m_angle=0;
-			else if (firing && !(sf&1)) {
-				Shoot(Spread,5,m_angle,90,BlueDirectional,0,11);
-				Shoot(Spread,5,128-m_angle,90,BlueDirectional,0,11);
-				m_angle=(m_angle-8)&255;
+			// ReC98 gengetsu_1FE6A (th04_main.asm:28598-28624):
+			if (fire) {
+				m_tplPat=BlueDirectional;
+				bt.shootType=Spread;
+				bt.nWay=bt.nMulti=5;
+				bt.nWayUnitAngle=bt.deltaSpeed=11;
+				bt.shootAngle=0;
+				bt.bulletSpeed=90;
+			} else if (firing && !(sf&1)) {
+				m_tplSpawn=SpawnBullet16;
+				ShootShared(false,false);
+				bt.shootAngle=float((128-int(bt.shootAngle))&255);
+				ShootShared(false,false);
+				bt.shootAngle=float((120-int(bt.shootAngle))&255);
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(int(bt.shootAngle)));
 				se(3);
 			}
 		} else {
@@ -450,11 +635,30 @@ void CBossStageEx::GengetsuPattern()
 					}
 				}
 			} else if (firing && !(sf&3)) {
-				if (!(sf&7)) { Shoot(Stack,12,m_angle,32,0,0,8); m_angle=(m_angle+12)&255; }
-				const float oldX=m_shotX,oldY=m_shotY;
-				m_shotY=0;
-				for (float x : m_columns) { m_shotX=x; Shoot(Single,1,64,128,WhiteOutline,0,0,0,0,0,false,true); }
-				m_shotX=oldX; m_shotY=oldY;
+				if (!(sf&7)) {
+					m_tplSpawn=SpawnPellet;
+					bt.shootAngle=float(m_angle&255);
+					bt.shootType=Stack;
+					bt.nWay=bt.nMulti=12;
+					bt.bulletSpeed=32;
+					bt.nWayUnitAngle=bt.deltaSpeed=8;
+					m_angle=(m_angle+12)&255;
+					ShootShared(false,false);
+				}
+				// ReC98 gengetsu_1FEDF (th04_main.asm:28748-28769):
+				// Leaves BT_origin at the rightmost column (m_columns[15], 0) so a same-frame
+				// TimeoutRings() fires from there.
+				bt.bulletSpeed=128;
+				bt.shootAngle=64;
+				m_tplPat=WhiteOutline;
+				m_tplSpawn=SpawnBullet16;
+				bt.shootOrigY=0;
+				bt.shootType=Single;
+				bt.nWay=bt.nMulti=1;
+				for (float x : m_columns) {
+					bt.shootOrigX=x;
+					ShootShared(false,true);
+				}
 				se(3);
 			}
 		}
@@ -493,6 +697,9 @@ void CBossStageEx::StepGengetsu()
 	const int sf=m_pStage->GetCurFrameCount();
 	switch (m_curPhase) {
 	case 0:
+		// ReC98 th04_main.asm:18121-18135: phase 0 frame 0 clears byte_259EF (bomb guard)
+		// before calling mugetsu_186B9.
+		if (m_curPhaseFrame==0) m_bombGuard=0;
 		AdvanceDamage(); m_curHP=GengetsuHP;
 		if (m_curPhaseFrame>128) {
 			++m_curPhase; m_curPhaseFrame=0;
@@ -580,7 +787,8 @@ void CBossStageEx::StepDefeat()
 	if (m_curPhase<0xfe) {
 		if (m_curPhaseFrame==16) AddExplodeEffect(Vertical,m_curX,m_curY);
 		if (m_curPhaseFrame==32) {
-			AddExplodeEffect(m_gengetsu?Horizontal:SW_NE,m_curX,m_curY);
+			// ReC98 th04_main.asm:18341,29456: independent big explosion only (ET_SW_NE / ET_HORIZONTAL).
+			AddBigExplodeEffect(m_gengetsu?Horizontal:SW_NE,m_curX,m_curY);
 			m_deathExplodeCenterX=m_curX;
 			m_deathExplodeCenterY=m_curY;
 			m_curPhase=0xfe; m_curPhaseFrame=0; m_curImage=4;
@@ -594,6 +802,7 @@ void CBossStageEx::StepDefeat()
 		return;
 	}
 	if (m_curPhase==0xfe) {
+		original::RequestSlowdown(2);
 		if (!(m_curPhaseFrame&7) && ++m_curImage>=12) {
 			m_curPhase=0xff; m_curPhaseFrame=0;
 			m_bDrawBoss=false;
@@ -603,6 +812,9 @@ void CBossStageEx::StepDefeat()
 		return;
 	}
 	if (!m_defeatDialogue) {
+		// ReC98 th04/main/boss/boss.cpp:248-250: both Mugetsu and Gengetsu defeat
+		// accumulate stage_graze into total_graze before dialogue / boss swap.
+		original::Stats().graze+=m_pStage->m_curNGraze;
 		m_defeatDialogue=true;
 		m_pStage->m_curScrFade=60;
 		m_pStage->m_pStageRes->LoadBossFaces(m_gengetsu?2:1);
@@ -615,17 +827,14 @@ void CBossStageEx::StepDefeat()
 	if (m_pStage->m_pDialogue->IsRunning()) { --m_curPhaseFrame; return; }
 	if (!m_gengetsu) { StartGengetsu(); return; }
 	if (m_curPhaseFrame==2) {
-		original::Stats().graze+=m_pStage->m_curNGraze;
 		m_pStage->m_pSummary->Run();
 	}
 	if (m_curPhaseFrame==416) {
-		if (m_pStage->m_drawScore<m_pStage->m_curScore) --m_curPhaseFrame;
-		else {
-			m_pStage->m_pTextOverlay->SetMode(TEXT_OVERLAY_STAGE_FADE_OUT);
-			m_pStage->m_pSummary->Stop();
-		}
+		// ReC98 th04/main/boss/boss.cpp:320-344 & th04_main.asm:1054-1068:
+		// Extra clear calls end_extra() (KAJA_SONG_FADE(4) + palette_black_out(16)) at frame 416.
+		m_pStage->m_pSummary->Stop();
+		m_pStage->SetQuitPaletteBlackOut(STAGE_END_CLEAR,16,4);
 	}
-	if (m_curPhaseFrame==488) m_pStage->SetQuit(STAGE_END_CLEAR);
 }
 
 void CBossStageEx::Step()
@@ -634,15 +843,20 @@ void CBossStageEx::Step()
 	m_lastX=m_curX; m_lastY=m_curY;
 	m_bHitThisFrame=false;
 	m_HPLostThisFrame=0;
+	StepExplodeEffect();
 	if (m_pStage->m_bInCharaBomb) m_bombGuard=32;
 	if (m_bombGuard) --m_bombGuard;
 	m_shotX=m_curX+(m_gengetsu?px(-13):0);
 	m_shotY=m_curY+px(m_gengetsu?-48:-10);
+	SyncTemplateOriginAndPellet();
+	// ReC98 th04_main.asm:18305-18369,29420-29485: Mugetsu and Gengetsu continue writing
+	// boss homing coordinates through pre-explosion (including transition frame into 0xfe) when waveAmplitude==0.
+	const bool publishHoming=m_curPhase<=(m_gengetsu?9:7);
 	if (m_gengetsu) StepGengetsu(); else StepMugetsu();
+	m_waveDrawAngle=m_waveAngle;
 	if (m_waveAmplitude) m_waveAngle=(m_waveAngle+4)&255;
-	StepExplodeEffect();
 	StepHPGauge((std::max)(0,m_curHP),m_gengetsu?GengetsuHP:MugetsuHP);
-	if (m_curPhase<(m_gengetsu?9:7) && !m_waveAmplitude) {
+	if (publishHoming && !m_waveAmplitude) {
 		m_pStage->m_bHomingEnemyExist=true;
 		m_pStage->m_homingEnemyX=m_curX;
 		m_pStage->m_homingEnemyY=m_curY;
@@ -672,7 +886,11 @@ void CBossStageEx::DrawCel(int pat,float left,float top,bool wave,bool flash,flo
 	glDisable(GL_DEPTH_TEST); glColor4f(1,1,1,1);
 	glBegin(GL_QUADS);
 	for (int row=0;row<image->m_height;++row) {
-		const float x=left+original::math::Y(m_waveAngle+row*256/wavelength,m_waveAmplitude);
+		// ReC98 libs/master.lib/super_wave_put.asm:84-94 + sin7[data].asm:
+		// phase = ((row * 256) / len + ph) & 255; offset = (SinTable7[phase] * (signed char)amp) >> 7.
+		const unsigned char phase=static_cast<unsigned char>(((row*256)/wavelength+m_waveDrawAngle)&255);
+		const int dx=(static_cast<int>(SinTable7[phase])*static_cast<int>(static_cast<signed char>(m_waveAmplitude)))>>7;
+		const float x=left+float(dx);
 		const float y=game->m_gameWindow.m_height-top-row;
 		const float v=(image->m_height-1-row)*dv;
 		glTexCoord2f(0,v+dv); glVertex2f(x,y);
@@ -689,26 +907,50 @@ void CBossStageEx::DrawBoss()
 	if (!m_curImage || m_curPhase>=0xff) return;
 	const float x=m_pStage->m_playAreaUpperLeftX+int(m_curX)/16.f;
 	const float y=m_pStage->m_playAreaUpperLeftY+int(m_curY)/16.f-48;
-	const bool flash=m_bHitThisFrame && !m_flash;
 	if (m_curPhase==0xfe) {
 		const float left=x-(m_gengetsu?48.f:32.f);
 		DrawCel(m_curImage,left,y,false,false,m_gengetsu?3.f:2.f);
-	} else if (m_gengetsu) {
-		DrawCel(m_curImage,x-48,y,m_waveAmplitude!=0,flash);
-		DrawCel(m_curImage+1,x,y,m_waveAmplitude!=0,flash);
+		return;
+	}
+	if (m_gengetsu && m_waveAmplitude!=0) {
+		DrawCel(m_curImage,x-48,y,true,false);
+		DrawCel(m_curImage+1,x,y,true,false);
+		return;
+	}
+	// ReC98 th04_main.asm:7555-7578, 10085-10126: toggle flash parity and clear
+	// _boss_damage_this_frame inside fg_render so repeated draws do not re-flash.
+	const bool hadHit=m_bHitThisFrame;
+	bool flash=false;
+	if (hadHit) {
+		m_flash=!m_flash;
+		flash=!m_flash;
+		m_bHitThisFrame=false;
+	}
+	if (m_gengetsu) {
+		DrawCel(m_curImage,x-48,y,false,flash);
+		DrawCel(m_curImage+1,x,y,false,flash);
 	} else DrawCel(m_curImage,x-32,y,false,flash);
-	if (m_curPhase<0xfe && !m_bHitThisFrame && !m_waveAmplitude && (m_bombGuard&1)) {
+	if (!hadHit && (m_bombGuard&1)) {
 		DrawCel(136,x-47,y,false,false);
 		DrawCel(137,x+1,y,false,false);
 	}
 }
 
-void CBossStageEx::DrawSpecialBullet()
+void CBossStageEx::DrawPostLaserForeground()
 {
+	// ReC98 th04_main.asm:10143-10184 (@gengetsu_fg_render): drawn after thick lasers,
+	// before enemies/shots/player, using signed integer pixel X (x / 16).
 	if (!m_gengetsu || m_curPhase!=5 || m_curMode!=1 || m_curPhaseFrame<32 || m_curPhaseFrame>=96) return;
 	auto& res=*m_pStage->m_pStageRes;
 	const auto* rgb=res.m_palette+((m_pStage->GetCurFrameCount()&1)?9:15)*3;
-	for (float x : m_columns) res.DrawLine(x,0,x,px(367),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,1);
+	for (float x : m_columns) {
+		const float ix=float(int(x)/16)*16.0f;
+		res.DrawLine(ix,0,ix,px(367),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,1);
+	}
+}
+
+void CBossStageEx::DrawSpecialBullet()
+{
 }
 
 void CBossStageEx::DrawBackground()

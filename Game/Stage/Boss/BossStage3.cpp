@@ -117,8 +117,9 @@ void CBossStage3::StepScythe()
 		++s.frame;
 	}
 	if (!s.visible) return;
-	// shots_hittest() consumes shots and nudges only the vertical velocity.
+	// ReC98 th04_main.asm:23319,7235: shots_hittest adds damage to score_delta.
 	const int shotDamage = m_pStage->m_pCharaBullet->HittestAndClear(s.x, s.y, 32 * P, 32 * P, false);
+	m_pStage->AddScore(shotDamage);
 	s.x += original::math::X(s.angle, s.speed);
 	s.y += original::math::Y(s.angle, s.speed) - shotDamage / 2;
 	if (std::abs(chara->GetCurX() - s.x) < 24 * P && std::abs(chara->GetCurY() - s.y) < 24 * P)
@@ -159,6 +160,7 @@ void CBossStage3::StepEntrance()
 	m_velX = m_curX < 192 * P ? 2 * P : m_curX >= 193 * P ? -2 * P : 0;
 	GetDmgOffAndCrashChara();
 	if (++m_curPhaseFrame >= 32) {
+		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 0);
 		m_curX = 192 * P;
 		m_curY = 96 * P;
 		m_velX = 0;
@@ -255,6 +257,30 @@ void CBossStage3::ScytheAttack(float ox, float oy)
 	if (f == 16) {
 		StartScythe();
 		m_bulletAngle = m_curMode == 0 ? 192 : m_curMode == 4 ? 64 : 0;
+		if (m_curMode == 4) {
+			// ReC98 th04_main.asm: mode 4 configures & tunes shared _bullet_template at frame 16.
+			auto& bt = m_pStage->m_pEnemyBullet->SharedTemplate();
+			bt = {};
+			bt.shootType = EST01_SINGLE_TO_CHARA;
+			bt.bulletSpeed = 64;
+			bt.nWay = 1;
+			bt.shootAngle = 64;
+			bt.bulletImg = OutlinedBlue;
+			bt.bulletBornType = 2;
+			bt.fromStageScript = true;
+			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&bt);
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(64);
+		} else if (m_curMode == 6) {
+			// ReC98 th04_main.asm:23993-24001: mode 6 tunes bullet_template once at frame 16.
+			m_mode6Shot = {};
+			m_mode6Shot.shootType = EST05_NWAY_ALLAROUND_TO_CHARA;
+			m_mode6Shot.bulletSpeed = 32;
+			m_mode6Shot.nWay = 16;
+			m_mode6Shot.shootAngle = 0;
+			m_mode6Shot.bulletImg = 0;
+			m_mode6Shot.bulletBornType = 0;
+			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_mode6Shot);
+		}
 	}
 	if (f <= 16) return;
 	auto& bullets = *m_pStage->m_pEnemyBullet;
@@ -270,20 +296,35 @@ void CBossStage3::ScytheAttack(float ox, float oy)
 		break;
 	case 4:
 		if (sf % 8 == 0) {
-			for (int a : {m_bulletAngle, -m_bulletAngle})
-				Shoot(bullets, ox, oy, EST01_SINGLE_TO_CHARA, 64, 1, a, OutlinedBlue, 2);
-			m_bulletAngle = (m_bulletAngle - 3) & 255;
+			const unsigned char ang = bullets.TemplateAngle();
+			auto b = bullets.SharedTemplate();
+			b.shootOrigX = ox;
+			b.shootOrigY = oy;
+			b.fromStageScript = true;
+			b.shootAngle = float(ang);
+			bullets.Shoot(&b, false, true);
+			b.shootAngle = float(static_cast<unsigned char>(-ang));
+			bullets.Shoot(&b, false, true);
+			const unsigned char nextAng = static_cast<unsigned char>(ang - 3);
+			m_bulletAngle = nextAng;
+			bullets.SetTemplateAngle(nextAng);
 			m_pStage->m_bPlaySound[3] = true;
 		}
 		break;
 	case 6:
-	case 8:
 		if (f % 16 == 0) {
-			Shoot(bullets, ox, oy, EST05_NWAY_ALLAROUND_TO_CHARA, m_curMode == 8 ? 56 : 32,
-			      16, 0, m_curMode == 8 ? DirectionalBlue : 0);
+			m_mode6Shot.shootOrigX = ox;
+			m_mode6Shot.shootOrigY = oy;
+			bullets.Shoot(&m_mode6Shot);
 			m_pStage->m_bPlaySound[3] = true;
 		}
-		if (m_curMode == 8 && m_curHP <= 200)
+		break;
+	case 8:
+		if (f % 16 == 0) {
+			Shoot(bullets, ox, oy, EST05_NWAY_ALLAROUND_TO_CHARA, 56, 16, 0, DirectionalBlue);
+			m_pStage->m_bPlaySound[3] = true;
+		}
+		if (m_curHP <= 200)
 			Shoot(bullets, ox, oy, EST12_RANDOM, 32, 2);
 		break;
 	}
@@ -361,6 +402,7 @@ void CBossStage3::Step()
 	StepScythe();
 	switch (m_curPhase) {
 	case 0:
+		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 128);
 		m_curPhase = 1;
 		break;
 	case 1:
@@ -382,7 +424,6 @@ void CBossStage3::Step()
 			m_curPhase = 0xfe;
 			m_curPhaseFrame = 0;
 			m_curImage = 4;
-			m_bDrawBoss = false;
 			m_pStage->m_bPlaySound[15] = true;
 			m_pStage->m_bPlaySound[12] = true;
 			m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
@@ -394,12 +435,14 @@ void CBossStage3::Step()
 		}
 		break;
 	case 0xfe: {
+		original::RequestSlowdown(2);
 		const int toneFrame = ++m_curPhaseFrame + 1;
 		m_pStage->m_curScrFade = toneFrame < 8 && (toneFrame & 1) ? 150 :
 			(toneFrame >= 8 && toneFrame < 16 ? 196 - toneFrame * 6 : 100);
 		if (m_curPhaseFrame % 8 == 0 && ++m_curImage == 12) {
 			m_curPhase = 0xff;
 			m_curPhaseFrame = 0;
+			m_bDrawBoss = false;
 			m_pStage->m_pChara->m_bBombDisabled = true;
 		}
 		break;
@@ -422,17 +465,24 @@ void CBossStage3::Step()
 void CBossStage3::DrawBoss()
 {
 	auto& res = *m_pStage->m_pStageRes;
-	th04boss::DrawPattern(res, m_curImage, m_curX, m_curY, m_bHitThisFrame);
-	if (m_scythe.visible && m_scythe.x >= 0 && m_scythe.x < 384 * P && m_scythe.y >= 0 && m_scythe.y < 368 * P) {
-		const int pat = 142 + (m_pStage->GetCurFrameCount() % 8) / 2;
-		th04boss::DrawPattern(res, pat, m_scythe.x, m_scythe.y, false);
+	if (m_curPhase == 0xfe) {
+		// ReC98 th04_main.asm:8415-8422: super_large_put scales 32x32 PAT_ENEMY_KILL to 64x64 at boss anchor.
+		if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
+			image->Draw(m_curX / P - 32 + m_pStage->m_playAreaUpperLeftX,
+			            m_curY / P - 32 + m_pStage->m_playAreaUpperLeftY + image->m_height,
+			            1.0f, 2.0f, true);
+	} else {
+		th04boss::DrawPattern(res, m_curImage, m_curX, m_curY, m_bHitThisFrame);
+		if (m_scythe.visible && m_scythe.x >= 0 && m_scythe.x < 384 * P && m_scythe.y >= 0 && m_scythe.y < 368 * P) {
+			const int pat = 142 + (m_pStage->GetCurFrameCount() % 8) / 2;
+			th04boss::DrawPattern(res, pat, m_scythe.x, m_scythe.y, false);
+		}
 	}
 	m_explosions.Draw(res);
 }
 
 void CBossStage3::DrawSpecialBullet()
 {
-	if (m_curPhase == 0xfe) DrawBoss();
 }
 
 void CBossStage3::DrawBackground()
@@ -443,7 +493,7 @@ void CBossStage3::DrawBackground()
 	}
 	th04boss::DrawBackdrop(*m_pStage->m_pStageRes, *m_pStage->m_pBackground,
 		m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, 0, 0,
-		m_backgroundPhase == 2 ? 128.0f / 255.0f : 0.0f, m_backgroundPhase == 2 ? m_backgroundFrame : -1);
+		m_pStage->m_pStageRes->m_palette[2] / 255.f, m_backgroundPhase == 2 ? m_backgroundFrame : -1);
 }
 
 void CBossStage3::DrawStatistics()

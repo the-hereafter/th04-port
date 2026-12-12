@@ -2,7 +2,7 @@
 """Build the shareable, asset-free TH04 recorder kit.
 
   python tools/build_recorder_kit.py
-  python tools/build_recorder_kit.py --with-dosbox "C:/path/to/dosbox-x"
+  python tools/build_recorder_kit.py --with-dosbox "D:/touhou/东方旧作整合/dosbox-x"
 
 Outputs (relative to the th04-port repo):
   dist/th04-recorder-kit/        the kit itself

@@ -13,7 +13,6 @@ constexpr int OutlinedBlue = 55;
 constexpr int DirectionalBlue = 76;
 constexpr int FirstGate = 3300, SecondGate = 2050, ThirdGate = 550;
 constexpr int RingCycles = 11;
-constexpr float BackdropRed = 96.0f / 255.0f;
 
 bool Inside(float x, float y)
 {
@@ -130,18 +129,34 @@ void DrawGauge(CStageResource& res, int hp, int fullHP, const int* gates, int ga
 	if (hp <= 0 || practice::Options().eosdBar || practice::Options().ringBar) return;
 	constexpr int x = 448, y = 184;
 	constexpr float colors[][3] = {{1, 0, 0}, {1, 0, 1}, {0, 1, 1}, {1, 1, 0}, {1, 1, 1}};
-	hp = std::min(hp, fullHP);
-	const auto& c = colors[hp * 4 / fullHP];
-	res.DrawGauge(hp, fullHP, x, y, c[0], c[1], c[2]);
+	// m_lastDrawnHP is already in 0..128 bar units (ReC98 th04/main/hud/hp.cpp).
+	const int drawn = std::min(hp, 128);
+	const auto& c = colors[drawn / 32];
+	res.DrawGauge(drawn, 128, x, y, c[0], c[1], c[2]);
 	if (practice::Options().hpPhaseMarkers) {
 		for (int i = 0; i < gateCount; ++i) {
 			const int px = gates[i] * 128 / fullHP;
-			if (px < hp * 128 / fullHP)
+			if (px < drawn)
 				CCommonFunctionGraphic::DrawRectangle(x + px, y + 4, x + px, y + 11, 0, 0, 0);
 		}
 	}
 	unsigned char enemy[] = {0xea, 0xeb, 0xec, 0};
 	CTh5ExtFont::DrawExtString(enemy, 100, 488, 168, 1, 1, 0);
+}
+
+void Explosions::DrawMidboss(CStageResource& res, int frame, int pat, float cx, float cy, int baseAngle)
+{
+	// ReC98 th04_main.asm:7985-8046 (midboss_defeat_render): sixteen
+	// PAT_ENEMY_KILL cels, expanding one pixel/body up to 48 pixels, then
+	// rotating one angle unit/body via persistent angle_23212 (passed in baseAngle).
+	const int radius = std::min(frame, 48) * P;
+	const int angle = baseAngle & 255;
+	for (int i = 0; i < 16; ++i) {
+		const float x = cx + original::math::X(angle + i * 16, radius);
+		const float y = cy + original::math::Y(angle + i * 16, radius);
+		if (x > -16 * P && x < 400 * P && y > -16 * P && y < 384 * P)
+			DrawPattern(res, pat, x + 16 * P, y + 16 * P, false);
+	}
 }
 
 void Explosions::AddSmall(int type, float x, float y)
@@ -162,17 +177,24 @@ void Explosions::Step()
 
 void Explosions::Draw(CStageResource& res) const
 {
+	// ReC98 th04/main/boss/explode.cpp:85-88,133-139 & th02/main/playfld.hpp:110-134
 	const auto draw = [&](const Ring& ring, int count, int pat) {
 		if (ring.age >= 32) return;
 		const int rx = 8 + ring.age * (ring.type == 3 ? 13 : ring.type == 4 ? 7 : 11) * P;
 		const int ry = 8 + ring.age * (ring.type == 3 ? 7 : ring.type == 4 ? 13 : 11) * P;
 		const int tilt = ring.type == 1 ? 32 : ring.type == 2 ? -32 : 0;
 		for (int a = 0; a < 256; a += 256 / count) {
-			const float x = ring.x + original::math::X(a, rx);
-			const float y = ring.y + original::math::Y(a + tilt, ry);
-			if (x <= -32 * P || x >= 416 * P || y <= -32 * P || y >= 400 * P) continue;
-			if (pat == 3) DrawPattern(res, pat, x, y, false);
-			else if (auto* image = res.m_patternArray.GetImagePtr(pat)) res.DrawStageObjectImage(image, x, y);
+			const int ix = int(ring.x) + original::math::X(a, rx);
+			const int iy = int(ring.y) + original::math::Y(a + tilt, ry);
+			if (pat == 3) {
+				const int left = ix >> 4, top = (iy >> 4) - 16;
+				if (left < 0 || left > 384 || top < 0 || top > 336) continue;
+				DrawPattern(res, pat, float(ix), float(iy), false);
+			} else {
+				const int left = (ix >> 4) + 32 - 8, top = (iy >> 4) + 16 - 8;
+				if (left <= 16 || left >= 416 || top <= 0 || top >= 384) continue;
+				if (auto* image = res.m_patternArray.GetImagePtr(pat)) res.DrawStageObjectImage(image, float(ix), float(iy));
+			}
 		}
 	};
 	for (const auto& ring : m_small) draw(ring, 64, 68);
@@ -195,7 +217,6 @@ void CBossStage2::Initialize()
 	m_bHitThisFrame = m_bSuccessDefeat = false;
 	m_explosions = {};
 	m_rays = {};
-	m_rayBurst = Bullet(m_curX, m_curY, EST00_SINGLE, 0, 0, 32);
 	m_pose = m_turnParity = 0;
 	m_orbitAngle = 192;
 	constexpr int intervals[] = {255, 128, 32, 8};
@@ -251,9 +272,12 @@ bool CBossStage2::StepRays()
 				ray.endY += ray.vy;
 			} else {
 				const float x = ray.endX - ray.vx, y = ray.endY - ray.vy;
-				auto b = m_rayBurst;
+				// ReC98 th04_main.asm:18503-18518: reuse the shared _bullet_template,
+				// overwriting only origin and speed.
+				auto b = m_pStage->m_pEnemyBullet->SharedTemplate();
 				b.shootOrigX = x;
 				b.shootOrigY = y;
+				b.fromStageScript = true;
 				// BSM_SPEEDUP is written, but the regular fixed-speed add ignores it.
 				for (int speed : {32, 38, 44}) {
 					b.bulletSpeed = speed;
@@ -279,15 +303,22 @@ void CBossStage2::RayAttack(bool repeated)
 	const bool left = m_curMode != 2, right = m_curMode != 1;
 	if (f == 16) m_pose = left && right ? 10 : left ? 8 : 9;
 	if (f == 48) {
-		if (left) Circle(m_curX - 12 * P, m_curY - 10 * P, 15, false);
+		// ReC98 th04_main.asm:18783-18798: right shrinking circle before left in dual mode.
 		if (right) Circle(m_curX + 12 * P, m_curY - 10 * P, 15, false);
+		if (left) Circle(m_curX - 12 * P, m_curY - 10 * P, 15, false);
 		m_pStage->m_bPlaySound[8] = true;
 	}
 	if (f == 64) {
 		m_pose = 0;
 		const int offset = repeated ? 0 : (original::Random() & 15);
-		if (left) AddRay(-12, 0x18 - offset);
-		if (right) AddRay(12, 0x68 + offset);
+		// ReC98 th04_main.asm:18805: right ray before left in normal dual mode.
+		if (!repeated) {
+			if (right) AddRay(12, 0x68 + offset);
+			if (left) AddRay(-12, 0x18 - offset);
+		} else {
+			if (left) AddRay(-12, 0x18 - offset);
+			if (right) AddRay(12, 0x68 + offset);
+		}
 	} else if (f > 64) {
 		if (repeated && (f == 80 || f == 96)) {
 			const int offset = (f - 64) / 2;
@@ -295,8 +326,9 @@ void CBossStage2::RayAttack(bool repeated)
 			if (right) AddRay(12, 0x68 + offset);
 		}
 		const int count = repeated ? (left && right ? 6 : 12) : (left && right ? 8 : 16);
-		m_rayBurst = Bullet(m_curX, m_curY, EST05_NWAY_ALLAROUND_TO_CHARA, OutlinedBlue, 0, 32, count);
-		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_rayBurst);
+		auto& bt = m_pStage->m_pEnemyBullet->SharedTemplate();
+		bt = Bullet(m_curX, m_curY, EST05_NWAY_ALLAROUND_TO_CHARA, OutlinedBlue, 0, 32, count);
+		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&bt);
 		if (StepRays()) {
 			m_curPhaseFrame = 0;
 			m_curMode = 0;
@@ -341,7 +373,8 @@ void CBossStage2::AttackCycle(bool repeated)
 				b.bulletSpeed += 8;
 				b.shootAngle = (int(b.shootAngle) + (repeated ? 3 : -3)) & 255;
 			}
-			m_rayBurst = b;
+			m_pStage->m_pEnemyBullet->SharedTemplate() = b;
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(int(b.shootAngle)));
 		}
 	}
 	++m_curPhaseFrame;
@@ -366,7 +399,6 @@ void CBossStage2::TurningRings()
 	b.shootAngle = original::Random() & 255;
 	b.specialBulletDelta = -b.specialBulletDelta;
 	m_pStage->m_pEnemyBullet->Shoot(&b, true);
-	m_rayBurst = b;
 }
 
 void CBossStage2::FinalStacks()
@@ -402,7 +434,6 @@ void CBossStage2::FinalStacks()
 		bullets->TuneEnemyShootInfo(&b);
 		bullets->Shoot(&b, true);
 	}
-	m_rayBurst = b;
 }
 
 void CBossStage2::BeginDefeat(bool success)
@@ -425,6 +456,7 @@ void CBossStage2::Step()
 	m_explosions.Step();
 	switch (m_curPhase) {
 	case 0:
+		if (f == 0) m_pStage->m_pStageRes->SetGlobalPalette0(96, 0, 0);
 		if (f == 128) m_pStage->m_bPlaySound[8] = true;
 		if (f >= 288 && f % 8 == 0) {
 			const auto* c = m_pStage->m_pStageRes->m_palette + (f < 296 ? 15 : 9) * 3;
@@ -491,11 +523,11 @@ void CBossStage2::Step()
 			m_explosions.AddSmall(4, m_curX, m_curY);
 			m_pStage->m_bPlaySound[15] = true;
 		} else if (m_curPhaseFrame == 32) {
+			m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 0);
 			m_explosions.AddBig(0, m_curX, m_curY);
 			m_curPhase = 0xfe;
 			m_curPhaseFrame = 0;
 			m_curImage = 4;
-			m_bDrawBoss = false; // Use TH04's typed big explosion, not CBoss::Draw's circle.
 			m_pStage->m_bPlaySound[15] = true;
 			m_pStage->m_bPlaySound[12] = true;
 			m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
@@ -504,15 +536,19 @@ void CBossStage2::Step()
 				m_pStage->m_pEnemyBullet->m_noEnemyBullet = true;
 				AddDefeatScoreAndPopupNumbers(20);
 			}
+			// ReC98 th04_main.asm:19691-19701: write final HUD HP bar on the transition frame into 0xfe.
+			StepHPGauge(m_curHP, HP);
 		}
 		break;
 	case 0xfe: {
+		original::RequestSlowdown(2);
 		const int toneFrame = ++m_curPhaseFrame + 1;
 		m_pStage->m_curScrFade = toneFrame < 8 && (toneFrame & 1) ? 150 :
 			(toneFrame >= 8 && toneFrame < 16 ? 196 - toneFrame * 6 : 100);
 		if (m_curPhaseFrame % 8 == 0 && ++m_curImage == 12) {
 			m_curPhase = 0xff;
 			m_curPhaseFrame = 0;
+			m_bDrawBoss = false;
 			m_pStage->m_pChara->m_bBombDisabled = true;
 		}
 		break;
@@ -566,18 +602,21 @@ void CBossStage2::DrawBoss()
 			                            c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f);
 		}
 	}
+	// ReC98 th04_main.asm:7780-7838 (kurumi_fg_render): rays drawn before explosions and player/shots,
+	// with integer pixel endpoints (coord / 16).
+	if (m_curPhase >= 2 && m_curPhase < 0xfe) {
+		const auto* c = res.m_palette + 9 * 3;
+		for (const auto& ray : m_rays)
+			if (ray.state != SpawnRay::Free)
+				res.DrawLine(float(int(ray.x) / 16) * P, float(int(ray.y) / 16) * P,
+				             float(int(ray.endX) / 16) * P, float(int(ray.endY) / 16) * P,
+				             c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, 1);
+	}
 	m_explosions.Draw(res);
 }
 
 void CBossStage2::DrawSpecialBullet()
 {
-	if (m_curPhase == 0xfe) DrawBoss();
-	if (m_curPhase < 2 || m_curPhase >= 0xfe) return;
-	auto& res = *m_pStage->m_pStageRes;
-	const auto* c = res.m_palette + 9 * 3;
-	for (const auto& ray : m_rays)
-		if (ray.state != SpawnRay::Free)
-			res.DrawLine(ray.x, ray.y, ray.endX, ray.endY, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, 1);
 }
 
 void CBossStage2::DrawBackground()
@@ -587,14 +626,17 @@ void CBossStage2::DrawBackground()
 		return;
 	}
 	th04boss::DrawBackdrop(*m_pStage->m_pStageRes, *m_pStage->m_pBackground,
-		m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, 80, BackdropRed, 0,
+		m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, 80, m_pStage->m_pStageRes->m_palette[0] / 255.f, 0,
 		m_backgroundPhase == 1 ? m_backgroundFrame : -1);
 }
 
 void CBossStage2::DrawStatistics()
 {
+	// ReC98 th04_main.asm:19613-19701 & boss.cpp:224-246:
+	// Timeout defeat leaves positive HP on TRAM during big explosion (0xfe); clean defeat has m_lastDrawnHP==0.
 	constexpr int gates[] = {FirstGate, SecondGate, ThirdGate};
-	if (m_curPhase < 0xfe) th04boss::DrawGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, HP, gates, 3);
+	if (m_curPhase < 0xff || m_lastDrawnHP > 0)
+		th04boss::DrawGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, HP, gates, 3);
 }
 
 practice::PhaseTimeout CBossStage2::GetPhaseTimeout() const

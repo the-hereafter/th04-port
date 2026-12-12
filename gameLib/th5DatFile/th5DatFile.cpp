@@ -173,13 +173,11 @@ bool Cth5DatFile::LoadFile(const char *fileName)
 
 	int fileTablePtr=0;
 
-	while(fileTable[fileTablePtr]!=0)
+	// ReC98 pfopen.asm: only fail an individual broken/unsupported member on open;
+	// never abort loading the whole archive because of an unused bad entry.
+	while(fileTablePtr+32<=fileTableSize && fileTable[fileTablePtr]!=0)
 	{
-		if (DecodeSingleFile(fileTable+fileTablePtr,fileTablePtr/32,fpi)==false)
-		{
-			Reset();
-			CLOSE_DELETE_RETFALSE(fpi,fileTable);
-		}
+		DecodeSingleFile(fileTable+fileTablePtr,fileTablePtr/32,fpi);
 		fileTablePtr+=32;
 	}
 
@@ -273,17 +271,55 @@ int Cth5DatFile::Childfread(void *buffer,int size,int count,int childFileIdx)
 	if (nRead==0)
 		return 0;
 	memcpy(buffer,m_childFileContent[childFileIdx]+Childftell(childFileIdx),nRead*size);
+	m_childFilePointer[childFileIdx]+=nRead*size;
 	return nRead;
 }
 
 int Cth5DatFile::GetChildFileIndex(const char *childFileName)
 {
-	char ucFileName[1000];
-	strcpy(ucFileName,childFileName);
-	strupr(ucFileName);
+	if (!childFileName || !childFileName[0])
+		return -1;
+	// ReC98 pf_str_ieq.asm: fold ASCII case on both query and directory entry names.
+	const auto asciiEq = [](const char *a, const char *b) {
+		while (*a && *b) {
+			unsigned char ca = static_cast<unsigned char>(*a++);
+			unsigned char cb = static_cast<unsigned char>(*b++);
+			if (ca >= 'a' && ca <= 'z') ca = static_cast<unsigned char>(ca - 'a' + 'A');
+			if (cb >= 'a' && cb <= 'z') cb = static_cast<unsigned char>(cb - 'a' + 'A');
+			if (ca != cb) return false;
+		}
+		return *a == 0 && *b == 0;
+	};
 	for (int i=0;i<NFile();i++)
-		if (GetChildFileName(i)==ucFileName)
+		if (asciiEq(m_childFileName[i].c_str(), childFileName))
 			return i;
+#if !defined(__EMSCRIPTEN__) && defined(TH04_PORTABLE)
+	// ReC98 libs/master.lib/pfint21.asm:300-335: fall back to loose disk file
+	// when a requested resource is not present inside the packfile.
+	if (m_allowLooseFallback) {
+		if (FILE *fp = static_cast<FILE*>(th04_desktop::OpenAssetFile(childFileName, "rb"))) {
+			fseek(fp, 0, SEEK_END);
+			const long sz = ftell(fp);
+			fseek(fp, 0, SEEK_SET);
+			if (sz >= 0 && sz <= EXTRACTED_FILE_SIZE_LIMIT) {
+				unsigned char *buf = new unsigned char[sz > 0 ? sz : 1];
+				const size_t got = sz > 0 ? fread(buf, 1, static_cast<size_t>(sz), fp) : 0;
+				fclose(fp);
+				if (static_cast<long>(got) == sz) {
+					const int idx = NFile();
+					m_childFileContent.push_back(buf);
+					m_childFileLength.push_back(static_cast<int>(sz));
+					m_childFileName.push_back(childFileName);
+					m_childFilePointer.push_back(0);
+					return idx;
+				}
+				delete[] buf;
+			} else {
+				fclose(fp);
+			}
+		}
+	}
+#endif
 	return -1;
 }
 

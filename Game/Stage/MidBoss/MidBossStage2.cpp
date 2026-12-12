@@ -159,6 +159,8 @@ int CMidBossStage2::Step()
 		m_hit = damage != 0;
 		m_curHP -= damage;
 		if (m_curHP <= 0) {
+			// ReC98 th04_main.asm:11797: defeat shakes; timed retreat does not.
+			m_pStage->StartPlayfieldShake(12);
 			m_pStage->m_pEnemyBullet->m_noEnemyBullet = true;
 			AddDefeatScoreAndPopupNumbers(std::max(1, 18 - m_cycles));
 			m_pStage->m_pItem->AddItem(m_curX, m_curY, ITEM_BOMB, 0, -48);

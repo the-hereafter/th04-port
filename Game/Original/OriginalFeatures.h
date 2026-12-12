@@ -23,14 +23,14 @@ struct Verdict {
 };
 RunStats& Stats();Verdict Evaluate(const RunStats&);
 // One simulation tick may consume two native VSync intervals in Slow mode.
-void BeginTimingFrame();void BulletSlowdown(int bullets,int frame,int difficulty,int playperf);int FrameDelay();
-void BeginRun();void Frame(bool stageScrolling,int score);void PausedFrame();void RenderTiming(bool slow);void EndStage(int stage,int score,bool clear);
+void BeginTimingFrame();void BulletSlowdown(int bullets,int frame,int difficulty,int playperf);void RequestSlowdown(int factor=2);int FrameDelay();
+void BeginRun();void Frame(bool stageScrolling,int score);void PausedFrame();void RenderTiming(bool slow);void EndStage(int stage,int score,bool clear,bool allMissed=false);
 void ItemSpawned();void ItemCollected(bool point,bool maxPoint);void EnemyGone(bool killed);void Miss();void Bomb();
 struct DemoState {
  bool active,extraPart2;int number,index,frames;uint32_t seed;unsigned char ring[256],ringIndex,itemDropIndex,bulletTemplateAngle;std::vector<unsigned char> data;
  DemoState():active(false),extraPart2(false),number(0),index(0),frames(5000),seed(318),ring{},ringIndex(0),itemDropIndex(0),bulletTemplateAngle(0){}
 };
-DemoState& Demo();bool DemoActive();bool StartDemo(bool extra=false);void StopDemo(bool resetSequence=false);bool DemoInput(unsigned short live,unsigned short& input);void DemoDialogueEnded();void ResetStageRng(uint32_t seed);int Random();
+DemoState& Demo();bool DemoActive();bool StartDemo(bool extra=false);void StopDemo(bool resetSequence=false);bool DemoInput(unsigned short live,unsigned short& input,int stageFrame=-1);void DemoDialogueEnded();void ResetStageRng(uint32_t seed);void RefillStageRngFromLivePrng();int Random();
 #ifdef TH05_BROWSER_TESTS
 void AuditSpecialShot(int kind,int speed);
 #endif
@@ -49,6 +49,12 @@ struct TraceStart {
 };
 TraceStart& Trace();
 void LoadTrace(const char* path,int segment,int playperf=-1,int turbo=-1);
+// Shared initialization for file replay and the stdin live follower.
+void LoadTraceStart(const std::string& init,const std::string& config="",int playperf=-1,int turbo=-1);
+void BeginLiveMirror(const std::string& init);
+void EndLiveMirror();
+bool LiveMirrorActive();
+void SetLiveMirrorInput(int frame,unsigned short key,unsigned char shift);
 void RestoreTraceRng();
 bool TraceReplayActive();
 TraceInput TraceFrameInput(int frame);

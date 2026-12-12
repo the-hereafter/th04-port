@@ -347,17 +347,14 @@ void CGame::Run()
 			practice::EndFrame();
 			glFinish();
    const double frameFPS=double(m_fpsLimit)/original::FrameDelay();
-
-			CPMDPlayer::FillSoftwareBuffer(1000);
-
 			{
+				// ReC98 th04_main.asm:404-419: sample slow-frame condition before audio fill & VSync wait.
 				LARGE_INTEGER thisFrameTime;
 				QueryPerformanceCounter(&thisFrameTime);
-    original::RenderTiming(double(thisFrameTime.QuadPart-m_lastFrameTime.QuadPart)/m_performanceFreq.QuadPart>double(original::FrameDelay())/56.423);
-				double frameQuota=1000/frameFPS;
-				//printf("%lf ",frameQuota-(thisFrameTime.QuadPart-m_lastFrameTime.QuadPart)
-				//			   /(double)m_performanceFreq.QuadPart*1000);
+    original::RenderTiming(double(thisFrameTime.QuadPart-m_lastFrameTime.QuadPart)/m_performanceFreq.QuadPart>=double(original::FrameDelay())/56.423);
 			}
+
+			CPMDPlayer::FillSoftwareBuffer(1000);
 			//fps limit
 			int fillcount=0;
 			while(1)
@@ -387,6 +384,7 @@ void CGame::Run()
 			}
 
 			m_gameWindow.m_pGLContext->SwapBuffers();
+			m_pCurScheme->PostPresent();
 			UpdateFPS();
 
 			if (stepRes!=0)

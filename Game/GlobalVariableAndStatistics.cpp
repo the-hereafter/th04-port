@@ -1,10 +1,17 @@
 #include ".\globalvariableandstatistics.h"
 #include "Original/OriginalFeatures.h"
 #include "Practice/Practice.h"
+#include <algorithm>
+#include <filesystem>
+#include <string>
 #include <string.h>
 #include <time.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <vector>
+#ifndef __EMSCRIPTEN__
+#include <iostream>
+#endif
 #include <direct.h>
 #include <windows.h>
 #include "../gameLib/CommonFunction/CommonFunctionSystem.h"
@@ -127,6 +134,7 @@ void CGlobalVariableAndStatistics::LoadConfig()
 	m_initDifficulty=1;
 	m_bgmMode=2;
 	m_seMode=1;
+	m_activeSeMode=1;
  m_turboMode=true;
 
 	memset(m_defaultHighScoreName,0,sizeof(m_defaultHighScoreName));
@@ -148,8 +156,10 @@ void CGlobalVariableAndStatistics::LoadConfig()
 				if (buf[0] <= 3) m_initDifficulty = buf[0];
 				if (buf[1] >= 1 && buf[1] <= 6) m_nInitLife = buf[1];
 				if (buf[2] <= 2) m_nInitBomb = buf[2];
-				if (buf[3] <= 2) m_bgmMode = buf[3];
-				if (buf[4] <= 2) m_seMode = buf[4];
+				// ReC98 th04/formats/cfg.cpp:31-49: out-of-range BGM/SE modes default to Off (0).
+				m_bgmMode = (buf[3] <= 2) ? buf[3] : 0;
+				m_seMode = (buf[4] <= 2) ? buf[4] : 0;
+				m_activeSeMode = m_seMode;
 				m_turboMode = (buf[5] != 0);
 			}
 		}
@@ -179,27 +189,78 @@ void CGlobalVariableAndStatistics::LoadConfig()
  unsigned char speed[9];fseek(fp,92,SEEK_SET);
  if(fread(speed,1,9,fp)==9&&!memcmp(speed,"TH4SPD1",8)&&speed[8]<=1)m_turboMode=speed[8]!=0;
  unsigned char aud[10];
- if(fread(aud,1,10,fp)==10&&!memcmp(aud,"TH4AUD1",8)&&aud[8]<=2&&aud[9]<=2){m_bgmMode=aud[8];m_seMode=aud[9];}
+ if(fread(aud,1,10,fp)==10&&!memcmp(aud,"TH4AUD1",8)&&aud[8]<=2&&aud[9]<=2){m_bgmMode=aud[8];m_seMode=aud[9];m_activeSeMode=m_seMode;}
 	fclose(fp);
 }
 
-void CGlobalVariableAndStatistics::SaveConfig()
+namespace {
+bool AtomicWriteBytes(const char* path, const unsigned char* data, size_t size)
 {
-	FILE *fp=fopen(TH05_SAVE("th04_game.cfg"),"wb");
-	if (fp==NULL)
-		return;
-	fwrite(&m_nInitLife,sizeof(int),1,fp);
-	fwrite(&m_nInitBomb,sizeof(int),1,fp);
-	fwrite(&m_initDifficulty,sizeof(int),1,fp);
-	fwrite(&m_bClear,1,20,fp);
-	fwrite(m_defaultHighScoreName,1,10,fp);
-	fwrite(m_defaultReplayName,1,10,fp);
-	fwrite("TH4PRC1",1,8,fp);
-	fwrite(m_modMD5,1,16,fp);
-	fwrite(m_practiceUnlocked,1,16,fp);
- fwrite("TH4SPD1",1,8,fp);const unsigned char turbo=m_turboMode?1:0;fwrite(&turbo,1,1,fp);
- fwrite("TH4AUD1",1,8,fp);const unsigned char aud[2]={(unsigned char)m_bgmMode,(unsigned char)m_seMode};fwrite(aud,1,2,fp);
-	fclose(fp);
+	if (!path || !*path || (!data && size > 0)) return false;
+	std::string tmpPath(path);
+	tmpPath += ".tmp";
+	FILE* fp = fopen(tmpPath.c_str(), "wb");
+	if (!fp) {
+#ifndef __EMSCRIPTEN__
+		std::cerr << "[th04-port] Failed to open temporary save file: " << tmpPath << "\n";
+#endif
+		return false;
+	}
+	const bool writeOk = (size == 0) || (fwrite(data, 1, size, fp) == size);
+	const bool flushOk = (fflush(fp) == 0);
+	const bool closeOk = (fclose(fp) == 0);
+	if (!writeOk || !flushOk || !closeOk) {
+		remove(tmpPath.c_str());
+#ifndef __EMSCRIPTEN__
+		std::cerr << "[th04-port] Failed to write temporary save file: " << tmpPath << "\n";
+#endif
+		return false;
+	}
+	std::error_code ec;
+	if (std::filesystem::is_directory(path, ec)) {
+		remove(tmpPath.c_str());
+#ifndef __EMSCRIPTEN__
+		std::cerr << "[th04-port] Save target is a directory: " << path << "\n";
+#endif
+		return false;
+	}
+	std::filesystem::rename(tmpPath, path, ec);
+	if (ec) {
+		remove(tmpPath.c_str());
+#ifndef __EMSCRIPTEN__
+		std::cerr << "[th04-port] Failed to replace save file: " << path << " (" << ec.message() << ")\n";
+#endif
+		return false;
+	}
+	return true;
+}
+}
+
+bool CGlobalVariableAndStatistics::SaveConfig()
+{
+	if (m_bDebugSession) return true;
+	std::vector<unsigned char> buf;
+	buf.reserve(128);
+	const auto append = [&](const void* src, size_t len) {
+		const auto* p = static_cast<const unsigned char*>(src);
+		buf.insert(buf.end(), p, p + len);
+	};
+	append(&m_nInitLife, sizeof(int));
+	append(&m_nInitBomb, sizeof(int));
+	append(&m_initDifficulty, sizeof(int));
+	append(&m_bClear, 20);
+	append(m_defaultHighScoreName, 10);
+	append(m_defaultReplayName, 10);
+	append("TH4PRC1", 8);
+	append(m_modMD5, 16);
+	append(m_practiceUnlocked, 16);
+	append("TH4SPD1", 8);
+	const unsigned char turbo = m_turboMode ? 1 : 0;
+	append(&turbo, 1);
+	append("TH4AUD1", 8);
+	const unsigned char aud[2] = {(unsigned char)m_bgmMode, (unsigned char)m_seMode};
+	append(aud, 2);
+	return AtomicWriteBytes(TH05_SAVE("th04_game.cfg"), buf.data(), buf.size());
 }
 
 bool CGlobalVariableAndStatistics::PracticeStageUnlocked(int stage) const
@@ -233,14 +294,14 @@ void CGlobalVariableAndStatistics::LoadPracticeProgress()
  for(int i=0;i<16;i++) if(data[24+i]>63) return;
  for(int c=0;c<4;c++) for(int d=0;d<4;d++) m_practiceUnlocked[c][d]|=data[24+c*4+d];
 }
-void CGlobalVariableAndStatistics::SavePracticeProgress()
+bool CGlobalVariableAndStatistics::SavePracticeProgress()
 {
- SaveConfig();
+ return SaveConfig();
 }
 void CGlobalVariableAndStatistics::OnStageEnter()
 {
  const int style = PlayStyleIndex();
- if(original::DemoActive() || m_bReplayMode || m_bPracticeMode || practice::Assisted() || m_playDifficulty<0 || m_playDifficulty>=4 ||
+ if(m_bDebugSession || original::DemoActive() || m_bReplayMode || m_bPracticeMode || practice::Assisted() || m_playDifficulty<0 || m_playDifficulty>=4 ||
   style<0 || style>=4 || m_playStage<0 || m_playStage>=6) return;
  for(int i=0;i<practice::ToolCount;i++) if(practice::Enabled(practice::Tool(i))) return;
  m_practiceUnlocked[style][m_playDifficulty]|=1<<m_playStage;
@@ -249,7 +310,7 @@ void CGlobalVariableAndStatistics::OnStageEnter()
 
 void CGlobalVariableAndStatistics::OnClear()
 {
-	if (original::DemoActive() || m_bReplayMode || practice::Assisted() || m_bPracticeMode || m_nContinueUsed!=0) return;
+	if (m_bDebugSession || original::DemoActive() || m_bReplayMode || practice::Assisted() || m_bPracticeMode || m_nContinueUsed!=0) return;
 	const int style = PlayStyleIndex();
 	m_bClear[style][m_playDifficulty]=true;
 	if (m_playDifficulty>=0 && m_playDifficulty<5)
@@ -278,15 +339,17 @@ void CGlobalVariableAndStatistics::Initialize()
 void CGlobalVariableAndStatistics::LoadHighScore()
 {
 	memset(m_clearFlags, 0, sizeof(m_clearFlags));
+	memset(m_scoreSegmentValid, 0, sizeof(m_scoreSegmentValid));
 	for (int i=0;i<4;i++)
 		for (int j=0;j<5;j++)
 			for (int k=0;k<10;k++)
 			{
-				memset(m_highScoreName[i][j][k], 0x02, 8);
+				// ReC98 th04/formats/scoredat/recreate.cpp:63-69: gs_DOT (0xC4) names and 5,5,4,4,3,3,2,2,1,1 stages for all ranks.
+				memset(m_highScoreName[i][j][k], 0xC4, 8);
 				m_highScoreName[i][j][k][8]=0;
 				m_highScoreName[i][j][k][9]=0;
 				m_highScore[i][j][k]=(10-k)*10000;
-				m_highScoreFlag[i][j][k]=(unsigned char)(j==4 ? 1 : (k<5 ? 5-k : 1));
+				m_highScoreFlag[i][j][k]=(unsigned char)(5 - (k / 2));
 			}
 
 	// Decode native TH04 GENSOU.SCR (1960 bytes = 2 chars x 5 ranks x 196 bytes)
@@ -324,29 +387,33 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 					}
 					if (sum == expectedSum)
 					{
+						m_scoreSegmentValid[ch][rk] = true;
 						for (int r = 0; r < 10; r++)
 						{
 							memcpy(m_highScoreName[ch][rk][r], dec + r * 9, 9);
 							m_highScoreName[ch][rk][r][9] = 0;
-							// Score digits at dec + 90 + r*8, LSD first, gaiji base 0xA0
-							int scoreVal = 0;
-							int mul = 1;
+							// Score digits at dec + 90 + r*8, LSD first, gaiji base 0xA0.
+							// ReC98 th04/hiscore/view.cpp:160: MSD may be >= 0xAA (10+ for 9-digit scores).
+							long long scoreVal = 0;
+							long long mul = 1;
 							for (int d = 0; d < 8; d++)
 							{
 								unsigned char g = dec[90 + r * 8 + d];
-								int digit = (g >= 0xA0 && g <= 0xA9) ? (g - 0xA0) : 0;
-								scoreVal += digit * mul;
+								int digit = (g >= 0xA0) ? (int)(g - 0xA0) : 0;
+								scoreVal += (long long)digit * mul;
 								mul *= 10;
 							}
 							// GENSOU.SCR stores all 8 visible digits; th04-port stores score in 10-point units
-							m_highScore[ch][rk][r] = scoreVal / 10;
+							m_highScore[ch][rk][r] = (int)(scoreVal / 10);
 							m_highScoreFlag[ch][rk][r] = dec[172 + r];
 						}
-						m_clearFlags[ch][rk] = dec[170];
+						// ReC98 th04/hiscore/view.cpp:491-497: SCOREDAT_NOT_CLEARED = 25; any value > 3 means not cleared.
+						const unsigned char cleared = (dec[170] <= 3) ? dec[170] : 0;
+						m_clearFlags[ch][rk] = cleared;
 						if (rk >= 1 && rk <= 3)
 						{
-							if (dec[170] & 1) m_bExtraPlayable[ch * 2 + 0] = true;
-							if (dec[170] & 2) m_bExtraPlayable[ch * 2 + 1] = true;
+							if (cleared & 1) m_bExtraPlayable[ch * 2 + 0] = true;
+							if (cleared & 2) m_bExtraPlayable[ch * 2 + 1] = true;
 						}
 					}
 				}
@@ -372,11 +439,26 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 						fread(&flags[i][j][k], 1, 1, fp) != 1)
 						ok = false;
 				}
+		// Optional trailer in the desktop score file only. Legacy 1500-byte
+		// files and the independently imported GENSOU.SCR remain valid.
+		unsigned char stars[sizeof(m_clearFlags)];
+		char tag[8];
+		if (ok && fread(tag, 1, sizeof(tag), fp) == sizeof(tag) &&
+			!memcmp(tag, "TH4CLR1", sizeof(tag)) &&
+			fread(stars, 1, sizeof(stars), fp) == sizeof(stars)) {
+			for (int c = 0; c < 2; ++c)
+				for (int rank = 0; rank < 5; ++rank) {
+					const unsigned char value = stars[c * 5 + rank];
+					if (value <= 3) m_clearFlags[c][rank] |= value;
+				}
+		}
 		fclose(fp);
 		if (ok)
 		{
 			for (int i = 0; i < 2; i++)
 				for (int j = 0; j < 5; j++)
+				{
+					m_scoreSegmentValid[i][j] = true;
 					for (int k = 0; k < 10; k++)
 					{
 						memcpy(m_highScoreName[i][j][k], names[i][j][k], 10);
@@ -384,24 +466,31 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 						m_highScore[i][j][k] = scores[i][j][k];
 						m_highScoreFlag[i][j][k] = flags[i][j][k];
 					}
+				}
 		}
 	}
 }
 
-void CGlobalVariableAndStatistics::SaveHighScore()
+bool CGlobalVariableAndStatistics::SaveHighScore()
 {
-	FILE *fp=fopen(TH05_SAVE("th04_score.dat"),"wb");
-	if (fp==NULL)
-		return;
+	if (m_bDebugSession) return true;
+	std::vector<unsigned char> buf;
+	buf.reserve(1536);
+	const auto append = [&](const void* src, size_t len) {
+		const auto* p = static_cast<const unsigned char*>(src);
+		buf.insert(buf.end(), p, p + len);
+	};
 	for (int i=0;i<2;i++)
 		for (int j=0;j<5;j++)
 			for (int k=0;k<10;k++)
 			{
-				fwrite(m_highScoreName[i][j][k],1,10,fp);
-				fwrite(&m_highScore[i][j][k],4,1,fp);
-				fwrite(&m_highScoreFlag[i][j][k],1,1,fp);
+				append(m_highScoreName[i][j][k], 10);
+				append(&m_highScore[i][j][k], 4);
+				append(&m_highScoreFlag[i][j][k], 1);
 			}
-	fclose(fp);
+	append("TH4CLR1", 8);
+	append(m_clearFlags, sizeof(m_clearFlags));
+	return AtomicWriteBytes(TH05_SAVE("th04_score.dat"), buf.data(), buf.size());
 }
 
 void CGlobalVariableAndStatistics::OnBeginGame()
@@ -409,6 +498,8 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 	practice::ResetRun();
  m_extendsGained=0;
  m_itemMissRankProgress=0;
+ m_midbossExplodeAngle=0;
+ m_activeSeMode=m_seMode;
  m_runTurboMode=m_bReplayMode?m_replay.m_turboMode:m_turboMode;
 	//for replay mode
 	if (m_bReplayMode)
@@ -440,9 +531,23 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 		if(!m_bPracticeMode)m_practiceConfig=practice::Config();
 		m_replay.Reset();
   m_replay.m_turboMode=m_runTurboMode;
-		srand((unsigned int)time(NULL));
+		// ReC98 th04/op/m_main.cpp:631-662, start.cpp:9-42, th04_main.asm:299-302:
+		// Seed initial PRNG from resident->rand accumulated on the title menu.
+		unsigned int startSeed = m_titleRandSeed;
+		// ReC98 th04/hiscore/score_ld.cpp:62-118 & scoredat/recreate.cpp:74-96:
+		// If current (chara, rank) score segment is missing/corrupt on MAIN startup,
+		// recreating the 2x5 segments draws 20 encoding keys via irand() before randring_fill.
+		const int chIdx = m_playChara & 1;
+		const int rkIdx = std::clamp(m_playDifficulty, 0, 4);
+		if (!m_bPracticeMode && !original::DemoActive() && !original::TraceReplayActive() &&
+			!m_scoreSegmentValid[chIdx][rkIdx])
+		{
+			for (int i = 0; i < 20; ++i)
+				startSeed = startSeed * 0x015a4e35u + 1u;
+			memset(m_scoreSegmentValid, 1, sizeof(m_scoreSegmentValid));
+		}
 		for (int i=0;i<7;i++)
-			m_randomSeed[i]=static_cast<unsigned int>(std::rand())*32768u+static_cast<unsigned int>(std::rand());
+			m_randomSeed[i]=static_cast<int>(startSeed);
 		m_replay.m_nInitLife=m_nInitLife;
 		m_replay.m_nInitBomb=m_nInitBomb;
 		m_replay.m_playDifficulty=m_playDifficulty;

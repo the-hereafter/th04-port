@@ -98,12 +98,12 @@ void CBossStage4::Recenter(int y, bool moveX)
 	Move();
 }
 
-void CBossStage4::Fire(ENEMY_SHOOT_INFO shot, bool tune, bool adjustSpeed)
+void CBossStage4::Fire(ENEMY_SHOOT_INFO shot, bool tune, bool adjustSpeed, bool forceSpecial)
 {
 	auto& bullets = *m_pStage->m_pEnemyBullet;
 	if (tune) bullets.TuneEnemyShootInfo(&shot);
 	if (m_reimu) m_speed = int(shot.bulletSpeed);
-	bullets.Shoot(&shot, shot.bulletMoveType != 0, adjustSpeed);
+	bullets.Shoot(&shot, forceSpecial || shot.bulletMoveType != 0, adjustSpeed);
 }
 
 void CBossStage4::Gather(float x, float y, int color, int points)
@@ -203,8 +203,9 @@ void CBossStage4::StepOrbs()
 			orb.y += orb.vy++;
 			if (orb.y >= Sp(368)) orb.active = false;
 		}
-		// Orbs intercept shots but have no HP. The sprite itself can hit the player.
-		m_pStage->m_pCharaBullet->HittestAndClear(orb.x, orb.y, Sp(12), Sp(12), false);
+		// Orbs intercept shots but have no HP. ReC98 th04_main.asm:26583,7235: shots_hittest scores damage.
+		const int orbHit = m_pStage->m_pCharaBullet->HittestAndClear(orb.x, orb.y, Sp(12), Sp(12), false);
+		m_pStage->AddScore(orbHit);
 		const float dx = player.GetCurX() - orb.x, dy = player.GetCurY() - orb.y;
 		if (dx >= Sp(-12) && dx < Sp(12) && dy >= Sp(-12) && dy < Sp(12)) player.m_bMiss = true;
 	}
@@ -357,10 +358,11 @@ void CBossStage4::ReimuAttack()
 			const int speed = 16 + (original::Random() & 31);
 			const int count = 2 + (original::Random() & 3);
 			const float sx = randomX(), sy = randomY();
+			// ReC98 th04_main.asm:27147-27197: BSM_NONE via bullets_add_special (no regular deceleration).
 			m_angle = Byte(m_angle + m_pattern8Angle);
-			Fire(Shot(sx, sy, BlueBall, speed, EST02_NWAY, m_angle, count, 8, CloudForward));
+			Fire(Shot(sx, sy, BlueBall, speed, EST02_NWAY, m_angle, count, 8, CloudForward), true, true, true);
 			m_angle = Byte(m_angle + 128);
-			Fire(Shot(sx, sy, BlueBall, speed, EST02_NWAY, m_angle, count, 8, CloudForward));
+			Fire(Shot(sx, sy, BlueBall, speed, EST02_NWAY, m_angle, count, 8, CloudForward), true, true, true);
 			sound(3);
 		}
 		end = 224;
@@ -523,7 +525,9 @@ void CBossStage4::StepBits()
 		bit.x = m_curX + original::math::X(bit.angle, bit.radius);
 		bit.y = m_curY + original::math::Y(bit.angle, bit.radius);
 		if (bit.radius >= Sp(64)) bit.outward = 0;
+		// ReC98 th04_main.asm:15083,7235: shots_hittest scores hit damage.
 		const int hit = m_pStage->m_pCharaBullet->HittestAndClear(bit.x, bit.y, Sp(12), Sp(12), false);
+		m_pStage->AddScore(hit);
 		const int damage = practice::Enabled(practice::EnemyInvincible) ? 0 : hit;
 		bit.hit = damage != 0;
 		if ((bit.hp -= damage) <= 0) {
@@ -551,7 +555,8 @@ void CBossStage4::FireBits(ENEMY_SHOOT_INFO shot, bool tangent)
 		shot.shootOrigX = bit.x;
 		shot.shootOrigY = bit.y;
 		if (tangent) {
-			if (m_bitsAlive <= 2) shot.nWay = 5;
+			// TH04 16F38: the callback overrides the shared count after rank tuning.
+			if (m_bitsAlive <= 2) shot.nWay = shot.nMulti = 5;
 			shot.shootAngle = m_angle = Byte(bit.angle + (bit.spin < 0 ? 64 : -64));
 		}
 		Fire(shot, false);
@@ -683,8 +688,10 @@ void CBossStage4::MarisaAttack()
 			} else {
 				MarisaReflect(160 - m_lastFrameWithBits);
 				m_angle = Byte(m_angle + 6);
-				for (int i = 0; i < 4; ++i)
-					Fire(Shot(x, y, BlueNeedle, 52, EST02_NWAY, m_angle + i * 64, 3, 6));
+				for (int i = 0; i < 4; ++i) {
+					if (i > 0) m_angle = Byte(m_angle + 64);
+					Fire(Shot(x, y, BlueNeedle, 52, EST02_NWAY, m_angle, 3, 6));
+				}
 			}
 			sound(9);
 		}
@@ -752,13 +759,20 @@ void CBossStage4::MarisaAttack()
 			if (f >= 160) { turnBits(2); MarisaRest(); }
 		} else if (MarisaReflect(64)) MarisaRest();
 		else if (f % 16 == 0) {
+			// ReC98 th04_main.asm:15893-15945: tune BG_SINGLE_AIMED once, fire 32x via BSM_NONE special shooter.
+			auto tmpl = Shot(x, y, RedBall, 16, EST01_SINGLE_TO_CHARA, 0, 1, 0, CloudForward);
+			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&tmpl);
 			for (int i = 0; i < 32; ++i) {
-				const float sx = m_curX - Sp(52) + original::Random() % Sp(64);
-				const float sy = m_curY - Sp(40) + original::Random() % Sp(64);
+				auto shot = tmpl;
+				shot.shootOrigX = m_curX - Sp(52) + original::Random() % Sp(64);
+				shot.shootOrigY = m_curY - Sp(40) + original::Random() % Sp(64);
 				const int speed = 16 + original::Random() % 96;
 				const int spread = 64 - speed;
-				const int angle = spread > 0 ? original::Random() % spread - spread / 2 : 0;
-				Fire(Shot(sx, sy, RedBall, speed, EST01_SINGLE_TO_CHARA, angle, 1, 0, CloudForward), false);
+				shot.bulletSpeed = (float)speed;
+				// Mode 11 reuses the last template angle across the rest interval.
+				m_angle = Byte(spread > 0 ? original::Random() % spread - spread / 2 : 0);
+				shot.shootAngle = m_angle;
+				Fire(shot, false, true, true);
 			}
 			sound(15);
 		}
@@ -804,7 +818,8 @@ void CBossStage4::MarisaAttack()
 					const int speed = 16 + (original::Random() & 31);
 					const int random = original::Random() & 31;
 					m_angle = edge == 0 ? 48 - random : (edge == 1 ? 80 : 48) + random;
-					Fire(Shot(sx, sy, Star, speed, EST00_SINGLE, m_angle), false);
+					// ReC98 th04_main.asm:16196-16258: BSM_NONE via bullets_add_special.
+					Fire(Shot(sx, sy, Star, speed, EST00_SINGLE, m_angle), false, true, true);
 				}
 			}
 			if (f >= 256) MarisaRest();
@@ -840,7 +855,8 @@ void CBossStage4::MarisaAttack()
 			if (f >= 160) { turnBits(1); MarisaRest(); }
 		} else if (MarisaReflect(72)) MarisaRest();
 		else if (f % 8 == 0) {
-			Fire(Shot(x, y, BlueBall, 16, EST07_MULTI_TO_CHARA, 0, 16, 5, CloudForward), true, false);
+			m_angle = 0;
+			Fire(Shot(x, y, BlueBall, 16, EST07_MULTI_TO_CHARA, m_angle, 16, 5, CloudForward), true, false);
 			sound(15);
 		}
 		break;
@@ -935,6 +951,7 @@ void CBossStage4::StepDefeat()
 {
 	++m_curPhaseFrame;
 	if (m_curPhase == BigExplosion) {
+		original::RequestSlowdown(2);
 		if (m_curPhaseFrame % 8 == 0 && ++m_curImage == 12) {
 			m_curPhase = Gone;
 			m_curPhaseFrame = 0;
@@ -944,6 +961,7 @@ void CBossStage4::StepDefeat()
 	} else if (m_curPhase == Gone) DeathSequence(0); // Shared ending dialogue, bonus and fadeout.
 	else if (m_curPhaseFrame == 16) ExplodeSmall(Vertical);
 	else if (m_curPhaseFrame == 32) {
+		AddBigExplodeEffect(2, m_curX, m_curY); // ET_SW_NE (th04_main.asm:16793, 27827)
 		m_curPhase = BigExplosion;
 		m_curPhaseFrame = 0;
 		m_curImage = 4;
@@ -954,10 +972,10 @@ void CBossStage4::StepDefeat()
 			ScoreBonus(40);
 		}
 		m_pStage->m_pLaser->ClearTh04ThickLasers();
-		m_pStage->m_bPlaySound[15] = true;
 		m_pStage->m_bPlaySound[12] = true;
 		m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
 		m_bgRed = m_bgBlue = 0;
+		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 0);
 	}
 }
 
@@ -966,6 +984,7 @@ void CBossStage4::Step()
 	SnapshotBackground();
 	m_bHitThisFrame = false;
 	m_HPLostThisFrame = 0;
+	StepExplodeEffect();
 	for (auto& e : m_smallExplosions) if (e.age < 32) ++e.age;
 	const int large = m_reimu ? 12 : 3;
 	if (m_curPhase > large) {
@@ -977,6 +996,7 @@ void CBossStage4::Step()
 	// The template origin is snapshotted before movement in both updates.
 	m_shotX = m_curX + Sp(m_reimu ? 4 : -20);
 	m_shotY = m_curY + Sp(m_reimu ? -28 : -8);
+	const bool wasPreExplosion = (m_curPhase == large);
 	if (m_curPhase == 0) {
 		GetDmgOffAndCrashChara();
 		if (++m_curPhaseFrame > 96) {
@@ -1007,13 +1027,18 @@ void CBossStage4::Step()
 	else if (m_reimu) StepReimu();
 	else StepMarisa();
 
-	if (m_curPhase < BigExplosion) {
+	// ReC98 th04_main.asm:16784-16826,27805-27859: pre-explosion frame 32 still writes
+	// boss homing coordinates AND updates orbs/bits on the transition frame into BigExplosion.
+	if (m_curPhase < BigExplosion || wasPreExplosion) {
 		m_pStage->m_bHomingEnemyExist = true;
 		m_pStage->m_homingEnemyX = m_curX;
 		m_pStage->m_homingEnemyY = m_curY;
 		if (m_reimu) StepOrbs();
 		else StepBits();
 	} else m_pStage->m_bHomingEnemyExist = false;
+	// ReC98 th04_main.asm:419-423,16566-16569,27280-27350: Stage 4 boss background pulse
+	// modifies global Palettes[0], affecting map tiles during BB first half as well as slot 16.
+	m_pStage->m_pStageRes->SetGlobalPalette0(static_cast<unsigned char>(m_bgRed), 0, static_cast<unsigned char>(m_bgBlue));
 	StepHPGauge(std::max(0, m_curHP), m_reimu ? ReimuHP : MarisaHP);
 }
 
@@ -1032,8 +1057,9 @@ void CBossStage4::DrawBoss()
 		auto& res = *m_pStage->m_pStageRes;
 		const int frame = m_pStage->GetCurFrameCount();
 		if (m_afterimage) {
+			// ReC98 th04_main.asm:9917-9933: super_put_1plane(PLANE_PUT | GC_BI) sets B+I bitplanes (0x09).
 			if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
-				res.DrawStageObjectImageColorScaled(image, m_lastX, m_lastY, 0, 0, 1);
+				res.DrawStageObjectImagePlaneOR(image, m_lastX, m_lastY, 0x09);
 		}
 		const int pat = m_reimu && m_curImage == 136 ? 136 + (frame & 15) / 4 : m_curImage;
 		DrawPattern(pat, m_curX, m_curY, m_bHitThisFrame);
@@ -1045,8 +1071,10 @@ void CBossStage4::DrawBoss()
 		} else {
 			const auto* c = res.m_palette + 9 * 3;
 			const Bit *first = nullptr, *previous = nullptr;
+			// ReC98 th04_main.asm:4007-4055,15128-15144: arithmetic right-shift by 4 to integer pixels before grcg_line.
+			const auto snap = [](float v) { return float((int(v) >> 4) * 16); };
 			const auto connect = [&](const Bit& a, const Bit& b) {
-				res.DrawLine(a.x, a.y, b.x, b.y, c[0]/255.f, c[1]/255.f, c[2]/255.f, 1);
+				res.DrawLine(snap(a.x), snap(a.y), snap(b.x), snap(b.y), c[0]/255.f, c[1]/255.f, c[2]/255.f, 1);
 			};
 			for (const auto& bit : m_bits) {
 				if (!bit.active) continue;
@@ -1058,10 +1086,18 @@ void CBossStage4::DrawBoss()
 			for (const auto& bit : m_bits) {
 				if (bit.x <= Sp(-16) || bit.x >= Sp(384) || bit.y <= Sp(-16) || bit.y >= Sp(368)) continue;
 				if (bit.active) DrawPattern(bit.pat, bit.x, bit.y, bit.hit);
-				else if (bit.killAge >= 0) DrawPattern(4 + bit.killAge / 4, bit.x, bit.y);
+				// ReC98 th04_main.asm:4063-4091,15083-15099: lethal-hit frame still flashes white on kill cel 4.
+				else if (bit.killAge >= 0) DrawPattern(4 + bit.killAge / 4, bit.x, bit.y, bit.hit);
 			}
 		}
-	} else if (m_curPhase == BigExplosion) DrawPattern(m_curImage, m_curX, m_curY);
+	} else if (m_curPhase == BigExplosion) {
+		// ReC98 th04_main.asm:4116-4163,9974-9993: super_large_put scales 32x32 kill cel 2x to 64x64.
+		auto& res = *m_pStage->m_pStageRes;
+		if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
+			image->Draw(m_curX / 16.f - 32.f + m_pStage->m_playAreaUpperLeftX,
+			            m_curY / 16.f - 32.f + m_pStage->m_playAreaUpperLeftY + image->m_height,
+			            1.0f, 2.0f, true);
+	}
 	DrawSmallExplosions();
 }
 
@@ -1113,7 +1149,11 @@ void CBossStage4::DrawBackground()
 			const float x = float(m_pStage->m_playAreaUpperLeftX + 64);
 			const float y = float(m_pStage->m_playAreaUpperLeftY + 56);
 			backdrop->Draw(x, y);
-			if (m_backdropIndexZero) m_backdropIndexZero->DrawColorScaled(x, y, m_bgRed/255.f, 0, m_bgBlue/255.f);
+			if (m_backdropIndexZero) {
+				const float r = CStageResource::Palette4To8(static_cast<unsigned int>(m_bgRed) >> 4) / 255.f;
+				const float b = CStageResource::Palette4To8(static_cast<unsigned int>(m_bgBlue) >> 4) / 255.f;
+				m_backdropIndexZero->DrawColorScaled(x, y, r, 0, b);
+			}
 		}
 	}
 	if (m_backgroundPhase == 1) {
@@ -1126,14 +1166,16 @@ void CBossStage4::DrawBackground()
 
 void CBossStage4::DrawStatistics()
 {
-	// Use the native gauge without StageResource's stale TH05 Stage 4 markers.
-	if (m_lastDrawnHP <= 0 || m_curPhase >= BigExplosion || practice::Options().ringBar || practice::Options().eosdBar) return;
+	// ReC98 th04_main.asm:16783-16826,27800-27859: timeout defeat leaves positive HP on TRAM
+	// during BigExplosion; clean defeat converges m_lastDrawnHP to 0.
+	if (m_lastDrawnHP <= 0 || practice::Options().ringBar || practice::Options().eosdBar) return;
 	const int full = m_reimu ? ReimuHP : MarisaHP;
-	const int hp = std::min(m_lastDrawnHP, full);
+	// m_lastDrawnHP is already in 0..128 bar units (ReC98 th04/main/hud/hp.cpp).
+	const int drawn = std::min(m_lastDrawnHP, 128);
 	constexpr int X = 0x38 * 8, Y = 0x9 * 16 + 40;
 	constexpr float Color[][3] = {{1,0,0}, {1,0,1}, {0,1,1}, {1,1,0}, {1,1,1}};
-	const auto* c = Color[hp * 4 / full];
-	m_pStage->m_pStageRes->DrawGauge(hp, full, X, Y, c[0], c[1], c[2]);
+	const auto* c = Color[drawn / 32];
+	m_pStage->m_pStageRes->DrawGauge(drawn, 128, X, Y, c[0], c[1], c[2]);
 	unsigned char enemy[] = {0xea, 0xeb, 0xec, 0};
 	CTh5ExtFont::DrawExtString(enemy, 100, 0x3d * 8, 0x8 * 16 + 40, 1, 1, 0);
 	if (practice::Options().hpPhaseMarkers) {
@@ -1141,7 +1183,7 @@ void CBossStage4::DrawStatistics()
 		const int count = m_reimu ? 5 : 3;
 		for (int i = 0; i < count; ++i) {
 			const int x = X + gates[i] * 128 / full;
-			if (x < X + hp * 128 / full) CCommonFunctionGraphic::DrawRectangle(float(x), Y + 4.f, float(x), Y + 11.f, 0, 0, 0);
+			if (x < X + drawn) CCommonFunctionGraphic::DrawRectangle(float(x), Y + 4.f, float(x), Y + 11.f, 0, 0, 0);
 		}
 	}
 }

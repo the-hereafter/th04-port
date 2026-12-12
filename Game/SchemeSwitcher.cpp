@@ -4,6 +4,7 @@
 #include "SelectCharaScreen/SelectCharaScreen.h"
 #include "Stage/Stage.h"
 #include "Game.h"
+#include "Practice/Practice.h"
 #include "MusicRoom/MusicRoom.h"
 #include "Original/OriginalScenes.h"
 #include "ed/Ending.h"
@@ -78,9 +79,14 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
    COriginalEnd* next=new COriginalEnd(COriginalEnd::VerdictOnly);next->Initialize();
    *ppOutNextScheme=next;*pOutNextSchemeID=14;
   }else{
-   // Post-HighScore VerdictOnly (Extra Clear or Game Over) -> Save Replay
-   CSelectReplayScreen* next=new CSelectReplayScreen;next->Initialize(false,true);
-   *ppOutNextScheme=next;*pOutNextSchemeID=SCHEME_SELECTREPLAYSCREEN;
+   // Post-HighScore VerdictOnly (Extra Clear or Game Over) -> Save Replay (only when replay is valid & unassisted).
+   if (g.m_bCanSaveReplay && !practice::LiveToolUsed() && !g.m_bDebugWarped && g.m_replay.HasRecordedStage()) {
+    CSelectReplayScreen* next=new CSelectReplayScreen;next->Initialize(false,true);
+    *ppOutNextScheme=next;*pOutNextSchemeID=SCHEME_SELECTREPLAYSCREEN;
+   } else {
+    CTitleScreen* next=new CTitleScreen;next->Initialize(false,0,true);
+    *ppOutNextScheme=next;*pOutNextSchemeID=SCHEME_TITLESCREEN;
+   }
   }
   return true;
  }
@@ -121,6 +127,8 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
 	{
 		if (curSchemeExitValue==SELECTCHARASCREEN_END_SELECTED_CHARA)
 		{
+			CGame::GVar().m_bDebugSession=false;
+			CGame::GVar().m_bDebugWarped=false;
 			original::StopDemo(true); // ReC98 th04/op/start.cpp: resident->demo_num = 0
 			CStage *pScheme=new CStage;
 			pScheme->Initialize();
@@ -185,19 +193,41 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
 		}
 		if (curSchemeExitValue==STAGE_END_SAVE_EXIT)
 		{
-			CSelectReplayScreen *pScheme=new CSelectReplayScreen;
-			pScheme->Initialize(false,true);
-			*ppOutNextScheme=pScheme;
-			*pOutNextSchemeID=SCHEME_SELECTREPLAYSCREEN;
+			const auto& g=CGame::GVar();
+			if (g.m_bCanSaveReplay && !practice::LiveToolUsed() && !g.m_bDebugWarped && g.m_replay.HasRecordedStage())
+			{
+				CSelectReplayScreen *pScheme=new CSelectReplayScreen;
+				pScheme->Initialize(false,true);
+				*ppOutNextScheme=pScheme;
+				*pOutNextSchemeID=SCHEME_SELECTREPLAYSCREEN;
+			}
+			else
+			{
+				CTitleScreen *pScheme=new CTitleScreen;
+				pScheme->Initialize(false,0,true);
+				*ppOutNextScheme=pScheme;
+				*pOutNextSchemeID=SCHEME_TITLESCREEN;
+			}
 			return true;
 		}
 		if (CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
 			(curSchemeExitValue==STAGE_END_CLEAR || curSchemeExitValue==STAGE_END_ALL_MISSED))
 		{
-			CSelectReplayScreen *pScheme=new CSelectReplayScreen;
-			pScheme->Initialize(false,true);
-			*ppOutNextScheme=pScheme;
-			*pOutNextSchemeID=SCHEME_SELECTREPLAYSCREEN;
+			const auto& g=CGame::GVar();
+			if (g.m_bCanSaveReplay && !practice::LiveToolUsed() && !g.m_bDebugWarped && g.m_replay.HasRecordedStage())
+			{
+				CSelectReplayScreen *pScheme=new CSelectReplayScreen;
+				pScheme->Initialize(false,true);
+				*ppOutNextScheme=pScheme;
+				*pOutNextSchemeID=SCHEME_SELECTREPLAYSCREEN;
+			}
+			else
+			{
+				CTitleScreen *pScheme=new CTitleScreen;
+				pScheme->Initialize(false,0,true);
+				*ppOutNextScheme=pScheme;
+				*pOutNextSchemeID=SCHEME_TITLESCREEN;
+			}
 			return true;
 		}
 		if (curSchemeExitValue==STAGE_END_CLEAR)

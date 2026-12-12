@@ -7,6 +7,9 @@
 #include "../../gameLib/Graphic/PC98Font.h"
 #include "../../gameLib/Graphic/Th5ExtFont.h"
 #include "../../gameLib/PMDPlayer/PMDPlayer.h"
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+#include "../../portable/Graphics.hpp"
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +33,7 @@ constexpr StaffCue Cues[]={
 	{31,160,Bit(4),5,false},{35,160,Bit(5),6,false},{39,160,Bit(6),7,false},
 	{43,160,Bit(3)|Bit(7),8,false},{48,160,0,-1,false}
 };
-constexpr int FadeFrames=68; // palette_*_(4): 17 six-percent steps.
+constexpr int FadeFrames=69; // palette_*_(4): 1 alignment VSync + 17*4 = 69 frames.
 // EGC masks are indexed by absolute VRAM scanline, not glyph-local rows.
 void Mask(const unsigned short* rows)
 {
@@ -86,18 +89,22 @@ void CEnding::Initialize(int edType)
 	Finish();
 	CPMDPlayer::Pause(); CPMDPlayer::SetVolume(100);
 	m_indexedImages.clear();
-	m_loadedImage.reset(); m_background.reset();
+	m_loadedImage.reset(); m_background.reset(); m_boxBgSnapshot.reset();
 	m_picture={}; m_previousPicture={};
 	m_staffBackgrounds={}; m_staffCards={}; m_staffPlanes={}; m_staffAngle=0;
 	m_palette.fill(0); m_palette[45]=m_palette[46]=m_palette[47]=255;
 	m_picturePalette=m_palette;
 	m_script=m_scriptEnd=nullptr;
-	ClearText();
+	m_displayPage=0; m_drawBoxBgSnapshot=false;
+	ClearText(false);
 	m_color=15; m_textInterval=1; m_weight=2;
-	m_tone=m_fadeTarget=100; m_fadeClock=0;
+	m_tone=m_fadeTarget=m_fadeStart=100; m_fadeInterval=1; m_fadeClock=0;
+	m_fadeActive=m_fadeAligned=false; m_pendingTone=-1;
 	m_wait=m_musicFade=m_shake=m_textFade=m_pictureFade=0;
+	m_pictureFadeFast=m_textFadeFast=m_waitFast=m_shakeFast=false;
 	m_waitMeasure=-1; m_waitKey=m_clearAfterWait=false;
 	m_lastKey=CCommonFunctionInput::GetAllKeyState();
+	m_lastWaitKey=m_lastKey&static_cast<unsigned short>(~0x40);
 	if (edType!=0 && edType!=1) return; // Extra has no TH04 scripted ending.
 	const auto& gv=CGame::GVar();
 	const int character=gv.m_playChara&1, shot=gv.m_playShotType&1;
@@ -141,9 +148,11 @@ int CEnding::ReadNumberComma(int fallback)
 void CEnding::ReadFilename(char (&name)[64])
 {
 	int n=0;
-	while (Peek()>=0 && Peek()!=0x1a && Peek()!='\\' && !Separator(Peek())) {
+	// TH03/formats/script.hpp script_param_read_fn: consume a separator or 12 bytes.
+	while (n<12 && Peek()>=0) {
 		const int c=Take();
-		if (n<63) name[n++]=static_cast<char>(c);
+		if (Separator(c)) break;
+		name[n++]=static_cast<char>(c);
 	}
 	name[n]=0;
 }
@@ -162,6 +171,15 @@ CEnding::Image CEnding::LoadPI(char* name,Palette& palette)
 void CEnding::ApplyPalette()
 {
  for(auto& image:m_indexedImages)image.indices.Recolor(*image.image,m_palette);
+}
+
+void CEnding::PruneUnusedImages()
+{
+	// ReC98 cutscene.cpp:54,811-845 & th04_maine.asm:710-754:
+	// Drop decoded PI buffers no longer referenced by any active picture/background layer.
+	m_indexedImages.erase(std::remove_if(m_indexedImages.begin(),m_indexedImages.end(),
+		[](const IndexedImage& entry){ return entry.image.use_count()<=1; }),
+		m_indexedImages.end());
 }
 
 CEnding::Image CEnding::LoadCard(char* name,Palette& palette)
@@ -221,23 +239,49 @@ int CEnding::Finish()
 	return 1;
 }
 
-void CEnding::ClearText()
+void CEnding::ClearText(bool restoreBoxBg)
 {
 	m_text.clear(); m_visibleText=m_revealText=0;
 	m_x=BoxLeft; m_y=BoxTop;
+	// ReC98 cutscene.cpp:619,796-802: clearing the textbox copies box_bg back
+	// even if \@ cleared the main background, restoring the retained snapshot.
+	if (restoreBoxBg && !m_background && m_boxBgSnapshot)
+		m_drawBoxBgSnapshot=true;
 }
 
-void CEnding::ShowText(int wait,bool key,bool clear,bool fade)
+bool CEnding::ShowText(int wait,bool key,bool clear,bool fade)
 {
+	// ReC98 cutscene.cpp:486-501,594-623,652-703,777-794,1014-1040:
+	// Snapshot fast_forward at command entry. If already fast-forwarding, complete
+	// reveal/clear immediately and continue interpreting without yielding a frame.
+	if (m_fast) {
+		if (fade) {
+			m_displayPage=0;
+			m_revealText=m_text.size();
+			m_visibleText=m_revealText;
+			m_textFade=0;
+			m_textFadeFast=false;
+		}
+		if (clear) ClearText(true);
+		m_wait=0; m_waitMeasure=-1; m_waitKey=false; m_waitReleased=false;
+		m_waitFast=false; m_clearAfterWait=false;
+		return false;
+	}
 	m_wait=wait;
 	m_waitKey=key; m_waitReleased=false;
+	m_waitFast=false;
 	m_clearAfterWait=clear;
 	if (fade) {
+		m_displayPage=0;
 		m_revealText=m_text.size();
-		m_textFade=!m_fast && m_revealText>m_visibleText?4*m_textInterval:0;
+		m_textFadeFast=false;
+		// ReC98 cutscene.cpp:486-494,657-658: box_1_to_0_animate always runs 4
+		// mask passes (waiting text_interval each) when not fast-forwarding,
+		// even if no new text was written since the last reveal.
+		m_textFade=4*m_textInterval;
 		if (!m_textFade) m_visibleText=m_revealText;
 	}
-	if (m_fast && clear) { ClearText(); m_clearAfterWait=false; }
+	return true;
 }
 
 void CEnding::PutGlyph(int a,int b,bool gaiji)
@@ -254,30 +298,40 @@ void CEnding::PutGlyph(int a,int b,bool gaiji)
 
 void CEnding::StartFade(int from,int to,int interval)
 {
-	m_tone=from;
+	// ReC98 master.lib palette_{black,white}_{in,out}.asm:
+	// Wait 1 alignment VSync before committing `from`, then step ±6 every `interval` VSyncs.
+	m_fadeActive=true;
+	m_fadeAligned=false;
+	m_fadeStart=from;
 	m_fadeTarget=to;
-	m_fadeInterval=(std::max)(1,interval);
+	m_fadeInterval=(std::max)(0,interval);
 	m_fadeClock=0;
 }
 
 void CEnding::PictureOp()
 {
-	const int sub=Lower(Peek());
+	const int sub=Peek();
 	if (sub==',') {
 		Take();
 		char name[64]; ReadFilename(name);
 		m_picturePalette=m_palette;
+		m_loadedImage.reset();
+		PruneUnusedImages();
 		m_loadedImage=LoadPI(name,m_picturePalette); // The script supplies the exact END*.PI name.
 	} else if (sub=='=' || sub=='@') {
 		Take();
 		if (sub=='=') { m_palette=m_picturePalette; ApplyPalette(); }
 		m_background=m_loadedImage;
+		m_boxBgSnapshot=m_loadedImage;
+		m_drawBoxBgSnapshot=false;
 		m_picture={}; m_previousPicture={};
-		ClearText();
+		PruneUnusedImages();
+		ClearText(false);
 	} else if (sub=='p') {
 		Take(); m_palette=m_picturePalette; ApplyPalette();
 	} else if (sub=='-') {
 		Take(); m_loadedImage.reset();
+		PruneUnusedImages();
 	}
 }
 
@@ -298,26 +352,44 @@ int CEnding::StepScript()
 			continue;
 		}
 		const int op=Lower(Take());
-		const int sub=Lower(Peek());
+		const int sub=op=='w'?Lower(Peek()):Peek();
 		switch (op) {
 		case '$': case -1: return StartStaff();
-		case '@': m_background.reset(); m_picture={}; m_previousPicture={}; ClearText(); break;
+		case '@':
+			// ReC98 cutscene.cpp:619: \@ clears both pages but retains box_bg snapshot.
+			m_background.reset(); m_drawBoxBgSnapshot=false;
+			m_picture={}; m_previousPicture={};
+			PruneUnusedImages();
+			ClearText(false);
+			break;
 		case 'n':
 			m_x=BoxLeft; m_y+=16;
 			if (m_y<BoxBottom) break;
 			[[fallthrough]];
 		case 's':
-			if (sub=='-') { Take(); ShowText(0,false,true); }
-			else ShowText(ReadNumber(),true,true);
-			return 0;
-		case 'k': ShowText(ReadNumber(),true,false,false); return 0;
+			if (sub=='-') { Take(); if (ShowText(0,false,true)) return 0; }
+			else if (ShowText(ReadNumber(),true,true)) return 0;
+			break;
+		case 'k':
+			if (ShowText(ReadNumber(),true,false,false)) return 0;
+			break;
 		case 'c': m_color=std::clamp(ReadNumber(15),0,15); break;
 		case 'b': m_weight=std::clamp(ReadNumber(2),0,3); break;
 		case 'v':
-			if (sub=='p') { Take(); if (ReadNumber()==1) m_visibleText=m_text.size(); }
+			if (sub=='p') { Take(); m_displayPage=(ReadNumber(0)!=0)?1:0; }
 			else m_textInterval=ReadNumber(1);
 			break;
-		case 't': m_tone=m_fadeTarget=std::clamp(ReadNumber(100),0,200); return 0;
+		case 't': {
+			// ReC98 cutscene.cpp:716-722: wait 1 VSync before applying palette_settone
+			// when not fast-forwarding, then continue immediately to the next command.
+			const int tone=std::clamp(ReadNumber(100),0,200);
+			if (m_fast) {
+				m_tone=m_fadeTarget=tone;
+				break;
+			}
+			m_pendingTone=tone;
+			return 0;
+		}
 		case 'f': case 'w':
 			if (sub=='i' || sub=='o') {
 				Take();
@@ -327,25 +399,38 @@ int CEnding::StepScript()
 			}
 			if (op=='f') {
 				if (sub=='m') {
-					Take(); const int speed=ReadNumber(1)&255;
-					// PMD fade speed is inverse: value 1 is approximately 4.7 seconds.
-					if (speed) m_musicFade=m_musicFadeTotal=(std::max)(1,int(56*4.7/speed));
+					Take(); const int speed=ReadNumber(1);
+					// ReC98 cutscene.cpp:734-737: KAJA_SONG_FADE is invoked via
+					// (KAJA_SONG_FADE << 8) + p1 without masking p1; only 1..255 fades.
+					if (speed>=1 && speed<=255) {
+						CPMDPlayer::FadeOut(speed);
+#ifdef __EMSCRIPTEN__
+						m_musicFade=m_musicFadeTotal=(std::max)(1,int(56*4.7/speed));
+#endif
+					}
 				}
 				break;
 			}
 			if (sub=='m') {
-				Take(); if (Lower(Peek())=='k') Take();
-				m_waitMeasure=ReadNumber(64);
+				Take(); if (Peek()=='k') Take();
+				const int measure=ReadNumber(64);
 				const int fallback=ReadNumberComma(64);
-				ShowText(fallback,false,false,true);
+				m_waitMeasure=measure;
+				if (ShowText(fallback,false,false,true)) return 0;
 			} else {
 				if (sub=='k') Take();
-				ShowText(ReadNumber(64),false,false,true);
+				if (ShowText(ReadNumber(64),false,false,true)) return 0;
 			}
-			return 0;
+			break;
 		case 'g':
 			if (sub=='a') { Take(); PutGlyph(ReadNumber(),0,true); if (m_clearAfterWait) return 0; }
-			else { m_shake=1+ReadNumber(8); return 0; }
+			else {
+				m_shakeFast=m_fast;
+				const int count=ReadNumber(8);
+				if (m_shakeFast) break;
+				m_shake=1+count;
+				return 0;
+			}
 			break;
 		case 'e': {
 			const int se=ReadNumber(64);
@@ -356,10 +441,19 @@ int CEnding::StepScript()
 		case '=': {
 			const bool dissolve=sub=='=';
 			if (dissolve) Take();
-			const int q=std::clamp(ReadNumber(4),0,4);
+			const int rawQ=ReadNumber(4);
+			// ReC98 cutscene.cpp:849,894-907,910-934:
+			// Immediate \= with default/q>=4 fills 320x200 with palette index 0;
+			// Dissolve \== maps default/q>=4 (everything except 1..3) to quadrant 0.
+			const int q=dissolve ? ((rawQ>=1 && rawQ<=3)?rawQ:0) : std::clamp(rawQ,0,4);
+			m_displayPage=0;
 			m_previousPicture=m_picture;
 			m_picture={m_loadedImage,q};
-			m_pictureFade=m_pictureFadeTotal=dissolve?4*ReadNumberComma(1):0;
+			// ReC98 cutscene.cpp:913-918,1017: fast_forward is sampled before \==
+			// and is not re-sampled during the 4-mask dissolve loop.
+			m_pictureFadeFast=m_fast;
+			const int maskDelay=dissolve?ReadNumberComma(1):0;
+			m_pictureFade=m_pictureFadeTotal=(dissolve && !m_pictureFadeFast)?4*maskDelay:0;
 			if (m_pictureFade) return 0;
 			m_previousPicture={};
 			break;
@@ -374,28 +468,35 @@ int CEnding::StepScript()
 	return 0;
 }
 
+void CEnding::LoadStaffCard(int card)
+{
+	if (card<0 || card>=9 || m_staffCards[card]) return;
+	char name[16];
+	std::snprintf(name,sizeof(name),"SFF%d.CDG",Cards[card].file);
+	m_staffCards[card]=LoadCard(name,m_staffPalettes[Cards[card].page]);
+	std::snprintf(name,sizeof(name),"SFF%dB.CDG",Cards[card].file);
+	m_staffPlanes[card]=LoadPlanes(name);
+}
+
 int CEnding::StartStaff()
 {
+	// ReC98 th04_maine.asm:710-756: load only SFF1.PI before starting STAFF music
+	// and black-in; load SFF*.CDG cards lazily after black-in / between cues, and
+	// load SFF2.PI at measure 19 after black-out completes.
 	m_script=m_scriptEnd=nullptr;
 	ClearText();
-	m_loadedImage.reset(); m_background.reset();
+	m_loadedImage.reset(); m_background.reset(); m_boxBgSnapshot.reset();
 	m_picture={}; m_previousPicture={};
-	char first[]="SFF1.PI", second[]="SFF2.PI";
+	m_staffBackgrounds={}; m_staffCards={}; m_staffPlanes={};
+	PruneUnusedImages();
+	char first[]="SFF1.PI";
 	m_staffPalettes[0]=m_staffPalettes[1]=m_palette;
 	m_staffBackgrounds[0]=LoadPI(first,m_staffPalettes[0]);
-	m_staffBackgrounds[1]=LoadPI(second,m_staffPalettes[1]);
-	if (!m_staffBackgrounds[0] && !m_staffBackgrounds[1]) return Finish();
+	if (!m_staffBackgrounds[0]) return Finish();
 	m_palette=m_staffPalettes[0]; ApplyPalette();
-	for (int i=0;i<9;++i) {
-		char name[16];
-		std::snprintf(name,sizeof(name),"SFF%d.CDG",Cards[i].file);
-		m_staffCards[i]=LoadCard(name,m_staffPalettes[Cards[i].page]);
-		std::snprintf(name,sizeof(name),"SFF%dB.CDG",Cards[i].file);
-		m_staffPlanes[i]=LoadPlanes(name);
-	}
 	char staff[]="STAFF";
 	PlayMusic(staff);
-	m_staffAge=-204; // palette_black_in(12)
+	m_staffAge=-205; // palette_black_in(12): 1 alignment VSync + 17*12 = 205 frames.
 	m_staffCue=m_staffWait=m_staffPage=0;
 	m_staffVisible=0;
 	m_scene=Scene::Staff;
@@ -404,81 +505,159 @@ int CEnding::StartStaff()
 
 int CEnding::StepStaff()
 {
-	if (m_staffAge<0) { ++m_staffAge; return 0; }
-	const auto& cue=Cues[m_staffCue];
-	const int out=cue.out?DissolveFrames:0;
-	const int in=cue.in>=0?DissolveFrames:0;
-	const bool last=cue.measure==48;
-	const int transition=cue.pageChange?2*FadeFrames:last?FadeFrames:0;
-	if (m_staffAge==0) {
-		const int measure=m_musicLoaded?CPMDPlayer::Measure():-1;
-		if (measure>=0 ? measure<cue.measure : ++m_staffWait<cue.fallback) return 0;
+	if (m_staffAge<0) {
+		if (++m_staffAge<0) return 0;
+		// After palette_black_in(12) completes, load first card (th04_maine.asm:722-723).
+		LoadStaffCard(Cues[0].in);
 	}
-	++m_staffAge;
-	if (cue.pageChange && m_staffAge==out+FadeFrames) {
-		m_staffPage=1; m_palette=m_staffPalettes[1]; ApplyPalette();
+	for (;;) {
+		const auto& cue=Cues[m_staffCue];
+		const int out=cue.out?DissolveFrames:0;
+		const int in=cue.in>=0?DissolveFrames:0;
+		const bool last=cue.measure==48;
+		const int transition=cue.pageChange?2*FadeFrames:last?FadeFrames:0;
+		if (m_staffAge==0) {
+			if (cue.in>=0) LoadStaffCard(cue.in);
+			// ReC98 th03/snd/delaymea.cpp:6-14: frame fallback only when BGM mode is Off.
+			if (CGame::GVar().m_bgmMode==0) {
+				if (++m_staffWait<cue.fallback) return 0;
+			} else {
+				const int measure=m_musicLoaded?CPMDPlayer::Measure():0;
+				if (measure<cue.measure) return 0;
+			}
+		}
+		++m_staffAge;
+		if (cue.pageChange && m_staffAge==out+FadeFrames) {
+			// ReC98 th04_maine.asm:747-756: cdg_free_all(), then load SFF2.PI before black-in.
+			for (int i=0;i<3;++i) { m_staffCards[i].reset(); m_staffPlanes[i]={}; }
+			m_staffBackgrounds[0].reset();
+			PruneUnusedImages();
+			char second[]="SFF2.PI";
+			m_staffPalettes[1]=m_palette;
+			m_staffBackgrounds[1]=LoadPI(second,m_staffPalettes[1]);
+			m_staffPage=1; m_palette=m_staffPalettes[1]; ApplyPalette();
+		}
+		if (m_staffAge<=out+in+transition) return 0;
+		// ReC98 th04_maine.asm:598-603,666-671: single/dual exit loops update
+		// _radial_angle 64 times (+/-512 = 0 mod 256); entry updates 63 times (+504).
+		if (cue.out) m_staffAngle+=(cue.out&(cue.out-1))?-512:512;
+		if (cue.in>=0) m_staffAngle+=504;
+		m_staffAngle&=255;
+		m_staffVisible&=~cue.out;
+		if (cue.in>=0) m_staffVisible|=Bit(cue.in);
+		if (last) return Finish();
+		++m_staffCue;
+		m_staffWait=m_staffAge=0;
+		if (Cues[m_staffCue].in>=0) LoadStaffCard(Cues[m_staffCue].in);
 	}
-	if (m_staffAge<=out+in+transition) return 0;
-	if (cue.out) m_staffAngle+=(cue.out&(cue.out-1))?-504:504;
-	if (cue.in>=0) m_staffAngle+=504;
-	m_staffAngle&=255;
-	m_staffVisible&=~cue.out;
-	if (cue.in>=0) m_staffVisible|=Bit(cue.in);
-	if (last) return Finish();
-	++m_staffCue;
-	m_staffWait=m_staffAge=0;
-	return 0;
 }
 
 int CEnding::Step()
 {
 	if (m_scene==Scene::Done) return 1;
 	const auto keys=CCommonFunctionInput::GetAllKeyState();
-	const bool confirm=(keys&~m_lastKey)!=0;
+	// ReC98 cutscene.cpp:158,600,785 & input_s.asm:142-146:
+	// key_det excludes Left Shift (0x40); Shift must not confirm or block key release.
+	const unsigned short waitKeys=keys&static_cast<unsigned short>(~0x40);
+	const bool confirm=(waitKeys&~m_lastWaitKey)!=0;
 	// INPUT_CANCEL fast-forwards the script; it does not skip the staffroll.
 	m_fast=CCommonFunctionInput::ESCKey(keys);
 	m_lastKey=keys;
+	m_lastWaitKey=waitKeys;
 	if (m_scene==Scene::Staff) return StepStaff();
 	if (m_musicFade>0) CPMDPlayer::SetVolume(100.f*--m_musicFade/m_musicFadeTotal);
-	if (m_tone!=m_fadeTarget) {
+	if (m_pendingTone>=0) {
+		m_tone=m_fadeTarget=m_pendingTone;
+		m_pendingTone=-1;
+	}
+	if (m_fadeActive) {
 		// script_op_fade() does not consult fast_forward in GAME=4.
-		if (++m_fadeClock>=m_fadeInterval) {
+		if (!m_fadeAligned) {
+			m_fadeAligned=true;
+			m_tone=m_fadeStart;
+			if (m_fadeInterval==0) {
+				m_tone=m_fadeTarget;
+				m_fadeActive=false;
+			} else {
+				return 0;
+			}
+		} else {
+			if (++m_fadeClock<m_fadeInterval) return 0;
 			m_fadeClock=0;
 			m_tone+=std::clamp(m_fadeTarget-m_tone,-6,6);
+			if (m_tone!=m_fadeTarget) return 0;
+			m_fadeActive=false;
 		}
-		return 0;
 	}
-	if (m_shake>0) { if (!m_fast) { --m_shake; return 0; } m_shake=0; }
+	if (m_shake>0) { if (!m_shakeFast) { --m_shake; return 0; } m_shake=0; m_shakeFast=false; }
 	if (m_pictureFade>0) {
-		if (m_fast || --m_pictureFade==0) { m_previousPicture={}; m_pictureFade=0; }
-		if (!m_fast) return 0;
+		// ReC98 cutscene.cpp:913-942,1017: once \== starts, new Esc presses do not
+		// cancel remaining mask steps; finish the 4th mask then continue immediately.
+		if (!m_pictureFadeFast && --m_pictureFade>0) return 0;
+		m_previousPicture={}; m_pictureFade=0; m_pictureFadeFast=false;
 	}
 	if (m_textFade>0) {
-		if (!m_fast && --m_textFade>0) return 0;
-		m_textFade=0; m_visibleText=m_revealText;
+		if (!m_textFadeFast && --m_textFade>0) return 0;
+		m_textFade=0; m_textFadeFast=false; m_visibleText=m_revealText;
 	}
-	if (!m_fast && m_waitMeasure>=0 && m_musicLoaded) {
-		const int measure=CPMDPlayer::Measure();
-		if (measure>=0 && measure<m_waitMeasure) return 0;
-		if (measure>=m_waitMeasure) m_wait=0;
+	if (!m_waitFast && m_waitMeasure>=0) {
+		if (CGame::GVar().m_bgmMode!=0) {
+			const int measure=m_musicLoaded?CPMDPlayer::Measure():0;
+			if (measure<m_waitMeasure) return 0;
+			m_wait=0;
+		}
 	}
-	if (m_waitKey && !keys) m_waitReleased=true;
-	if (!m_fast && !(m_waitKey && m_waitReleased && confirm)) {
-		if (m_waitKey && !m_waitReleased) return 0;
-		if (m_wait>0) {
-			if (--m_wait>0) return 0;
-		} else if (m_waitKey) return 0;
+	// ReC98 th04/hardware/input_w.cpp:6-34: key-release sampling waits 1 VSync before
+	// the timed key/timeout loop begins decrementing m_wait.
+	if (!m_waitFast) {
+		if (m_waitKey && !m_waitReleased) {
+			if (!waitKeys) m_waitReleased=true;
+			return 0;
+		}
+		if (!(m_waitKey && m_waitReleased && confirm)) {
+			if (m_wait>0) {
+				if (--m_wait>0) return 0;
+			} else if (m_waitKey) return 0;
+		}
 	}
-	m_wait=0; m_waitMeasure=-1; m_waitKey=false;
-	if (m_clearAfterWait) { ClearText(); m_clearAfterWait=false; }
+	m_wait=0; m_waitMeasure=-1; m_waitKey=false; m_waitFast=false;
+	if (m_clearAfterWait) { ClearText(true); m_clearAfterWait=false; }
 	return StepScript();
 }
 
-void CEnding::DrawPicture(const Picture& picture,int dy,float alpha)
+void CEnding::DrawBoxBgSnapshot(int dy) const
+{
+	if (!m_drawBoxBgSnapshot || !m_boxBgSnapshot) return;
+	const auto& image=m_boxBgSnapshot;
+	const int sx=BoxLeft, sy=BoxTop, sw=BoxRight-BoxLeft, sh=BoxBottom-BoxTop;
+	if (sx+sw>image->m_width || sy+sh>image->m_height) return;
+	const float tw=float(Pow2(image->m_width)), th=float(Pow2(image->m_height));
+	const float u0=sx/tw, u1=(sx+sw)/tw;
+	const float v1=(image->m_height-sy)/th, v0=v1-sh/th;
+	const auto* game=CGame::s_pCurGame;
+	const float y1=float(game->m_gameWindow.m_height-sy-dy), y0=y1-sh;
+	glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+	gluOrtho2D(0,game->m_windowWidth,0,game->m_windowHeight);
+	glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+	glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D,image->GetTexID());
+	glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);
+	glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST);
+	glBegin(GL_QUADS);
+	glTexCoord2f(u0,v0); glVertex2f(float(sx),y0);
+	glTexCoord2f(u1,v0); glVertex2f(float(sx+sw),y0);
+	glTexCoord2f(u1,v1); glVertex2f(float(sx+sw),y1);
+	glTexCoord2f(u0,v1); glVertex2f(float(sx),y1);
+	glEnd();
+	glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix();
+}
+
+void CEnding::DrawPicture(const Picture& picture,int dy,float alpha) const
 {
 	if (picture.quarter<0 || alpha<=0) return;
 	if (picture.quarter>=4) {
-		CCommonFunctionGraphic::DrawRectangle(PicX,PicY+dy,PicX+PicW-1,PicY+PicH+dy-1,0,0,0,alpha);
+		// ReC98 cutscene.cpp:899-906: \= with default/q>=4 fills with palette[0].
+		CCommonFunctionGraphic::DrawRectangle(PicX,PicY+dy,PicX+PicW-1,PicY+PicH+dy-1,
+			m_palette[0]/255.f,m_palette[1]/255.f,m_palette[2]/255.f,alpha);
 		return;
 	}
 	const auto& image=picture.image;
@@ -522,11 +701,13 @@ void CEnding::DrawStaffCard(int card,int distance,int effect,int angle)
    const int a[4]={96,64,224,192},b[4]={32,0,160,128};
    dx=polar(radius,a[p]);dy=polar(radius,b[p]);
   }else{
+   // ReC98 th04_maine.asm:339-443 (sub_B144): horizontal-only spread (+1/4, +1/2, -1/4, -1/2; dy=0).
    const int radius=(p&1)?distance/2:distance/4;
-   dx=polar(radius,p*64);dy=polar(radius,p*64-64);
+   dx=polar(radius,(p>=2)?128:0);dy=0;
   }
   const auto* white=m_staffPalettes[Cards[card].page].data()+45;
-  m_staffPlanes[card][p]->DrawColorScaled(float((x+dx)&~7),float(y+dy),white[0]/255.f,white[1]/255.f,white[2]/255.f);
+  // ReC98 th04/formats/cdg_p_pl.asm:36-89: cdg_put_plane preserves full pixel X (no &~7 snap).
+  m_staffPlanes[card][p]->DrawColorScaled(float(x+dx),float(y+dy),white[0]/255.f,white[1]/255.f,white[2]/255.f);
  }
 }
 
@@ -535,12 +716,23 @@ void CEnding::DrawStaff()
 	const auto& cue=Cues[m_staffCue];
 	const int out=cue.out?DissolveFrames:0;
 	float tone=1;
-	if (m_staffAge<0) tone=(std::min)(1.f,((204+m_staffAge)/12)*0.06f);
-	else if (m_staffAge>0 && cue.pageChange && m_staffAge>=out) {
+	if (m_staffAge<0) {
+		// 1 alignment VSync at m_staffAge==-205, then 17 steps of 12 frames.
+		const int elapsed=(std::max)(0,204+m_staffAge);
+		tone=(std::min)(1.f,(elapsed/12)*0.06f);
+	} else if (m_staffAge>0 && cue.pageChange && m_staffAge>=out) {
 		const int t=m_staffAge-out;
-		tone=std::clamp(t<FadeFrames?1.f-(t/4)*0.06f:((t-FadeFrames)/4)*0.06f,0.f,1.f);
+		if (t<FadeFrames) {
+			const int s=(std::max)(0,t-1)/4;
+			tone=std::clamp(1.f-s*0.06f,0.f,1.f);
+		} else {
+			const int s=(std::max)(0,t-FadeFrames-1)/4;
+			tone=std::clamp(s*0.06f,0.f,1.f);
+		}
+	} else if (m_staffAge>0 && cue.measure==48) {
+		const int s=(std::max)(0,m_staffAge-1)/4;
+		tone=(std::max)(0.f,1.f-s*0.06f);
 	}
-	else if (m_staffAge>0 && cue.measure==48) tone=(std::max)(0.f,1.f-(m_staffAge/4)*0.06f);
 	if (const auto& bg=m_staffBackgrounds[m_staffPage]) bg->Draw(0,ScreenTop);
 	for (int i=0;i<9;++i) {
 		if (!m_staffCards[i] || Cards[i].page!=m_staffPage) continue;
@@ -559,7 +751,7 @@ void CEnding::DrawStaff()
 				const int step=(std::min)(62,(m_staffAge-out-1)/2);
 				distance=m_staffAge-out>DissolveFrames?0:62-step;
 				effect=(i==0||i==6)?0:i==4||i==7?1:2;
-				angle+=(cue.out?((cue.out&(cue.out-1))?-504:504):0)+8*(step+1);
+				angle+=(cue.out?((cue.out&(cue.out-1))?-512:512):0)+8*(step+1);
 			}
 		}
 		if (visible) DrawStaffCard(i,distance,effect,angle&255);
@@ -572,17 +764,19 @@ void CEnding::Draw()
 	glClearColor(0,0,0,1); glClear(GL_COLOR_BUFFER_BIT);
 	if (m_scene==Scene::Done) return;
 	if (m_scene==Scene::Staff) { DrawStaff(); return; }
-	const int dy=ScreenTop+(m_shake?((m_shake&1)?4:-4):0);
+	const int dy=ScreenTop;
 	if (m_background) m_background->Draw(0,float(dy));
+	else DrawBoxBgSnapshot(dy);
 	if (m_pictureFade) DrawPicture(m_previousPicture,dy,1);
 	if (m_pictureFade) Mask(PicMasks[std::clamp((m_pictureFadeTotal-m_pictureFade)*4/m_pictureFadeTotal,0,3)]);
 	DrawPicture(m_picture,dy,1);
 	glDisable(GL_POLYGON_STIPPLE);
 	auto& cp=CGame::GVar().m_textCodePage;const auto old=cp;cp=932;
-	const auto count=m_textFade?m_revealText:m_visibleText;
+	const auto count=m_displayPage==1 ? m_text.size() : (m_textFade?m_revealText:m_visibleText);
 	for (std::size_t i=0;i<count;++i) {
 		const auto& glyph=m_text[i];
-		if (m_textFade && i>=m_visibleText) Mask(BoxMasks[std::clamp((4*m_textInterval-m_textFade)/(std::max)(1,m_textInterval),0,3)]);
+		if (m_displayPage==0 && m_textFade && i>=m_visibleText)
+			Mask(BoxMasks[std::clamp((4*m_textInterval-m_textFade)/(std::max)(1,m_textInterval),0,3)]);
 		const auto* c=m_palette.data()+glyph.color*3;
 		if (glyph.gaiji) CTh5ExtFont::DrawExtChar(glyph.a,glyph.x,glyph.y+dy,c[0]/255.f,c[1]/255.f,c[2]/255.f);
 		else {
@@ -594,6 +788,54 @@ void CEnding::Draw()
 		glDisable(GL_POLYGON_STIPPLE);
 	}
 	cp=old;
+	// ReC98 cutscene.cpp:745 & script.hpp:145-157: \g uses hardware graph_scrollup
+	// (4 or 396 lines), wrapping scrolled edges around the 400-line graphics page.
+	if (m_shake && CGame::s_pCurGame) {
+		const int winW=CGame::s_pCurGame->m_windowWidth;
+		const int winH=CGame::s_pCurGame->m_windowHeight;
+		const int glY=winH-(ScreenTop+400);
+		const int shift=(m_shake&1)?4:-4;
+		const int off=(shift+400)%400;
+		static GLuint s_wrapTex=0;
+		if (!s_wrapTex) {
+			glGenTextures(1,&s_wrapTex);
+			glBindTexture(GL_TEXTURE_2D,s_wrapTex);
+			glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,640,400,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+			glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+		}
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+		web::graphics::Flush();
+#endif
+		glPushAttrib(GL_ALL_ATTRIB_BITS);
+		glEnable(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D,s_wrapTex);
+		glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,glY,640,400);
+		glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_POLYGON_STIPPLE);
+		glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);
+		glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+		gluOrtho2D(0,winW,0,winH);
+		glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+		const float splitV=off/400.0f;
+		const float splitY=float(glY+(400-off));
+		glBegin(GL_QUADS);
+		// Main shifted slice
+		glTexCoord2f(0,splitV); glVertex2f(0,float(glY));
+		glTexCoord2f(1,splitV); glVertex2f(640,float(glY));
+		glTexCoord2f(1,1); glVertex2f(640,splitY);
+		glTexCoord2f(0,1); glVertex2f(0,splitY);
+		// Wrapped edge slice
+		glTexCoord2f(0,0); glVertex2f(0,splitY);
+		glTexCoord2f(1,0); glVertex2f(640,splitY);
+		glTexCoord2f(1,splitV); glVertex2f(640,float(glY+400));
+		glTexCoord2f(0,splitV); glVertex2f(0,float(glY+400));
+		glEnd();
+		glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix();
+		glMatrixMode(GL_MODELVIEW);
+		glPopAttrib();
+	}
 	CCommonFunctionGraphic::ScreenFade(float(m_tone));
 }
 

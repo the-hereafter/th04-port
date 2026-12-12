@@ -23,6 +23,7 @@ void CItem::Initialize()
 {
 	memset(m_item,0,sizeof(m_item));
 	memset(m_itemSplash,0,sizeof(m_itemSplash));
+	m_splashLastId=0;
 	m_clipXLow=-128;
 	m_clipXHigh=6272;
 	m_clipYLow=-128;
@@ -61,16 +62,18 @@ void CItem::OnMissItem(unsigned char itemType)
 
 void CItem::AddSplash(float ctrX,float ctrY)
 {
-	for (int i=0;i<ITEM_SPLASH_N_RECORD;i++)
-		if (m_itemSplash[i].flag==0)
-		{
-			m_itemSplash[i].flag=1;
-			m_itemSplash[i].ctrX=ctrX;
-			m_itemSplash[i].ctrY=ctrY;
-			m_itemSplash[i].radius=32.0f;
-			m_itemSplash[i].lastRadius=32.0f;
-			break;
-		}
+	// ReC98 th04/main/item/splash_u.cpp:22-40: ring cursor advances first; busy slot skips.
+	ITEM_SPLASH &splash = m_itemSplash[m_splashLastId];
+	m_splashLastId++;
+	if (m_splashLastId >= ITEM_SPLASH_N_RECORD)
+		m_splashLastId = 0;
+	if (splash.flag != 0)
+		return;
+	splash.flag = 1;
+	splash.ctrX = ctrX;
+	splash.ctrY = ctrY;
+	splash.radius = 32.0f;
+	splash.lastRadius = 32.0f;
 }
 
 void CItem::AddItem(float itemX,float itemY,unsigned char itemType,float velX,float velY,bool bSplash,bool bConvertInBomb)
@@ -92,6 +95,30 @@ void CItem::AddItem(float itemX,float itemY,unsigned char itemType,float velX,fl
 				AddSplash(itemX,itemY);
 			break;
 		}
+}
+
+void CItem::AddMissItems(float x,float y,int bigPowerIdx,int curPosArea,bool lastLife)
+{
+	// ReC98 th04/main/item/miss_add.asm:41-103: scan pool first; only draw RNG when a free slot is found.
+	static const float velX[3][5]={{0,12,24,36,48},{-24,-12,0,12,24},{0,-12,-24,-36,-48}};
+	static const float velY[3][5]={{-48,-56,-64,-72,-80},{-48,-56,-64,-56,-48},{-48,-56,-64,-72,-80}};
+	int dropped=0;
+	for (int s=0;s<ITEM_N_RECORD && dropped<5;s++)
+	{
+		if (m_item[s].flag!=0) continue;
+		unsigned char itemType = (dropped==bigPowerIdx) ? ITEM_BIGPOWER : (unsigned char)(original::Random() & 1);
+		if (lastLife) itemType = ITEM_FULLPOWER;
+		m_item[s].flag=1;
+		original::ItemSpawned();
+		m_item[s].curX=x;
+		m_item[s].curY=y;
+		m_item[s].velX=velX[curPosArea][dropped];
+		m_item[s].velY=velY[curPosArea][dropped];
+		m_item[s].itemType=itemType;
+		m_item[s].imgIdx=itemType+44;
+		m_item[s].bLastFrameInBomb=false;
+		dropped++;
+	}
 }
 
 void CItem::Step()
@@ -167,15 +194,22 @@ void CItem::Draw()
 	for (int i=0;i<ITEM_SPLASH_N_RECORD;i++)
 		if (m_itemSplash[i].flag==1)
 		{
+			// ReC98 th04/main/item/splashes_render.asm:23-47: integer vector2_at + arithmetic shift.
+			const float color[3] = {
+				m_pStage->m_pStageRes->m_palette[15*3]/255.0f,
+				m_pStage->m_pStageRes->m_palette[15*3+1]/255.0f,
+				m_pStage->m_pStageRes->m_palette[15*3+2]/255.0f
+			};
+			const int cx = (int)m_itemSplash[i].ctrX;
+			const int cy = (int)m_itemSplash[i].ctrY;
+			const int rad = (int)m_itemSplash[i].radius;
 			for (int j=0;j<256;j+=4) // TH04 item splash uses 64 dots
 			{
-				float drawX=m_itemSplash[i].ctrX+(float)cos(j/256.0f*2*PI)*m_itemSplash[i].radius;
-				float drawY=m_itemSplash[i].ctrY+(float)sin(j/256.0f*2*PI)*m_itemSplash[i].radius;
-				float color[3];
-				color[0]=m_pStage->m_pStageRes->m_palette[15*3]/255.0f;
-				color[1]=m_pStage->m_pStageRes->m_palette[15*3+1]/255.0f;
-				color[2]=m_pStage->m_pStageRes->m_palette[15*3+2]/255.0f;
-				m_pStage->m_pStageRes->DrawPoint(drawX,drawY,color[0],color[1],color[2]);
+				const int px = cx + original::math::X(j, rad);
+				const int py = cy + original::math::Y(j, rad);
+				if (px < 0 || px >= 384*16 || py < 0 || py >= 368*16)
+					continue;
+				m_pStage->m_pStageRes->DrawPoint(float((px>>4)*16), float((py>>4)*16), color[0], color[1], color[2]);
 			}
 		}
 	for (int i=0;i<ITEM_N_RECORD;i++)

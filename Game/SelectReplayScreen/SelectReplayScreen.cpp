@@ -145,13 +145,21 @@ void CSelectReplayScreen::StepEnterNameMode()
 			sprintf(repFileName,"%s%s/replay%02d.rpy",CGame::GVar().m_workingPath,
 													   CGame::GVar().m_replaySubDir,
 													   m_curPage*m_nFilePerPage+m_selectedSlot);
-			CGame::GVar().m_replay.SaveFile(repFileName);
-			memcpy(CGame::GVar().m_defaultReplayName,m_curEnterName,10);
-			CGame::GVar().SaveConfig();
-			m_bEnterNameMode=false;
+			// RPY-05: check SaveFile result; preserve slot and editing state on failure.
+			if (CGame::GVar().m_replay.SaveFile(repFileName))
+			{
+				m_statusError[0]=0;
+				memcpy(CGame::GVar().m_defaultReplayName,m_curEnterName,10);
+				CGame::GVar().SaveConfig();
+				m_bEnterNameMode=false;
 
-			CGame::s_pCurGame->m_soundEffect.PlaySound(14);
-			m_bCurPageRepFileExist[m_selectedSlot]=CReplay::GetRepFileInfo(&m_repInfo[m_selectedSlot],repFileName);
+				CGame::s_pCurGame->m_soundEffect.PlaySound(14);
+				m_bCurPageRepFileExist[m_selectedSlot]=CReplay::GetRepFileInfo(&m_repInfo[m_selectedSlot],repFileName);
+			}
+			else
+			{
+				snprintf(m_statusError,sizeof(m_statusError),"Failed to save replay slot %02d",m_curPage*m_nFilePerPage+m_selectedSlot);
+			}
 		}
 		else
 		{
@@ -263,20 +271,34 @@ int CSelectReplayScreen::Step()
 		if (m_bLoadMode)
 		{
 			CGame::s_pCurGame->m_soundEffect.PlaySound(11);
-			if (m_repInfo[m_curCursorPos].stageFlag[m_curCursorColPos]!=0)
+			// RPY-06: require valid cached slot, load into a temporary CReplay, and re-verify
+			// the selected stage flag & non-empty key stream before mutating global state.
+			if (m_bCurPageRepFileExist[m_curCursorPos] &&
+				m_repInfo[m_curCursorPos].infoRes==InfoRes_ValidReplay &&
+				m_repInfo[m_curCursorPos].stageFlag[m_curCursorColPos]!=0)
 			{
 				int fileIdx=m_curPage*m_nFilePerPage+m_curCursorPos;
 				char repFileName[1000];
 				sprintf(repFileName,"%s%s/replay%02d.rpy",CGame::GVar().m_workingPath,
 														   CGame::GVar().m_replaySubDir,
 														   fileIdx);
-				if (CGame::GVar().m_replay.LoadFile(repFileName))
+				CReplay candidate;
+				if (candidate.LoadFile(repFileName) &&
+					candidate.m_stageFlag[m_curCursorColPos]!=0 &&
+					!candidate.m_keyState[m_curCursorColPos].empty())
 				{
+					m_statusError[0]=0;
+					CGame::GVar().m_replay=std::move(candidate);
 					CGame::GVar().m_bReplayMode=true;
 					CGame::GVar().m_playStage=m_curCursorColPos;
 					CGame::GVar().OnBeginGame();
 					m_bQuit=true;
 					m_quitCode=SELECTREPLAYSCREEN_END_SELECTED_REPLAY;
+				}
+				else
+				{
+					m_bCurPageRepFileExist[m_curCursorPos]=CReplay::GetRepFileInfo(&m_repInfo[m_curCursorPos],repFileName);
+					snprintf(m_statusError,sizeof(m_statusError),"Replay slot %02d cannot play selected stage",fileIdx);
 				}
 			}
 		}
@@ -564,7 +586,12 @@ void CSelectReplayScreen::Draw()
 
 	CPC98Font::DrawString(desc1,100,52+2,440+2,0.2f,0.2f,0.2f,0.5f);
 	CPC98Font::DrawString(desc1,100,52,440,1,1,1);
-	if (m_bLoadMode)
+	if (m_statusError[0])
+	{
+		CPC98Font::DrawString(m_statusError,128,52+2,456+2,0.2f,0.0f,0.0f,0.8f);
+		CPC98Font::DrawString(m_statusError,128,52,456,1.0f,0.3f,0.3f);
+	}
+	else if (m_bLoadMode)
 	{
 		CPC98Font::DrawString(desc2,100,52+2,456+2,0.2f,0.2f,0.2f,0.5f);
 		CPC98Font::DrawString(desc2,100,52,456,1,1,1);

@@ -74,8 +74,13 @@ void CSparkEffect::Draw()
 	color[2]=m_pStage->m_pStageRes->m_palette[12*3+2]/255.0f;
 	for (int i=0;i<SPARK_EFFECT_N_RECORD;i++)
 		if (m_spark[i].flag==1)
+		{
+			// ReC98 th04/main/sparks.asm:62-70: integer pixel coordinates via arithmetic right shift.
+			const float drawX = float(((int)m_spark[i].curX >> 4) * 16);
+			const float drawY = float(((int)m_spark[i].curY >> 4) * 16);
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgSpark[m_spark[i].age%8],
-													  m_spark[i].curX,m_spark[i].curY,color[0],color[1],color[2]);
+													  drawX,drawY,color[0],color[1],color[2]);
+		}
 }
 
 }

@@ -27,6 +27,7 @@ protected:
 	float m_color[3]{}; // GAME=4 circles_color is shared by all live rings.
 public:
 	void Initialize();
+	void SetPaletteColor(int index);
 	void AddCircle(float ctrX,float ctrY,float colorR,float colorG,float colorB,bool bExpanding);
 	void Step();
 	void Draw();

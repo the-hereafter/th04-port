@@ -11,15 +11,8 @@ CMakeUserPresets.json
 *.dll
 *.pdb
 
-# Python caches
-__pycache__/
-*.pyc
-*.pyo
-
 # Local runtime saves, configs, replays, traces, and captures
 traces/
-录像输出/
-recorder_config.json
 *.jsonl
 th04_game.cfg
 th04_score.dat
@@ -31,15 +24,10 @@ APS.csv
 *.log
 
 # Original retail TH04 assets (not redistributed)
-GENSO/
 東方幻想.郷
 幻想郷ED.DAT
-MAIN.EXE
-OP.EXE
-MAINE.EXE
 MIKO.CFG
 GENSOU.SCR
-*.hdi
 
 # IDE & OS metadata
 .vscode/
@@ -47,3 +35,5 @@ GENSOU.SCR
 .idea/
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc

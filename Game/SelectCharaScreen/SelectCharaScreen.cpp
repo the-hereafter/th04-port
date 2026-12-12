@@ -76,7 +76,7 @@ void CSelectCharaScreen::Initialize()
         return;
     }
     m_chara = CharaAvailable(0) ? 0 : 1;
-    m_lastKey = op::Input::GetAllKeyState();
+    m_lastKey = op::MenuKeys();
 }
 
 bool CSelectCharaScreen::ShotAvailable(int chara, int shot) const
@@ -92,7 +92,7 @@ bool CSelectCharaScreen::CharaAvailable(int chara) const
 
 int CSelectCharaScreen::Step()
 {
-    const auto held = op::Input::GetAllKeyState();
+    const auto held = op::MenuKeys();
     const auto pressed = static_cast<unsigned short>(m_lastKey ? 0 : held);
     m_lastKey = held;
     if (m_quitCode) {
@@ -105,6 +105,9 @@ int CSelectCharaScreen::Step()
         ++m_practiceAge;
     } else if (m_flash) {
         m_flash = (std::max)(0, m_flash - 6); // palette_white_in(1)
+    } else if (m_syncDelay > 0) {
+        // ReC98 th04/m_char.cpp:501-503,542-544: two 1-frame VRAM page sync waits on cursor redraw.
+        --m_syncDelay;
     } else {
         ParseKey(pressed);
     }
@@ -113,40 +116,57 @@ int CSelectCharaScreen::Step()
 
 void CSelectCharaScreen::ParseKey(unsigned short key)
 {
-    if (op::Cancel(key)) {
-        m_flash = 0;
-        if (m_chooseShot) { m_chooseShot = false; m_fade = 0; }
-        else m_quitCode = SELECTCHARASCREEN_END_BACK;
-        return;
-    }
+    // ReC98 th04/m_char.cpp:490-545: process direction first, then confirm (returning early), then cancel.
     if (!m_chooseShot) {
         if (op::Input::LeftKey(key) || op::Input::RightKey(key)) {
             if (CharaAvailable(1 - m_chara)) m_chara = 1 - m_chara;
             op::Sound(1);
-        } else if (op::Confirm(key) && CharaAvailable(m_chara)) {
+            m_syncDelay = 2;
+        }
+        if (op::Confirm(key) && CharaAvailable(m_chara)) {
             op::Sound(11);
             m_shot = ShotAvailable(m_chara, 0) ? 0 : 1;
             m_chooseShot = true;
             m_flash = 100;
-        }
-    } else if (op::Input::UpKey(key) || op::Input::DownKey(key)) {
-        if (ShotAvailable(m_chara, 1 - m_shot)) m_shot = 1 - m_shot;
-        op::Sound(1);
-    } else if (op::Confirm(key) && ShotAvailable(m_chara, m_shot)) {
-        op::Sound(11);
-        auto& g = CGame::GVar();
-        g.m_playChara = m_chara;
-        g.m_playShotType = m_shot;
-        if (g.m_bPracticeMode) {
-            m_practiceSetup = true;
-            m_practiceAge = 0;
-            practice::OpenSetup(0);
-            m_flash = 0;
+            m_syncDelay = 0;
             return;
         }
-        g.OnBeginGame(); // Also applies the native Extra credit of 3 lives / 2 bombs.
-        m_flash = 0;
-        m_quitCode = SELECTCHARASCREEN_END_SELECTED_CHARA;
+        if (op::Cancel(key)) {
+            m_flash = 0;
+            m_syncDelay = 0;
+            m_quitCode = SELECTCHARASCREEN_END_BACK;
+        }
+    } else {
+        if (op::Input::UpKey(key) || op::Input::DownKey(key)) {
+            if (ShotAvailable(m_chara, 1 - m_shot)) m_shot = 1 - m_shot;
+            op::Sound(1);
+            m_syncDelay = 2;
+        }
+        if (op::Confirm(key) && ShotAvailable(m_chara, m_shot)) {
+            op::Sound(11);
+            auto& g = CGame::GVar();
+            g.m_playChara = m_chara;
+            g.m_playShotType = m_shot;
+            if (g.m_bPracticeMode) {
+                m_practiceSetup = true;
+                m_practiceAge = 0;
+                practice::OpenSetup(0);
+                m_flash = 0;
+                m_syncDelay = 0;
+                return;
+            }
+            g.OnBeginGame(); // Also applies the native Extra credit of 3 lives / 2 bombs.
+            m_flash = 0;
+            m_syncDelay = 0;
+            m_quitCode = SELECTCHARASCREEN_END_SELECTED_CHARA;
+            return;
+        }
+        if (op::Cancel(key)) {
+            m_flash = 0;
+            m_syncDelay = 0;
+            m_chooseShot = false;
+            m_fade = 0;
+        }
     }
 }
 

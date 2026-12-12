@@ -80,6 +80,8 @@ public:
 	void Step();
  void FinishFrame();
 	void Draw();
+	void StepTh04ThickLasers();
+	void DrawTh04ThickLasers();
 public:
 	CLaser(CStage *pStage);
 	~CLaser(void);

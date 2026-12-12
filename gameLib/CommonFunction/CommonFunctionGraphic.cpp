@@ -3,6 +3,10 @@
 #include "../../Game/Game.h"
 #include <math.h>
 #include <tchar.h>
+#include <vector>
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+#include "../../portable/Graphics.hpp"
+#endif
 #ifndef __EMSCRIPTEN__
 #include <atlimage.h>
 #endif
@@ -207,39 +211,90 @@ bool CCommonFunctionGraphic::LoadBinaryImageFile(C2DImage **pRet,unsigned char t
 #endif
 
 
+void CCommonFunctionGraphic::ApplyHardwarePaletteTone(int tone,int x,int yTop,int width,int height)
+{
+	if (tone==100 || width<=0 || height<=0 || !CGame::s_pCurGame) return;
+	if (tone<0) tone=0;
+	if (tone>200) tone=200;
+	const int winW=CGame::s_pCurGame->m_windowWidth;
+	const int winH=CGame::s_pCurGame->m_windowHeight;
+	if (x<0) { width+=x; x=0; }
+	if (yTop<0) { height+=yTop; yTop=0; }
+	if (x+width>winW) width=winW-x;
+	if (yTop+height>winH) height=winH-yTop;
+	if (width<=0 || height<=0) return;
+
+	if (tone==0 || tone==200) {
+		const float c=tone==200 ? 1.0f : 0.0f;
+		DrawRectangle(float(x),float(yTop),float(x+width-1),float(yTop+height-1),c,c,c,1.0f,true);
+		return;
+	}
+
+	// ReC98 libs/master.lib/palette_show.asm:55-112:
+	// Quantize each 8-bit channel to its upper 4 bits, apply integer
+	// tone scaling toward 0 (tone<100) or 15 (tone>100), and expand via PC-98 DAC.
+	unsigned char ramp[256];
+	for (int c=0;c<256;c++) {
+		const int c4=c>>4;
+		const int v4=(tone<100) ? ((c4*tone)/100) : (15-((15-c4)*(200-tone))/100);
+		const unsigned int dac=(static_cast<unsigned int>(v4)<<2)|(static_cast<unsigned int>(v4)>>2);
+		ramp[c]=static_cast<unsigned char>((dac<<2)|(dac>>4));
+	}
+	static std::vector<unsigned char> s_pixels;
+	static GLuint s_tex=0;
+	s_pixels.resize(static_cast<std::size_t>(width)*static_cast<std::size_t>(height)*4);
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+	web::graphics::Flush();
+#endif
+	const int glY=winH-(yTop+height);
+	glReadPixels(x,glY,width,height,GL_RGBA,GL_UNSIGNED_BYTE,s_pixels.data());
+	const std::size_t total=static_cast<std::size_t>(width)*static_cast<std::size_t>(height);
+	for (std::size_t i=0;i<total;i++) {
+		unsigned char* p=s_pixels.data()+i*4;
+		p[0]=ramp[p[0]];
+		p[1]=ramp[p[1]];
+		p[2]=ramp[p[2]];
+		p[3]=255;
+	}
+	if (!s_tex) glGenTextures(1,&s_tex);
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	glEnable(GL_TEXTURE_2D);
+	glBindTexture(GL_TEXTURE_2D,s_tex);
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,s_pixels.data());
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_POLYGON_STIPPLE);
+	glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+	glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	gluOrtho2D(0,winW,0,winH);
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glBegin(GL_QUADS);
+		glTexCoord2f(0,0); glVertex2f(float(x),float(glY));
+		glTexCoord2f(1,0); glVertex2f(float(x+width),float(glY));
+		glTexCoord2f(1,1); glVertex2f(float(x+width),float(glY+height));
+		glTexCoord2f(0,1); glVertex2f(float(x),float(glY+height));
+	glEnd();
+	glPopMatrix();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+	glPopAttrib();
+}
+
 void CCommonFunctionGraphic::ScreenFade(float fadeScale)
 {
-	if (fadeScale<0) fadeScale=0;
-	if (fadeScale>200) fadeScale=200;
-	glDisable(GL_TEXTURE_2D);
-	glDisable(GL_DEPTH_TEST);
-	glMatrixMode(GL_PROJECTION);
-	glPushMatrix();
-	glLoadIdentity();
-	glOrtho(0,1,0,1,-1,1);
-	glMatrixMode(GL_MODELVIEW);
-	glPushMatrix();
-	glLoadIdentity();
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-	float overlayColor;
-	if (fadeScale<100)
-		overlayColor=0;
-	else
-		overlayColor=1;
-	float overlayAlpha=fabs(fadeScale-100)/100;
-	glColor4f(overlayColor,overlayColor,overlayColor,overlayAlpha);
-	glBegin(GL_QUADS);
-		glVertex2f(-1,-1);
-		glVertex2f(2,-1);
-		glVertex2f(2,2);
-		glVertex2f(-1,2);
-	glEnd();
-
-	glMatrixMode(GL_MODELVIEW);
-	glPopMatrix();
-	glMatrixMode(GL_PROJECTION);
-	glPopMatrix();
+	if (!CGame::s_pCurGame) return;
+	const int tone=static_cast<int>(fadeScale+0.5f);
+	ApplyHardwarePaletteTone(tone,0,0,CGame::s_pCurGame->m_windowWidth,CGame::s_pCurGame->m_windowHeight);
 }
 
 void CCommonFunctionGraphic::DrawRectangle(float XLow,float YLow,float XHigh,float YHigh,

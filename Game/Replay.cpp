@@ -3,6 +3,11 @@
 #include <time.h>
 #include <cmath>
 #include <algorithm>
+#include <filesystem>
+#include <string>
+#ifndef __EMSCRIPTEN__
+#include <iostream>
+#endif
 #include "game.h"
 
 namespace th5w{
@@ -45,12 +50,20 @@ bool CReplay::Reset()
 	memset(m_stageScore,0,sizeof(m_stageScore));
 	memset(m_randSeed,0,sizeof(m_randSeed));
 	for (int i=0;i<7;i++)
-        {m_keyState[i].clear();m_touchMotion[i].clear();}
+        {m_keyState[i].clear();m_touchMotion[i].clear();m_stageCarry[i]=StageCarryState();}
 
 	memset(m_playerName,0,sizeof(m_playerName));
 
 	m_opIdx=0;
 	return true;
+}
+
+bool CReplay::HasRecordedStage() const
+{
+	for (int i=0;i<7;i++)
+		if (m_stageFlag[i]!=0 && !m_keyState[i].empty())
+			return true;
+	return false;
 }
 
 bool CReplay::GetRepFileInfo(REPLAY_BRIEF_INFO* pOut, const char *fileName)
@@ -96,9 +109,13 @@ bool CReplay::GetRepFileInfo(REPLAY_BRIEF_INFO* pOut, const char *fileName)
 
 bool CReplay::SaveFile(const char *fileName)
 {
+ if(!fileName||!*fileName)return false;
+ if(!HasRecordedStage())return false;
  if(m_practiceConfig.mode&&(!m_bPracticeMode||!m_practiceConfig.ValidReplay(m_playDifficulty)))return false;
-#define FAIL_CLOSE_RETURN(x) if (x) {fclose(fp);return false;}
-	FILE *fp=fopen(fileName,"wb");
+ std::string tmpPath(fileName);
+ tmpPath+=".tmp";
+#define FAIL_CLOSE_RETURN(x) if (x) {fclose(fp);remove(tmpPath.c_str());return false;}
+	FILE *fp=fopen(tmpPath.c_str(),"wb");
 	if (fp==NULL)
 		return false;
 
@@ -174,14 +191,52 @@ bool CReplay::SaveFile(const char *fileName)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
   FAIL_CLOSE_RETURN(fwrite(&shot,4,1,fp)!=1)
  }
-	fclose(fp);
+ bool hasCarry=false;
+ for(int i=0;i<7;i++) if(m_stageCarry[i].valid) hasCarry=true;
+ if(hasCarry){
+  const unsigned int version=1;
+  FAIL_CLOSE_RETURN(fwrite("TCR4",1,4,fp)!=4)
+  FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
+  for(int i=0;i<7;i++){
+   const auto& c=m_stageCarry[i];
+   FAIL_CLOSE_RETURN(fwrite(&c.valid,1,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.bulletTemplateAngle,1,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.midbossExplodeAngle,1,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.flags,1,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.liveSeed,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.shotHitCounter,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.sparkRingOffset,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.itemMissRankProgress,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.extendsGained,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.homingX,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.homingY,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.optionX,4,1,fp)!=1)
+   FAIL_CLOSE_RETURN(fwrite(&c.optionY,4,1,fp)!=1)
+  }
+ }
+	const bool flushOk=(fflush(fp)==0);
+	const bool closeOk=(fclose(fp)==0);
+	if (!flushOk || !closeOk) {
+		remove(tmpPath.c_str());
+		return false;
+	}
+	std::error_code ec;
+	if (std::filesystem::is_directory(fileName, ec)) {
+		remove(tmpPath.c_str());
+		return false;
+	}
+	std::filesystem::rename(tmpPath, fileName, ec);
+	if (ec) {
+		remove(tmpPath.c_str());
+		return false;
+	}
 	return true;
 #undef FAIL_CLOSE_RETURN
 }
 
 bool CReplay::LoadFile(const char *fileName)
 {
- for(int stage=0;stage<7;stage++){m_keyState[stage].clear();m_touchMotion[stage].clear();}
+ for(int stage=0;stage<7;stage++){m_keyState[stage].clear();m_touchMotion[stage].clear();m_stageCarry[stage]=StageCarryState();}
  m_playShotType=0;
  m_turboMode=true;
  m_combatRevision=original::LegacyCombat;
@@ -226,9 +281,15 @@ bool CReplay::LoadFile(const char *fileName)
 	FAIL_CLOSE_RETURN(fread(m_stageScore,4,7,fp)!=7)
 
 	FAIL_CLOSE_RETURN(fread(m_randSeed,4,7,fp)!=7)
+	// RPY-06: validate core metadata symmetrically for both normal and TPC5 replays.
+	FAIL_CLOSE_RETURN(m_playDifficulty<0||m_playDifficulty>4||m_playChara<0||m_playChara>3)
+	bool anyStage=false;
 	for (int i=0;i<7;i++)
+	{
+		FAIL_CLOSE_RETURN(m_stageFlag[i]>2)
 		if (m_stageFlag[i]!=0)
 		{
+			anyStage=true;
 			int nkey;
 			FAIL_CLOSE_RETURN(fread(&nkey,4,1,fp)!=1)
 			FAIL_CLOSE_RETURN(nkey<0||nkey>10000000)
@@ -237,6 +298,8 @@ bool CReplay::LoadFile(const char *fileName)
 			m_keyState[i].resize(nkey);
 			FAIL_CLOSE_RETURN(fread(m_keyState[i].data(),2,nkey,fp)!=nkey)
 		}
+	}
+	FAIL_CLOSE_RETURN(!anyStage)
  if(replayVersion!=CGame::GVar().m_gameVersion){
   char sig[4];unsigned int version=0,size=0;
   FAIL_CLOSE_RETURN(fread(sig,1,4,fp)!=4||memcmp(sig,"TPC5",4)!=0)
@@ -250,11 +313,11 @@ bool CReplay::LoadFile(const char *fileName)
   FAIL_CLOSE_RETURN((m_practiceConfig.stage==6)!=(m_playDifficulty==4))
  }
  for(auto& motion:m_touchMotion)motion.clear();
- bool seenSpeed=false,seenTouch=false,seenShot=false;
+ bool seenSpeed=false,seenTouch=false,seenShot=false,seenCarry=false;
  while(true){const int first=fgetc(fp);if(first==EOF)break;char sig[4]={char(first),0,0,0};unsigned int version=0;
   FAIL_CLOSE_RETURN(fread(sig+1,1,3,fp)!=3||fread(&version,4,1,fp)!=1)
   if(!memcmp(sig,"TSH5",4)){
-   FAIL_CLOSE_RETURN(m_combatRevision!=original::LegacyCombat||seenSpeed||seenTouch||seenShot||
+   FAIL_CLOSE_RETURN(m_combatRevision!=original::LegacyCombat||seenSpeed||seenTouch||seenShot||seenCarry||
      version<original::OriginalPlayerShots||version>original::OriginalBombAndRage)
    m_combatRevision=version;
    if(version>=original::OriginalMotion){
@@ -263,15 +326,27 @@ bool CReplay::LoadFile(const char *fileName)
    }
   }
   else if(version!=1){FAIL_CLOSE_RETURN(true)}
-  else if(!memcmp(sig,"TSP5",4)){unsigned int mode=0;FAIL_CLOSE_RETURN(seenSpeed||seenTouch||seenShot||fread(&mode,4,1,fp)!=1||mode>1) m_turboMode=mode!=0;seenSpeed=true;}
-  else if(!memcmp(sig,"TCH5",4)){FAIL_CLOSE_RETURN(seenTouch||seenShot)seenTouch=true;
+  else if(!memcmp(sig,"TSP5",4)){unsigned int mode=0;FAIL_CLOSE_RETURN(seenSpeed||seenTouch||seenShot||seenCarry||fread(&mode,4,1,fp)!=1||mode>1) m_turboMode=mode!=0;seenSpeed=true;}
+  else if(!memcmp(sig,"TCH5",4)){FAIL_CLOSE_RETURN(seenTouch||seenShot||seenCarry)seenTouch=true;
    for(int stage=0;stage<7;stage++){unsigned int count=0;FAIL_CLOSE_RETURN(fread(&count,4,1,fp)!=1||count>m_keyState[stage].size())
     auto& samples=m_touchMotion[stage];samples.resize(count);unsigned int previous=0;
     for(unsigned int i=0;i<count;i++){auto& s=samples[i];FAIL_CLOSE_RETURN(fread(&s.frame,4,1,fp)!=1||fread(&s.x,4,1,fp)!=1||fread(&s.y,4,1,fp)!=1)
      FAIL_CLOSE_RETURN(s.frame>=m_keyState[stage].size()||(i&&s.frame<=previous)||!std::isfinite(s.x)||!std::isfinite(s.y)||fabs(s.x)>8192||fabs(s.y)>8192)previous=s.frame;}
    }
   }
-  else if(!memcmp(sig,"TST4",4)){unsigned int shot=0;FAIL_CLOSE_RETURN(seenShot||fread(&shot,4,1,fp)!=1||shot>1) m_playShotType=(int)shot;seenShot=true;}
+  else if(!memcmp(sig,"TST4",4)){unsigned int shot=0;FAIL_CLOSE_RETURN(seenShot||seenCarry||fread(&shot,4,1,fp)!=1||shot>1) m_playShotType=(int)shot;seenShot=true;}
+  else if(!memcmp(sig,"TCR4",4)){FAIL_CLOSE_RETURN(seenCarry) seenCarry=true;
+   for(int stage=0;stage<7;stage++){
+    auto& c=m_stageCarry[stage];
+    FAIL_CLOSE_RETURN(fread(&c.valid,1,1,fp)!=1||fread(&c.bulletTemplateAngle,1,1,fp)!=1||
+                      fread(&c.midbossExplodeAngle,1,1,fp)!=1||fread(&c.flags,1,1,fp)!=1||
+                      fread(&c.liveSeed,4,1,fp)!=1||fread(&c.shotHitCounter,4,1,fp)!=1||
+                      fread(&c.sparkRingOffset,4,1,fp)!=1||fread(&c.itemMissRankProgress,4,1,fp)!=1||
+                      fread(&c.extendsGained,4,1,fp)!=1||fread(&c.homingX,4,1,fp)!=1||
+                      fread(&c.homingY,4,1,fp)!=1||fread(&c.optionX,4,1,fp)!=1||fread(&c.optionY,4,1,fp)!=1)
+    FAIL_CLOSE_RETURN(c.valid>1||c.flags>7||!std::isfinite(c.homingX)||!std::isfinite(c.homingY)||!std::isfinite(c.optionX)||!std::isfinite(c.optionY))
+   }
+  }
   else{FAIL_CLOSE_RETURN(true)}
  }
 	fclose(fp);
@@ -317,8 +392,16 @@ bool CReplay::CloseStage(bool bCleared)
 		return false;
 	if (!m_bOpRead)
 	{
-		m_stageFlag[m_opStage]=bCleared?2:1;
-		m_stageScore[m_opStage]=CGame::GVar().m_curScore;
+		// RPY-04: do not mark a stage with 0 recorded input frames as playable.
+		if (!m_keyState[m_opStage].empty())
+		{
+			m_stageFlag[m_opStage]=bCleared?2:1;
+			m_stageScore[m_opStage]=CGame::GVar().m_curScore;
+		}
+		else
+		{
+			m_stageFlag[m_opStage]=0;
+		}
 	}
 	m_opStage=-1;
 	return true;

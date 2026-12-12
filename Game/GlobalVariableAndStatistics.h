@@ -39,6 +39,7 @@ public:
 	int m_initDifficulty;
 	int m_bgmMode; // 0=off, 1=FM26 (.M26), 2=FM86 (.M86)
 	int m_seMode;  // 0=off, 1=FM (MIKO.EFC), 2=beep
+	int m_activeSeMode=1; // Runtime SE mode (ReC98 TH04 Options OC_SE does not immediately reload).
  bool m_turboMode; // Saved option: true = Turbo, false = native bullet-dependent Slow.
  bool m_runTurboMode; // Fixed for this run, restored from replay when playing back.
 
@@ -49,11 +50,11 @@ public:
 
 	void LoadConfig();
 	void LoadProgramConfig();
-	void SaveConfig();
+	bool SaveConfig();
 	void OnClear();
 	unsigned char m_practiceUnlocked[4][4];
 	void LoadPracticeProgress();
-	void SavePracticeProgress();
+	bool SavePracticeProgress();
 	void OnStageEnter();
 	bool PracticeStageUnlocked(int stage) const;
 
@@ -62,7 +63,7 @@ public:
 	int m_highScore[4][5][10];
 	unsigned char m_highScoreFlag[4][5][10];
 	void LoadHighScore();
-	void SaveHighScore();
+	bool SaveHighScore();
 
 public:
 /* --------------variables above this line should not be accessed during game-------------- */
@@ -98,6 +99,7 @@ public:
  int m_extendsGained=0;
 	int m_curHighScore;
 	int m_nContinueUsed;
+	unsigned char m_midbossExplodeAngle=0; // ReC98 angle_23212 persists across midbosses in a run.
 
 	//constant during game
 	int m_nContinueLimit;
@@ -108,8 +110,12 @@ public:
 	int m_nLifeOnContinue;
 	int m_nBombOnMiss;
 	int m_randomSeed[7];
+	unsigned int m_titleRandSeed = 0; // ReC98 resident->rand incremented per title loop iteration.
+	bool m_scoreSegmentValid[2][5] = {};
 
 	bool m_bCanSaveReplay;
+	bool m_bDebugSession = false; // CLI --stage / ending preview: never persist progress, scores or config.
+	bool m_bDebugWarped = false;  // CLI --warp > 0: cannot be saved as a normal replay.
 
 //environment
 	char m_workingPath[1000];

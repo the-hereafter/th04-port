@@ -70,9 +70,7 @@ protected:
 	bool m_bombScrollFrozen=false,m_bombPaletteSaved=false;
 	unsigned char m_bombPalette14[3]{};
 	struct BombStar { int x,y,speed; };
-	struct BombCircle { int x,y,age; };
 	BombStar m_bombStars[48]{};
-	BombCircle m_bombCircles[16]{};
 	void InitBombStars(bool marisa);
 	void StepBombStars(bool marisa);
 	void AddBombCircle(int x,int y);
@@ -108,6 +106,10 @@ public:
 	virtual void Draw();
 	virtual void StepBomb();
 	virtual void DrawBomb();
+	int GetBombPaletteTone() const;
+	bool BombHidesBackground() const { return m_bombDrawFrame>=48 && m_bombDrawFrame<176; }
+	void SetCarriedOptionPos(float x,float y) { m_optionX=x; m_optionY=y; m_optionValid=true; }
+	bool HasValidOptionPos() const { return m_optionValid; }
 	virtual int GetBombDamage(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss);
 	virtual bool TestCrash(float testX,float testY, float testHalfWidth,float testHalfHeight);
 	__forceinline float AngleToChara(float srcX,float srcY,bool originalAngle=false)

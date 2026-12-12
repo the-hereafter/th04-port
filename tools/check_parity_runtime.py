@@ -21,18 +21,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--exe', required=True, type=Path)
     p.add_argument('--work', required=True, type=Path)
-    p.add_argument('--assets', type=Path, default=None, help='Path to retail TH04 GENSO directory (optional if auto-discovered)')
-    p.add_argument('--golden', type=Path, default=None, help='Optional golden DOSBox-X trace for post-init restoration check')
-    p.add_argument('--existing-replay', type=Path, help='Also smoke-load an existing replay (first recorded stage)')
+    p.add_argument('--golden', type=Path, default=Path(__file__).resolve().parents[1] / 'traces/th04_live_20261207_130151.jsonl')
+    p.add_argument('--existing-replay', type=Path, help='Also smoke-load an existing replay (first recorded stage)' )
     a = p.parse_args()
     exe, work = a.exe.resolve(), a.work.resolve()
-    assets_args = ['--assets', str(a.assets.resolve())] if a.assets else []
     out = work / 'parity_checks'
-    out.mkdir(parents=True, exist_ok=True)
+    out.mkdir(exist_ok=True)
 
     def run(name, args, frames, codes=(0,)):
         trace = out / (name + '.jsonl')
-        command = [str(exe), *assets_args, *map(str, args), '--smoke-frames', str(frames), '--dump-trace', str(trace)]
+        command = [str(exe), *map(str, args), '--smoke-frames', str(frames), '--dump-trace', str(trace)]
         r = subprocess.run(command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         (out / (name + '.log')).write_bytes(r.stdout)
         assert r.returncode in codes, (name, r.returncode, r.stdout.decode(errors='replace'))
@@ -92,13 +90,12 @@ def main():
     denied.unlink(missing_ok=True)
     run('denied_demo_save', ['--demo', 1, '--save-replay', denied], 200, codes=(1,))
     assert not denied.exists()
-    if a.golden and a.golden.is_file():
-        # Constructors may use IRand, but must not perturb a captured post-init state.
-        from diff_trace import golden_segments
-        golden = golden_segments(a.golden.resolve())[4]['init']
-        restored = run('trace_restore', ['--replay-trace', a.golden.resolve(), '--segment', 4], 32, codes=(2,))[0]
-        for k in ('px', 'py', 'power', 'score', 'score_delta', 'lcg_seed', 'ring_p', 'ring_crc32', 'lives', 'bombs'):
-            assert restored[k] == golden[k], (k, restored[k], golden[k])
+    # Constructors may use IRand, but must not perturb a captured post-init state.
+    from diff_trace import golden_segments
+    golden = golden_segments(a.golden.resolve())[4]['init']
+    restored = run('trace_restore', ['--replay-trace', a.golden.resolve(), '--segment', 4], 32, codes=(2,))[0]
+    for k in ('px', 'py', 'power', 'score', 'score_delta', 'lcg_seed', 'ring_p', 'ring_crc32', 'lives', 'bombs'):
+        assert restored[k] == golden[k], (k, restored[k], golden[k])
     if a.existing_replay:
         old = a.existing_replay.resolve()
         stage = next(i for i, flag in enumerate(old.read_bytes()[53:60]) if flag)

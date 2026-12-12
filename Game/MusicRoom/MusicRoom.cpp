@@ -8,6 +8,11 @@ constexpr int QuitRow = MusicTrackCount + 1; // The line at MusicTrackCount is b
 constexpr int TrackY(int row) { return 8 + 16 * row; }
 constexpr int Selected = 3, Unselected = 5, CommentColor = 7;
 int LastTrack = 0; // ReC98's track_playing survives re-entering this menu.
+// ReC98 th02/op/m_music.cpp:362,383: polygon state and master.lib PRNG persist across entries.
+bool PersistentPolygonsReady = false;
+unsigned PersistentRandomState = 0x5a17;
+struct PersistentPolygon { int x, y16, vx, vy16, angle, turn; };
+std::array<PersistentPolygon, 16> PersistentPolygons{};
 }
 
 CMusicRoom::~CMusicRoom()
@@ -33,10 +38,22 @@ bool CMusicRoom::Initialize()
     m_background = background.Image(m_palette);
     m_polygonBackground = background.Image(m_palette, 1); // Set the B-plane bit only.
     if (!m_background || !m_polygonBackground) return false;
-    for (auto& p : m_polygons) ResetPolygon(p, true);
-    m_lastKey = op::Input::GetAllKeyState();
+    if (!PersistentPolygonsReady) {
+        for (int i = 0; i < int(m_polygons.size()); ++i) {
+            ResetPolygon(m_polygons[i], true);
+            PersistentPolygons[i] = {m_polygons[i].x, m_polygons[i].y16, m_polygons[i].vx,
+                                     m_polygons[i].vy16, m_polygons[i].angle, m_polygons[i].turn};
+        }
+        PersistentPolygonsReady = true;
+    } else {
+        for (int i = 0; i < int(m_polygons.size()); ++i)
+            m_polygons[i] = {PersistentPolygons[i].x, PersistentPolygons[i].y16, PersistentPolygons[i].vx,
+                             PersistentPolygons[i].vy16, PersistentPolygons[i].angle, PersistentPolygons[i].turn};
+    }
+    m_lastKey = op::MenuKeys();
     CGame::s_pCurGame->m_fpsLimit = 56;
     m_selection = LastTrack;
+    m_commentFadeStep = 8; // Direct show on entry; fade-in plays only on track switch.
     LoadComment(LastTrack); // Entry keeps the current OP BGM; no song reload.
     return true;
 }
@@ -58,10 +75,20 @@ void CMusicRoom::LoadComment(int track)
     }
 }
 
+void CMusicRoom::StartTrackSwitch(int track)
+{
+    // ReC98 th02/op/m_music.cpp:956-982: request KAJA_SONG_FADE(32), run the
+    // 4-stage comment fade-in, then load and play the new track.
+    LastTrack = track;
+    LoadComment(track);
+    if (CGame::GVar().m_bgmMode) CPMDPlayer::FadeOut(32);
+    m_pendingTrack = track;
+    m_commentFadeStep = 0;
+}
+
 void CMusicRoom::Play(int track)
 {
     LastTrack = track;
-    LoadComment(track);
     auto& dat = CGame::s_pCurGame->m_th5Dat1;
     m_playFailed = false;
     const int mode = CGame::GVar().m_bgmMode;
@@ -87,23 +114,27 @@ void CMusicRoom::Input(unsigned short held)
 {
     const auto key = static_cast<unsigned short>(m_lastKey ? 0 : held);
     m_lastKey = held;
+    // ReC98 th02/op/m_music.cpp:857-1008: evaluate Up, Down, Confirm, Cancel sequentially.
+    if (op::Input::UpKey(key)) {
+        m_selection = m_selection == 0 ? QuitRow : m_selection == QuitRow ? MusicTrackCount - 1 : m_selection - 1;
+    }
+    if (op::Input::DownKey(key)) {
+        m_selection = m_selection == QuitRow ? 0 : m_selection == MusicTrackCount - 1 ? QuitRow : m_selection + 1;
+    }
+    if (op::Confirm(key)) {
+        if (m_selection == QuitRow) m_quit = true;
+        else StartTrackSwitch(m_selection);
+    }
     if (op::Cancel(key)) {
         m_quit = true;
-    } else if (op::Input::UpKey(key)) {
-        m_selection = m_selection == 0 ? QuitRow : m_selection == QuitRow ? MusicTrackCount - 1 : m_selection - 1;
-    } else if (op::Input::DownKey(key)) {
-        m_selection = m_selection == QuitRow ? 0 : m_selection == MusicTrackCount - 1 ? QuitRow : m_selection + 1;
-    } else if (op::Confirm(key)) {
-        if (m_selection == QuitRow) m_quit = true;
-        else Play(m_selection);
     }
 }
 
 unsigned CMusicRoom::Random()
 {
-    // Display-only randomness must not affect the gameplay RNG.
-    m_randomState = m_randomState * 1664525u + 1013904223u;
-    return m_randomState >> 16;
+    // ReC98 libs/master.lib/random.asm:47: master.lib 15-bit LCG (0x015A4E35, +1).
+    PersistentRandomState = PersistentRandomState * 0x015A4E35u + 1u;
+    return (PersistentRandomState >> 16) & 0x7FFFu;
 }
 
 void CMusicRoom::ResetPolygon(Polygon& p, bool initial)
@@ -120,22 +151,37 @@ void CMusicRoom::ResetPolygon(Polygon& p, bool initial)
 
 int CMusicRoom::Step()
 {
-    const auto held = op::Input::GetAllKeyState();
+    const auto held = op::MenuKeys();
     // Native exit keeps animating until the exit key has been released.
     if (m_quit && (m_fade < 100 || !held)) {
+        if (!m_exitFadeRequested) {
+            // ReC98 th02/op/m_music.cpp:1020-1040: request KAJA_SONG_FADE(16) on exit after key release.
+            m_exitFadeRequested = true;
+            if (CGame::GVar().m_bgmMode) CPMDPlayer::FadeOut(16);
+        }
         m_fade = (std::max)(0, m_fade - 6); // palette_black_out(1)
         if (m_fade) return 0;
         // SchemeSwitcher returns through Initialize(false, 5, true), which
         // restores OP once. Do not restart it a second time here.
         return 1;
     }
-    if (!m_quit) Input(held);
-    for (auto& p : m_polygons) {
+    if (!m_quit && m_commentFadeStep >= 8) Input(held);
+    if (m_commentFadeStep < 8) {
+        ++m_commentFadeStep;
+        if (m_commentFadeStep >= 8 && m_pendingTrack >= 0) {
+            const int track = m_pendingTrack;
+            m_pendingTrack = -1;
+            Play(track);
+        }
+    }
+    for (int i = 0; i < int(m_polygons.size()); ++i) {
+        auto& p = m_polygons[i];
         p.x += p.vx;
         p.y16 += p.vy16;
         p.angle = (p.angle + p.turn) & 255;
         if (p.x <= 0 || p.x >= 639) p.vx = -p.vx;
         if (p.y16 >= 500 * 16) ResetPolygon(p, false);
+        PersistentPolygons[i] = {p.x, p.y16, p.vx, p.vy16, p.angle, p.turn};
     }
     return 0;
 }
@@ -197,8 +243,15 @@ void CMusicRoom::Draw()
     for (int i = 0; i < MusicTrackCount; ++i)
         op::BoldText(MusicTracks[i].title, 16, TrackY(i), m_palette, i == m_selection ? Selected : Unselected);
     op::BoldText(MusicQuit, 16, TrackY(QuitRow), m_palette, m_selection == QuitRow ? Selected : Unselected);
+    op::Palette commentPalette = m_palette;
+    if (m_commentFadeStep < 8) {
+        const int stage = m_commentFadeStep / 2 + 1; // 1..4 for FX_MASK..FX_MASK_END
+        for (int c = 0; c < 3; ++c)
+            commentPalette[CommentColor * 3 + c] = static_cast<unsigned char>(
+                m_palette[CommentColor * 3 + c] * stage / 5);
+    }
     for (int i = 0; i < CommentLines; ++i)
-        op::BoldText(m_comment[i], 320, 64 + 16 * i, m_palette, CommentColor);
+        op::BoldText(m_comment[i], 320, 64 + 16 * i, commentPalette, CommentColor);
     if (m_playFailed) op::Text("Music playback failed", 320, 48, m_palette, CommentColor);
     CCommonFunctionGraphic::ScreenFade(float(m_fade));
     glDisable(GL_SCISSOR_TEST);

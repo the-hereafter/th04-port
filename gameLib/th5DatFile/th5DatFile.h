@@ -21,12 +21,14 @@ protected:
 	vector<int> m_childFileLength;
 	vector<string> m_childFileName;
 	vector<int> m_childFilePointer;
+	bool m_allowLooseFallback=true;
 
 protected:
 	static void DecodeFileTable(unsigned char *pFileTable,unsigned short fileTableLen,unsigned char fileTableKey);
 	bool DecodeSingleFile(unsigned char *controlBlock,int curFileIdx,FILE *fpParent);
 public:
 	bool LoadFile(const char *fileName);
+	void SetAllowLooseFallback(bool allow) { m_allowLooseFallback=allow; }
 	void Reset();
 
 	int NFile();

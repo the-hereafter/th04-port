@@ -23,6 +23,7 @@ float PatternOffsetY(float angle,float radius){
 }
 RunStats& Stats(){return stats;}
 void BeginTimingFrame(){frameDelay=1;}
+void RequestSlowdown(int factor){if(frameDelay<factor)frameDelay=factor;}
 int FrameDelay(){return frameDelay;}
 void BulletSlowdown(int bullets,int frame,int difficulty,int playperf){
  // ReC98 th04/main/bullet/update.cpp (GAME=4): threshold = 24 + playperf + rank * 8.
@@ -31,8 +32,10 @@ void BulletSlowdown(int bullets,int frame,int difficulty,int playperf){
 void BeginRun(){if(!demo.active)demo.number=0;stats=RunStats();const auto& g=CGame::GVar();stats.initialLives=g.m_nCurLife;stats.initialBombs=g.m_nCurBomb;stats.difficulty=g.m_playDifficulty;stats.stage=g.m_playStage;stats.turbo=g.m_runTurboMode;BeginTimingFrame();}
 void Frame(bool scrolling,int score){++stats.frames;if(scrolling)++stats.stdFrames;stats.highestScore=(std::max)(stats.highestScore,score*10);stats.pendingFrame=true;}
 void PausedFrame(){++stats.frames;++stats.slowFrames;stats.pendingFrame=false;}
-void RenderTiming(bool slow){if(stats.pendingFrame&&(slow||frameDelay>1))++stats.slowFrames;stats.pendingFrame=false;}
-void EndStage(int stage,int score,bool clear){stats.stage=stage;stats.finalScore=score*10;stats.highestScore=(std::max)(stats.highestScore,stats.finalScore);if(stage<6)stats.stageScores[stage]=stats.finalScore;const auto& g=CGame::GVar();const bool stage5End=clear&&stage==4&&(g.m_playDifficulty==0||g.m_nContinueUsed>0);if(clear&&(stage>=5||stage5End)){stats.endSequence=stage==6?1:((stage5End||g.m_nContinueUsed)?2:3);stats.complete=true;}}
+// ReC98 th04_main.asm:404-419 & slowdown.cpp: only increment slow_frames when
+// elapsed VSyncs reached slowdown_factor BEFORE waiting, not merely because factor>1.
+void RenderTiming(bool slow){if(stats.pendingFrame&&slow)++stats.slowFrames;stats.pendingFrame=false;}
+void EndStage(int stage,int score,bool clear,bool allMissed){stats.stage=stage;stats.finalScore=score*10;stats.highestScore=(std::max)(stats.highestScore,stats.finalScore);if(stage<6)stats.stageScores[stage]=stats.finalScore;const auto& g=CGame::GVar();const bool stage5End=clear&&stage==4&&(g.m_playDifficulty==0||g.m_nContinueUsed>0);if(allMissed && stage==5){stats.endSequence=2;stats.complete=true;}else if(clear&&(stage>=5||stage5End)){stats.endSequence=stage==6?1:((stage5End||g.m_nContinueUsed)?2:3);stats.complete=true;}}
 void ItemSpawned(){++stats.itemsSpawned;}void ItemCollected(bool point,bool maxPoint){++stats.itemsCollected;if(point)++stats.points;if(maxPoint)++stats.maxPoints;}
 void EnemyGone(bool killed){++stats.enemiesGone;if(killed)++stats.enemiesKilled;}void Miss(){++stats.misses;}void Bomb(){++stats.bombs;}
 Verdict Evaluate(const RunStats& s){
@@ -45,8 +48,10 @@ Verdict Evaluate(const RunStats& s){
  const int lives=(std::max)(0,(std::min)(5,s.initialLives-1));const int liveBonus[]={2500,2000,1500,1000,500,0};
  uint32_t spirit=uint32_t(liveBonus[lives]+(s.initialBombs==0?2500:s.initialBombs==1?1500:0)+(s.turbo?2000:0));
  if(s.graze>0)spirit+=uint16_t(s.graze*2);
- const uint32_t missSpan=(1000000u-v.fractions[2])/100u;
- if(missSpan>0)spirit+=uint32_t(std::rand())%missSpan;
+ const uint32_t missSpan=s.itemsSpawned==s.itemsCollected?0u:(1000000u-v.fractions[2])/100u;
+ // ReC98 th04_maine.asm:1097-1099,1200-1209: seed master.lib PRNG from resident->rand
+ demo.seed=CGame::GVar().m_titleRandSeed;
+ if(missSpan>0)spirit+=uint32_t(IRandom())%missSpan;
  v.fractions[4]=(std::min)(1000000u,spirit*100u);
  v.fractions[5]=Fraction(uint16_t(s.frames/10),uint16_t(s.slowFrames/10));
  int skill=int((v.fractions[0]+v.fractions[1]+v.fractions[2]+v.fractions[3]+v.fractions[4]+v.fractions[5])/5u);
@@ -99,6 +104,13 @@ void ResetStageRng(uint32_t seed){
  for(int i=255;i>=0;i--)demo.ring[i]=static_cast<unsigned char>(IRandom());
  demo.ringIndex=0;demo.itemDropIndex=static_cast<unsigned char>(IRandom()&15);
 }
+void RefillStageRngFromLivePrng(){
+ // ReC98 th04_main.asm:320-325,943: sequential stage advance continues live PRNG
+ // state into randring_fill without reseeding from the initial stage seed array.
+ if(traceRngActive)return;
+ for(int i=255;i>=0;i--)demo.ring[i]=static_cast<unsigned char>(IRandom());
+ demo.ringIndex=0;demo.itemDropIndex=static_cast<unsigned char>(IRandom()&15);
+}
 void StopDemo(bool reset){demo.active=false;demo.data.clear();demo.index=0;demo.extraPart2=false;if(reset)demo.number=0;}
 bool StartDemo(bool extra){
  // ReC98 th04/op/start.cpp + th04/main/demo.cpp:
@@ -137,19 +149,24 @@ bool StartDemo(bool extra){
  ResetStageRng(318);
  return true;
 }
-bool DemoInput(unsigned short live,unsigned short& input){
+bool DemoInput(unsigned short live,unsigned short& input,int stageFrame){
  if(!demo.active)return false;
- // ReC98 th04/main/demo.cpp: in TH04, pressing any key or reaching DEMO_N-4 ends playback.
- if(live!=0||demo.index>=demo.frames-4)return false;
- input=demo.data[demo.index]|(demo.data[demo.frames+demo.index]?64:0);
- ++demo.index;
+ // ReC98 th04/main/demo.cpp:46-53 & hardware/input_s.asm:142-150:
+ // key_det excludes Shift (0x40) and Ctrl (0x80); index DemoBuf by stage_frame.
+ const unsigned short det=live&static_cast<unsigned short>(~0xC0);
+ const int idx=(stageFrame>=0)?stageFrame:demo.index;
+ if(det!=0||idx>=demo.frames-4)return false;
+ input=demo.data[idx]|(demo.data[demo.frames+idx]?64:0);
+ demo.index=idx+1;
  return true;
 }
 void DemoDialogueEnded(){if(demo.active&&demo.number==5&&!demo.extraPart2){ReadDemo(5);demo.index=0;demo.extraPart2=true;}}
 // Flat JSONL reader for the recorder schema, not a general JSON parser.
 namespace {
 TraceStart trace;
-bool traceReplay=false;
+bool traceReplay=false,liveMirror=false;
+int liveBody=-1;
+TraceInput liveInput;
 std::ofstream traceDump;
 std::string Value(const std::string& line,const char* key,bool required=true){
  const std::string token=std::string("\"")+key+"\"";
@@ -193,6 +210,18 @@ void LoadTrace(const char* path,int segment,int playperf,int turbo){
   }
  }
  if(init.empty()||frames.empty())throw std::runtime_error("Trace segment "+std::to_string(segment)+" not found or incomplete (need stage_init and frame rows)");
+ LoadTraceStart(init,config,playperf,turbo);
+ size_t i=0;int missing=0,firstMissing=-1;
+ for(int n=0;n<=frames.back().first;++n){
+  if(i<frames.size()&&frames[i].first==n)trace.inputs.push_back(frames[i++].second);
+  else {TraceInput unknown;unknown.interpolated=true;trace.inputs.push_back(unknown);++missing;if(firstMissing<0)firstMissing=n;}
+ }
+ if(missing)std::cerr<<"[trace] WARNING: "<<missing<<" missing input bodies (first="<<firstMissing<<"); using unknown 0/0, NOT holding or shifting captured inputs.\n";
+ traceReplay=true;
+}
+void LoadTraceStart(const std::string& init,const std::string& config,int playperf,int turbo){
+ liveMirror=false;traceReplay=false;traceRngActive=false;trace=TraceStart();
+ if(!Value(init,"segment",false).empty())trace.segment=int(Number(init,"segment"));
  if(Number(init,"frame")!=0)throw std::runtime_error("Segment must contain frame-zero stage_init (transition fragments are not replayable)");
  const auto res=Hex(Value(init,"resident_hex"));if(res.size()<64||std::string(res.begin(),res.begin()+11)!=std::string("HUMAConfig\0",11))throw std::runtime_error("Invalid TH04 resident prefix");
  // Borland byte-packed GAME=4 resident_t; long=4, int=2, bool=1.
@@ -221,16 +250,34 @@ void LoadTrace(const char* path,int segment,int playperf,int turbo){
  if(!trace.playperfKnown)std::cerr<<"[trace] WARNING: playperf absent for carried stage; assuming "<<trace.playperf<<". Use --trace-playperf; exact initialization cannot be certified.\n";
  if(!trace.turboKnown)std::cerr<<"[trace] WARNING: turbo absent; assuming Turbo. Use --trace-turbo.\n";
  if(trace.stage>0&&!trace.demo&&trace.carried.empty())std::cerr<<"[trace] WARNING: v1 carried item-rank/score-animation state absent; best-effort initialization.\n";
- size_t i=0;int missing=0,firstMissing=-1;
- for(int n=0;n<=frames.back().first;++n){
-  if(i<frames.size()&&frames[i].first==n)trace.inputs.push_back(frames[i++].second);
-  else {TraceInput unknown;unknown.interpolated=true;trace.inputs.push_back(unknown);++missing;if(firstMissing<0)firstMissing=n;}
- }
- if(missing)std::cerr<<"[trace] WARNING: "<<missing<<" missing input bodies (first="<<firstMissing<<"); using unknown 0/0, NOT holding or shifting captured inputs.\n";
  traceReplay=true;
 }
+void BeginLiveMirror(const std::string& init){
+ EndLiveMirror();std::string row=init;
+ auto add=[&](const char* key,const std::string& value){if(Value(row,key,false).empty()){const auto end=row.find_last_of('}');if(end==std::string::npos)throw std::runtime_error("Bad stage_init object");row.insert(end,std::string(",\"")+key+"\":"+value);}};
+ auto number=[&](const char* key,int fallback){return Value(row,key,false).empty()?fallback:int(Number(row,key));};
+ // Direct protocol clients may supply selection fields instead of resident_hex.
+ if(Value(row,"resident_hex",false).empty()){
+  std::vector<unsigned char> res(74,0);const char magic[]="HUMAConfig";std::copy(magic,magic+11,res.begin());
+  res[11]=number("lives",3);res[12]=number("creditLives",3);res[13]=number("bombs",2);res[14]=number("creditBombs",2);
+  res[15]=number("difficulty",1);res[17]=number("stage",0);res[18]='0'+number("chara",0);res[25]=number("shot",0);
+  res[49]=number("misses",0);res[50]=number("bombs_used",0);res[62]=number("demo",0);res[73]=number("turbo",1);
+  const char* hex="0123456789abcdef";std::string encoded;for(auto b:res){encoded+=hex[b>>4];encoded+=hex[b&15];}
+  add("resident_hex","\""+encoded+"\"");
+ }
+ add("frame","0");add("power","1");add("score","0");
+ add("score_delta",Value(row,"pendingScore",false).empty()?"0":Value(row,"pendingScore"));
+ add("lcg_seed",Value(row,"seed",false).empty()?"0":Value(row,"seed"));
+ add("px","3072");add("py","5120");add("hit","0");add("invinc","64");add("respawn","0");
+ if(!Value(row,"difficulty",false).empty())add("rank",Value(row,"difficulty"));
+ if(!Value(row,"turbo",false).empty())add("turbo_mode",Value(row,"turbo"));
+ LoadTraceStart(row);liveMirror=true;liveBody=-1;
+}
+void EndLiveMirror(){liveMirror=false;traceReplay=false;traceRngActive=false;trace=TraceStart();}
+bool LiveMirrorActive(){return liveMirror;}
+void SetLiveMirrorInput(int frame,unsigned short key,unsigned char shift){liveBody=frame;liveInput={key,shift,false};}
 void RestoreTraceRng(){demo.seed=trace.seed;std::copy(trace.ring,trace.ring+256,demo.ring);demo.ringIndex=trace.ringP;}
-TraceInput TraceFrameInput(int frame){if(frame<0||size_t(frame)>=trace.inputs.size())throw std::runtime_error("Trace input exhausted");return trace.inputs[frame];}
+TraceInput TraceFrameInput(int frame){if(liveMirror){if(frame!=liveBody)throw std::runtime_error("Live mirror body mismatch");return liveInput;}if(frame<0||size_t(frame)>=trace.inputs.size())throw std::runtime_error("Trace input exhausted");return trace.inputs[frame];}
 void OpenTraceDump(const char* path){CloseTraceDump();traceDump.open(std::filesystem::u8path(path),std::ios::binary);if(!traceDump)throw std::runtime_error("Cannot open trace output");}
 void CloseTraceDump(){if(traceDump.is_open()){traceDump.flush();if(!traceDump)throw std::runtime_error("Trace write failed");traceDump.close();}}
 bool TraceDumpActive(){return traceDump.is_open();}

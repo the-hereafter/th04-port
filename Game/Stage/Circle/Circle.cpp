@@ -25,6 +25,13 @@ void CCircle::Initialize()
 	memset(m_color,0,sizeof(m_color));
 }
 
+void CCircle::SetPaletteColor(int index)
+{
+	const auto* color=m_pStage->m_pStageRes->m_palette+3*index;
+	for (int c=0;c<3;++c)
+		m_color[c]=CStageResource::Palette4To8(color[c]>>4)/255.f;
+}
+
 void CCircle::AddCircle(float ctrX,float ctrY,float colorR,float colorG,float colorB,bool bExpanding)
 {
 	m_color[0]=colorR; m_color[1]=colorG; m_color[2]=colorB;

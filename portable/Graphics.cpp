@@ -5,6 +5,8 @@
 #else
 #include <GL/glext.h>
 #include "../desktop/desktop_host.hpp"
+#include <string>
+#include <type_traits>
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
@@ -21,6 +23,7 @@ struct DesktopGl {
  PFNGLBINDATTRIBLOCATIONPROC BindAttribLocation=nullptr;
  PFNGLLINKPROGRAMPROC LinkProgram=nullptr;
  PFNGLGETPROGRAMIVPROC GetProgramiv=nullptr;
+ PFNGLGETPROGRAMINFOLOGPROC GetProgramInfoLog=nullptr;
  PFNGLGETUNIFORMLOCATIONPROC GetUniformLocation=nullptr;
  PFNGLUSEPROGRAMPROC UseProgram=nullptr;
  PFNGLUNIFORMMATRIX4FVPROC UniformMatrix4fv=nullptr;
@@ -40,37 +43,46 @@ struct DesktopGl {
  PFNGLFRAMEBUFFERRENDERBUFFERPROC FramebufferRenderbuffer=nullptr;
  PFNGLCHECKFRAMEBUFFERSTATUSPROC CheckFramebufferStatus=nullptr;
  bool Load(){
-  auto g=[](const char* n){return th04_desktop::GetGLProcAddress(n);};
-  CreateShader=(PFNGLCREATESHADERPROC)g("glCreateShader");
-  ShaderSource=(PFNGLSHADERSOURCEPROC)g("glShaderSource");
-  CompileShader=(PFNGLCOMPILESHADERPROC)g("glCompileShader");
-  GetShaderiv=(PFNGLGETSHADERIVPROC)g("glGetShaderiv");
-  GetShaderInfoLog=(PFNGLGETSHADERINFOLOGPROC)g("glGetShaderInfoLog");
-  DeleteShader=(PFNGLDELETESHADERPROC)g("glDeleteShader");
-  CreateProgram=(PFNGLCREATEPROGRAMPROC)g("glCreateProgram");
-  AttachShader=(PFNGLATTACHSHADERPROC)g("glAttachShader");
-  BindAttribLocation=(PFNGLBINDATTRIBLOCATIONPROC)g("glBindAttribLocation");
-  LinkProgram=(PFNGLLINKPROGRAMPROC)g("glLinkProgram");
-  GetProgramiv=(PFNGLGETPROGRAMIVPROC)g("glGetProgramiv");
-  GetUniformLocation=(PFNGLGETUNIFORMLOCATIONPROC)g("glGetUniformLocation");
-  UseProgram=(PFNGLUSEPROGRAMPROC)g("glUseProgram");
-  UniformMatrix4fv=(PFNGLUNIFORMMATRIX4FVPROC)g("glUniformMatrix4fv");
-  Uniform1i=(PFNGLUNIFORM1IPROC)g("glUniform1i");
-  GenBuffers=(PFNGLGENBUFFERSPROC)g("glGenBuffers");
-  BindBuffer=(PFNGLBINDBUFFERPROC)g("glBindBuffer");
-  BufferData=(PFNGLBUFFERDATAPROC)g("glBufferData");
-  EnableVertexAttribArray=(PFNGLENABLEVERTEXATTRIBARRAYPROC)g("glEnableVertexAttribArray");
-  VertexAttribPointer=(PFNGLVERTEXATTRIBPOINTERPROC)g("glVertexAttribPointer");
-  ActiveTexture=(PFNGLACTIVETEXTUREPROC)g("glActiveTexture");
-  GenFramebuffers=(PFNGLGENFRAMEBUFFERSPROC)g("glGenFramebuffers");
-  BindFramebuffer=(PFNGLBINDFRAMEBUFFERPROC)g("glBindFramebuffer");
-  FramebufferTexture2D=(PFNGLFRAMEBUFFERTEXTURE2DPROC)g("glFramebufferTexture2D");
-  GenRenderbuffers=(PFNGLGENRENDERBUFFERSPROC)g("glGenRenderbuffers");
-  BindRenderbuffer=(PFNGLBINDRENDERBUFFERPROC)g("glBindRenderbuffer");
-  RenderbufferStorage=(PFNGLRENDERBUFFERSTORAGEPROC)g("glRenderbufferStorage");
-  FramebufferRenderbuffer=(PFNGLFRAMEBUFFERRENDERBUFFERPROC)g("glFramebufferRenderbuffer");
-  CheckFramebufferStatus=(PFNGLCHECKFRAMEBUFFERSTATUSPROC)g("glCheckFramebufferStatus");
-  return CreateShader&&CreateProgram&&GenBuffers&&ActiveTexture&&GenFramebuffers&&CheckFramebufferStatus;
+  bool ok=true;
+  auto load=[&](auto& fn,const char* name){
+   fn=reinterpret_cast<std::decay_t<decltype(fn)>>(th04_desktop::GetGLProcAddress(name));
+   if(!fn){
+    std::string msg=std::string("Missing required OpenGL entry point: ")+name;
+    th04_desktop::ReportError(msg.c_str());
+    ok=false;
+   }
+  };
+  load(CreateShader,"glCreateShader");
+  load(ShaderSource,"glShaderSource");
+  load(CompileShader,"glCompileShader");
+  load(GetShaderiv,"glGetShaderiv");
+  load(GetShaderInfoLog,"glGetShaderInfoLog");
+  load(DeleteShader,"glDeleteShader");
+  load(CreateProgram,"glCreateProgram");
+  load(AttachShader,"glAttachShader");
+  load(BindAttribLocation,"glBindAttribLocation");
+  load(LinkProgram,"glLinkProgram");
+  load(GetProgramiv,"glGetProgramiv");
+  load(GetProgramInfoLog,"glGetProgramInfoLog");
+  load(GetUniformLocation,"glGetUniformLocation");
+  load(UseProgram,"glUseProgram");
+  load(UniformMatrix4fv,"glUniformMatrix4fv");
+  load(Uniform1i,"glUniform1i");
+  load(GenBuffers,"glGenBuffers");
+  load(BindBuffer,"glBindBuffer");
+  load(BufferData,"glBufferData");
+  load(EnableVertexAttribArray,"glEnableVertexAttribArray");
+  load(VertexAttribPointer,"glVertexAttribPointer");
+  load(ActiveTexture,"glActiveTexture");
+  load(GenFramebuffers,"glGenFramebuffers");
+  load(BindFramebuffer,"glBindFramebuffer");
+  load(FramebufferTexture2D,"glFramebufferTexture2D");
+  load(GenRenderbuffers,"glGenRenderbuffers");
+  load(BindRenderbuffer,"glBindRenderbuffer");
+  load(RenderbufferStorage,"glRenderbufferStorage");
+  load(FramebufferRenderbuffer,"glFramebufferRenderbuffer");
+  load(CheckFramebufferStatus,"glCheckFramebufferStatus");
+  return ok;
  }
 };
 DesktopGl dgl;
@@ -86,6 +98,7 @@ DesktopGl dgl;
 #define glBindAttribLocation dgl.BindAttribLocation
 #define glLinkProgram dgl.LinkProgram
 #define glGetProgramiv dgl.GetProgramiv
+#define glGetProgramInfoLog dgl.GetProgramInfoLog
 #define glGetUniformLocation dgl.GetUniformLocation
 #define glUseProgram dgl.UseProgram
 #define glUniformMatrix4fv dgl.UniformMatrix4fv
@@ -141,7 +154,11 @@ bool Initialize(){
 #endif
  "uniform sampler2D image;uniform sampler2D maskImage;uniform bool useStipple;uniform bool replaceTexture;uniform bool whiteMask;varying vec2 uv;varying vec4 tint;void main(){if(useStipple&&texture2D(maskImage,mod(floor(gl_FragCoord.xy),32.)/32.).a<.5)discard;vec4 pixel=texture2D(image,uv);gl_FragColor=whiteMask?vec4(1.0,1.0,1.0,pixel.a):(replaceTexture?pixel:pixel*tint);}";
  GLuint a=Shader(GL_VERTEX_SHADER,vs),b=Shader(GL_FRAGMENT_SHADER,fs);program=glCreateProgram();glAttachShader(program,a);glAttachShader(program,b);
- glBindAttribLocation(program,0,"position");glBindAttribLocation(program,1,"texcoord");glBindAttribLocation(program,2,"color");glLinkProgram(program);glDeleteShader(a);glDeleteShader(b);GLint ok;glGetProgramiv(program,GL_LINK_STATUS,&ok);if(!ok)return false;
+ glBindAttribLocation(program,0,"position");glBindAttribLocation(program,1,"texcoord");glBindAttribLocation(program,2,"color");glLinkProgram(program);glDeleteShader(a);glDeleteShader(b);GLint ok=0;glGetProgramiv(program,GL_LINK_STATUS,&ok);if(!ok){char error[2048]{};glGetProgramInfoLog(program,sizeof(error),nullptr,error);
+#ifndef __EMSCRIPTEN__
+ th04_desktop::ReportError(error[0]?error:"OpenGL shader program link failed");
+#endif
+ return false;}
  maskUniform=glGetUniformLocation(program,"maskImage");transformUniform=glGetUniformLocation(program,"transform");textureUniform=glGetUniformLocation(program,"image");stippleUniform=glGetUniformLocation(program,"useStipple");envUniform=glGetUniformLocation(program,"replaceTexture");whiteMaskUniform=glGetUniformLocation(program,"whiteMask");
  glGenBuffers(1,&buffer);glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);const unsigned char pixel[]={255,255,255,255};glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,pixel);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
  glGenTextures(1,&maskTexture);glBindTexture(GL_TEXTURE_2D,maskTexture);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);glPixelStorei(GL_UNPACK_ALIGNMENT,1);

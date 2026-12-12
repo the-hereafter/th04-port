@@ -209,6 +209,13 @@ void CCharaBullet::FireMarisa(int level,bool typeB,float x,float y)
 	else { fan(8,1,-0x4a,0); pair(8); fan(8,1,-0x36,0); }
 }
 
+void CCharaBullet::ClampLaserOnMiss()
+{
+	// ReC98 th04_main.asm:7396-7399: clamp active option laser to LASER_COOLDOWN + 1 on hit.
+	if (m_laserTime > LASER_COOLDOWN + 1)
+		m_laserTime = LASER_COOLDOWN + 1;
+}
+
 void CCharaBullet::Step()
 {
 	StepBullets();
@@ -264,7 +271,10 @@ void CCharaBullet::DrawBullets()
 		const auto& shot=m_bullets[i];
 		if (shot.flag==FREE || shot.flag>=REMOVE) continue;
 		const int pat=shot.flag==ALIVE?shot.imgIdx+(shot.age&1):HIT_PAT+(shot.flag-HIT)/HIT_FRAMES;
-		res.DrawStageObjectImage(res.m_patternArray.GetImagePtr(pat),shot.curX,shot.curY);
+		// ReC98 th04_main.asm:7073-7091: integer pixel coordinates via arithmetic right shift.
+		const float drawX=float((int(shot.curX)>>4)*16);
+		const float drawY=float((int(shot.curY)>>4)*16);
+		res.DrawStageObjectImage(res.m_patternArray.GetImagePtr(pat),drawX,drawY);
 	}
 }
 

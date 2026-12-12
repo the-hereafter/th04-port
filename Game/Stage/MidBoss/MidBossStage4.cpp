@@ -1,5 +1,6 @@
 #include "MidBossStage4.h"
 #include "../Stage.h"
+#include "../../Game.h"
 
 namespace th5w {
 namespace {
@@ -22,6 +23,12 @@ void CMidBossStage4::Initialize()
 	StartEncounter(m_pStage->GetCurFrameCount() >= 5600);
 }
 
+void CMidBossStage4::RearmSecondEncounter()
+{
+	if (!m_second && m_curPhase == 0xff)
+		StartEncounter(true);
+}
+
 void CMidBossStage4::StartEncounter(bool second)
 {
 	// stage4_setup and the 5600-frame rearm in midboss4_update.
@@ -32,7 +39,10 @@ void CMidBossStage4::StartEncounter(bool second)
 	m_velX = Sp(m_second ? -4 : 4);
 	m_velY = Sp(2);
 	m_curHP = FullHP;
-	m_curImage = m_curPhase = m_curPhaseFrame = m_lastDrawnHP = 0;
+	// ReC98 th04_main.asm:12426-12446 + hud/hp.cpp: rearming the 2nd encounter at frame 5600
+	// preserves residual TRAM HP bar if the 1st encounter escaped with HP remaining.
+	m_curImage = m_curPhase = m_curPhaseFrame = 0;
+	if (!second) m_lastDrawnHP = 0;
 	m_mode = m_pass = m_angle = 0;
 	m_hit = false;
 }
@@ -51,7 +61,10 @@ void CMidBossStage4::Attack()
 				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(m_angle));
 				++m_stackPasses;
 			}
-			if (m_mode == 3) m_angle = -0x20;
+			if (m_mode == 3) {
+				m_angle = -0x20;
+				m_pStage->m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(-0x20));
+			}
 		}
 		return;
 	}
@@ -113,7 +126,7 @@ void CMidBossStage4::Attack()
 	}
 	case 2: // sub_15027: pairs of mirrored 12-bullet speed stacks.
 		if ((frame - 25) % 16 == 0) {
-			m_angle = (m_stackPasses & 1) ? aim() : ((m_angle - 8) & 255);
+			m_angle = (m_stackPasses & 1) ? aim() : ((int(bullets.TemplateAngle()) - 8) & 255);
 			shot.shootType = EST06_MULTI;
 			shot.bulletImg = 58;
 			bullets.TuneEnemyShootInfo(&shot); // Original overwrites count and delta after tuning.
@@ -130,14 +143,16 @@ void CMidBossStage4::Attack()
 		break;
 	case 3: // sub_15202: rotating mirrored pellet fans, two frames on/two off.
 		if (!(frame & 2)) {
+			const int baseAng = int(bullets.TemplateAngle());
 			shot.shootType = EST02_NWAY;
 			shot.nWay = 3;
 			shot.nWayUnitAngle = 6;
 			shot.bulletSpeed = 60;
-			shot.shootAngle = (left ? 128 - m_angle : m_angle) & 255;
+			shot.shootAngle = (left ? 128 - baseAng : baseAng) & 255;
 			bullets.TuneEnemyShootInfo(&shot);
 			bullets.Shoot(&shot);
-			m_angle = (m_angle + 6) & 255;
+			m_angle = (baseAng + 6) & 255;
+			bullets.SetTemplateAngle(static_cast<unsigned char>(m_angle));
 			fired = true;
 		}
 		break;
@@ -158,6 +173,8 @@ void CMidBossStage4::CrossPlayfield()
 
 void CMidBossStage4::Defeat()
 {
+	// ReC98 th04_main.asm:12379: immediate shake on this kill body.
+	m_pStage->StartPlayfieldShake(12);
 	m_pStage->m_pEnemyBullet->m_noEnemyBullet = true;
 	AddDefeatScoreAndPopupNumbers(30 - m_pass);
 	m_pStage->m_pItem->AddItem(m_curX, m_curY, m_second ? ITEM_1UP : ITEM_BOMB, 0, -48);
@@ -197,6 +214,8 @@ int CMidBossStage4::Step()
 	m_pStage->m_pEnemy->m_noAddEnemy = true;
 	if (m_curPhase == 0xfe) {
 		if (m_curPhaseFrame % 16 == 0 && ++m_curImage == 12) m_curPhase = 0xff;
+		if (m_curPhase == 0xfe && m_curPhaseFrame >= 48)
+			CGame::GVar().m_midbossExplodeAngle++;
 		StepHPGauge(0, FullHP);
 		return 0;
 	}
@@ -229,6 +248,12 @@ int CMidBossStage4::Step()
 void CMidBossStage4::Draw()
 {
 	if (m_curPhase == 0xff) return;
+	// ReC98 th04/main/midboss/m4.cpp:24-28: playfield_clip_point_yx_small_roll(cur, 64, 64)
+	// clips the whole 64x64 sprite when center Y <= 0 or outside playfield margins.
+	if (m_curY <= 0 || m_curY >= Sp(368) || m_curX <= Sp(-32) || m_curX >= Sp(416)) return;
+	// ReC98 th04/main/midboss/m4.cpp:37-38 calls the shared sixteen-cel
+	// defeat renderer, not a single kill cel at the actor center.
+	if (m_curPhase == 0xfe) { DrawExplode(); return; }
 	// midboss4_render: four 64x64 cels per side, chosen by playfield half.
 	const int pat = m_curPhase == 0xfe ? m_curImage : 156 + (m_curX >= Sp(192) ? 4 : 0) + m_curImage;
 	auto& res = *m_pStage->m_pStageRes;
@@ -240,7 +265,10 @@ void CMidBossStage4::Draw()
 
 void CMidBossStage4::DrawStatistics()
 {
-	if (m_curPhase != 0xff) DrawHPGaugeAndExtStrEnemy(FullHP);
+	// ReC98 th04_main.asm:12344-12446: first encounter escape leaves positive HP on TRAM
+	// until the second encounter resets/starts at frame 5600; clean defeat has m_lastDrawnHP==0.
+	if (m_curPhase != 0xff || (!m_second && m_lastDrawnHP > 0))
+		DrawHPGaugeAndExtStrEnemy(FullHP);
 }
 
 practice::PhaseTimeout CMidBossStage4::GetPhaseTimeout() const

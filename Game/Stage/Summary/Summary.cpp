@@ -107,11 +107,9 @@ void CSummary::CaptureSnapshot()
 	m_snapshot.allClear=s>=5;
 	m_snapshot.extra=CGame::GVar().m_playDifficulty==4;
 	if (m_snapshot.allClear) m_pStage->DisableScoreExtends();
-	static const uint32_t dream[]={0,100,200,400,600,800,1000,1280};
-	const int d=(std::max)(0,(std::min)(7,m_pStage->GetDream()));
 	m_snapshot.components[0]=m_snapshot.allClear?1000:(s+1)*100;
 	m_snapshot.components[1]=m_pStage->m_pChara->GetPower()*5;
-	m_snapshot.components[2]=dream[d];
+	m_snapshot.components[2]=uint32_t(m_pStage->GetDreamScore());
 	m_snapshot.components[3]=uint16_t(m_pStage->m_curNGraze*5);
 	m_snapshot.components[4]=m_snapshot.allClear?uint16_t(
 		(std::max)(0,m_pStage->m_nCurLife-1)*(m_snapshot.extra?3000:1000)):0;
@@ -202,7 +200,10 @@ void CSummary::Draw()
 	for (int i=0;i<3;++i)
 		if (m_snapshot.modifiers[i]>=0) DrawItem(m_snapshot.modifiers[i],18+i,m_snapshot.red[i]);
 	DrawRow(strTotal,21,m_snapshot.bonus);
-	if (!all && (m_curFrame&16)==0)
+	// ReC98 th04_main.asm:24933: Bomb Extend uses GDC TX_BLINK (96 on / 32 off).
+	const int blinkFrame=m_pStage->GetCurFrameCount()+
+		(m_pStage->m_bQuit ? 50-m_pStage->m_nQuitFrameLeft : 0);
+	if (!all && (blinkFrame&127)<96)
 		CPC98Font::DrawString(strBombExtend,100,6*8+offX,22*16+offY,1,1,0);
 }
 }

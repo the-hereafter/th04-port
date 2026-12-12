@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <unordered_map>
 #include <vector>
 #include "../../gameLib/Graphic/2DImageArray.h"
 #include "../../gameLib/CommonFunction/CommonFunctionGraphic.h"
@@ -44,7 +45,7 @@ public:
 	C2DImage *m_pImgDotBullet;
 	C2DImage *m_pImgDotBulletShadow;
 	C2DImage *m_pImgSpark[8];
-	C2DImage *m_pImgNumber[10];
+	C2DImage *m_pImgNumber[12];
 
 	CBBFile *m_pCharaBombBB;
 	CBBFile *m_pStageBB;
@@ -83,18 +84,32 @@ public:
 	void ClearStageSprites();
 	void LoadBossFaces(int extraSet=0);
 	void ReloadBombBackdrop();
+	void ApplyBombPaletteTone(int tone);
+	void SetGlobalPalette0(unsigned char r,unsigned char g,unsigned char b);
+	int ResolveMapTileVRAMOffset(unsigned short imageVO);
+	static unsigned char Palette4To8(unsigned int component) {
+		// PC-98 DAC: 4 bits -> 6 bits -> RGB8 (bit replication).
+		const unsigned int dac=(component<<2)|(component>>2);
+		return static_cast<unsigned char>((dac<<2)|(dac>>4));
+	}
 	bool PlayMusic(const char* stem);
 	void StartStageMusic();
 
 private:
+	GLuint m_bombToneTexture=0;
+	GLuint m_planeOrTexture=0;
+	std::vector<unsigned char> m_bombTonePixels;
+	std::vector<unsigned char> m_planeOrPixels;
 	C2DImage* m_emptyImage=nullptr;
+	int m_baseMpnTileCount=0;
+	std::unordered_map<unsigned short,int> m_customMapTiles;
 	std::vector<C2DImage*> m_dialoguePatterns;
 	unsigned char m_emptyBB[2048]{};
 	unsigned char m_emptySTD[8]{};
 	unsigned char m_safeScrollSpeeds[256]{};
 	unsigned char m_safeMap[32*320]{};
-	void LoadPatterns(const char* name,int limit);
-	C2DImage* LoadSprite(const char* name,int cel,bool noAlpha);
+	void LoadPatterns(const char* name,int limit,bool applyPalette);
+	C2DImage* LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette=nullptr);
 	void LoadSpriteBank(const char* name,int first,int end);
 
 public:
@@ -106,6 +121,8 @@ public:
 	void DrawStageObjectImageColorScaled(C2DImage *pImage,float gameCoordX,float gameCoordY,
 										 float colorR,float colorG,float colorB);
 	void DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
+	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
+	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask);
 	void ClearPlayArea(float colorR,float colorG,float colorB);
 	void DrawCircle(float gameCoordX,float gameCoordY,float radius,
 					float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);

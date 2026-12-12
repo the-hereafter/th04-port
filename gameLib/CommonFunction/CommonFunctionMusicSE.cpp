@@ -32,31 +32,20 @@ bool CCommonFunctionMusicSE::LoadMusicToPMDFromDat(Cth5DatFile *pDatFile,char *m
 		return true;
 	}
 
-	const char *extOrder[2] = { bgmMode == 1 ? ".M26" : ".M86", bgmMode == 1 ? ".M86" : ".M26" };
-	char candidates[3][80];
-	snprintf(candidates[0], sizeof(candidates[0]), "%s%s", stem, extOrder[0]);
-	snprintf(candidates[1], sizeof(candidates[1]), "%s%s", stem, extOrder[1]);
-	strncpy(candidates[2], musicFileName, sizeof(candidates[2]) - 1);
-	candidates[2][sizeof(candidates[2]) - 1] = 0;
+	// ReC98 th04/snd/load.cpp:38-53: append only the active FM mode extension
+	// (.M26 for FM26, .M86 for FM86) and search only the caller's archive (+ loose file).
+	const char *ext = (bgmMode == 1) ? ".M26" : ".M86";
+	char candidate[80];
+	snprintf(candidate, sizeof(candidate), "%s%s", stem, ext);
 
-	Cth5DatFile *packs[3] = {
-		pDatFile,
-		CGame::s_pCurGame ? &CGame::s_pCurGame->m_th5Dat1 : NULL,
-		CGame::s_pCurGame ? &CGame::s_pCurGame->m_th5Dat2 : NULL
-	};
-
-	for (int p = 0; p < 3; p++)
+	if (pDatFile)
 	{
-		if (!packs[p]) continue;
-		for (int c = 0; c < 3; c++)
+		const int musicFileIdx = pDatFile->GetChildFileIndex(candidate);
+		if (musicFileIdx >= 0)
 		{
-			int musicFileIdx = packs[p]->GetChildFileIndex(candidates[c]);
-			if (musicFileIdx >= 0)
-			{
-				return th5w::CPMDPlayer::LoadPMDData(
-					packs[p]->GetChildFileContentPointer(musicFileIdx),
-					packs[p]->GetChildFileLength(musicFileIdx));
-			}
+			return th5w::CPMDPlayer::LoadPMDData(
+				pDatFile->GetChildFileContentPointer(musicFileIdx),
+				pDatFile->GetChildFileLength(musicFileIdx));
 		}
 	}
 	return false;

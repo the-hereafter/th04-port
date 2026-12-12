@@ -63,6 +63,7 @@ public:
 				   float velX, float velY, float moveAngle,unsigned char damage);
 	bool UsesOriginalShots() const;
 	void ShootOriginal(int character,int level,int timer,float x,float y);
+	void ClampLaserOnMiss();
 	void Step();
 	void Draw();
 

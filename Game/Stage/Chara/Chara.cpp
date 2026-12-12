@@ -56,21 +56,42 @@ void CChara::MoveChara(unsigned short keyState)
 	if (m_bCharaCanMove==false)
 		return;
 
+	char dirX=0,dirY=0;
 	if(original::MotionEnabled()){
-  // Native player_move rejects opposing directions, then retries after
-  // removing the previous valid input. A retry does not update that input.
-  unsigned short movement=keyState&15;
-  const bool invalid=(movement&3)==3||(movement&12)==12;
-  if(invalid&&movement!=m_originalLastDirection)movement&=~m_originalLastDirection;
-  else m_originalLastDirection=movement;
-  if((movement&3)==3||(movement&12)==12)movement=0;
-  keyState=(keyState&~15)|movement;
+  // ReC98 th04/hardware/inputvar.h:9-27, player/move.cpp:19-39, th04_main.asm:7414-7455:
+  // Support both cardinal bits (0x000F) and numpad diagonal bits (0x0F00 = UL/UR/DL/DR);
+  // reject invalid combos, retry once without previous valid input without updating last.
+  const auto decode=[](unsigned short m,char& x,char& y)->bool{
+   x=0;y=0;
+   switch(m){
+   case 0x0000: return true;
+   case 0x0004: x=-1; return true;
+   case 0x0006: case 0x0400: x=-1; y=1; return true;
+   case 0x0002: y=1; return true;
+   case 0x000a: case 0x0800: x=1; y=1; return true;
+   case 0x0008: x=1; return true;
+   case 0x0009: case 0x0200: x=1; y=-1; return true;
+   case 0x0001: y=-1; return true;
+   case 0x0005: case 0x0100: x=-1; y=-1; return true;
+   default: return false;
+   }
+  };
+  unsigned short movement=keyState&0x0f0f;
+  bool valid=decode(movement,dirX,dirY);
+  if(!valid && movement!=m_originalLastDirection){
+   movement&=static_cast<unsigned short>(~m_originalLastDirection);
+   valid=decode(movement,dirX,dirY);
+   if(!valid){dirX=0;dirY=0;}
+  }else{
+   m_originalLastDirection=movement;
+   if(!valid){dirX=0;dirY=0;}
+  }
+ }else{
+  if (CCommonFunctionInput::UpKey(keyState)) dirY=-1;
+  if (CCommonFunctionInput::DownKey(keyState)) dirY=1;
+  if (CCommonFunctionInput::LeftKey(keyState)) dirX=-1;
+  if (CCommonFunctionInput::RightKey(keyState)) dirX=1;
  }
- char dirX=0,dirY=0;
-	if (CCommonFunctionInput::UpKey(keyState)) dirY=-1;
-	if (CCommonFunctionInput::DownKey(keyState)) dirY=1;
-	if (CCommonFunctionInput::LeftKey(keyState)) dirX=-1;
-	if (CCommonFunctionInput::RightKey(keyState)) dirX=1;
 
 	float deltaX,deltaY;
 
@@ -143,7 +164,6 @@ void CChara::DropBomb()
 	m_pStage->m_bInCharaBomb=true;
 	m_bombTimer=0;
 	m_bombDrawFrame=0;
-	for (auto& circle:m_bombCircles) circle.age=0;
 	m_invulnerableTimeLeft=m_bombInvulnerableTime;
 	m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(m_bombClearEnemyBulletTime);
 	m_pStage->m_bPlaySound[13]=true;
@@ -174,19 +194,7 @@ void CChara::OnMissDropItem()
 			curPosArea=1;
 		else
 			curPosArea=2;
-	float velX[3][5]={{0,12,24,36,48},{-24,-12,0,12,24},{0,-12,-24,-36,-48}};
-	float velY[3][5]={{-48,-56,-64,-72,-80},{-48,-56,-64,-56,-48},{-48,-56,-64,-72,-80}};
-	for (int i=0;i<5;i++)
-	{
-		unsigned char itemType;
-		if (i==bigPowerIdx)
-			itemType=ITEM_BIGPOWER;
-		else
-			itemType=original::Random()%2;		//power or point
-		if (m_pStage->m_nCurLife==1)
-			itemType=ITEM_FULLPOWER;
-		m_pStage->m_pItem->AddItem(m_curX,m_curY,itemType,velX[curPosArea][i],velY[curPosArea][i],false,false);
-	}
+	m_pStage->m_pItem->AddMissItems(m_curX,m_curY,bigPowerIdx,curPosArea,m_pStage->m_nCurLife==1);
 }
 
 void CChara::CaughtItem(float itemX,float itemY,unsigned char itemType)
@@ -227,17 +235,15 @@ void CChara::CaughtItem(float itemX,float itemY,unsigned char itemType)
 		{
 			popupNumberColor=highLine;
 			itemRank+=(highLine?4:2)*(pulling?2:1);
-			score=(highLine?5120:3300-int(itemY)/2)+DREAM_SCORE[std::clamp(m_pStage->GetDream(),0,7)];
+			score=(highLine?5120:3300-int(itemY)/2)+m_pStage->GetDreamScore();
 			m_pStage->m_totalNPointItem++;
-			if (m_pStage->m_curNPointItem<999)
-				m_pStage->m_curNPointItem++;
+			m_pStage->m_curNPointItem=(m_pStage->m_curNPointItem+1)&0xff;
 
 			break;
 		}
 	case ITEM_DREAM:
 		m_pStage->SetDream(std::min(m_pStage->GetDream()+1,7));
-		score=DREAM_SCORE[std::clamp(m_pStage->GetDream(),0,7)];
-		popupNumberColor=1;
+		score=m_pStage->GetDreamScore();
 		itemRank+=pulling?4:2;
 		break;
 	case ITEM_BIGPOWER:
@@ -286,8 +292,8 @@ void CChara::CaughtItem(float itemX,float itemY,unsigned char itemType)
 	color[0]=m_pStage->m_pStageRes->m_palette[(15-popupNumberColor*4)*3]/255.0f;		//0 for white, 1 for yellow
 	color[1]=m_pStage->m_pStageRes->m_palette[(15-popupNumberColor*4)*3+1]/255.0f;
 	color[2]=m_pStage->m_pStageRes->m_palette[(15-popupNumberColor*4)*3+2]/255.0f;
-	// ReC98 th04_main.asm:25472-25485: bomb item-pull doubles _score_delta only, not the popup number.
-	m_pStage->m_pPopupNumber->AddNumber(itemX,itemY,popupScore*10,color[0],color[1],color[2]);
+	// ReC98 th04_main.asm:25462-25485: bomb item-pull doubles _score_delta and sets _pointnum_times_2.
+	m_pStage->m_pPopupNumber->AddNumber(itemX,itemY,popupScore*10,color[0],color[1],color[2],pulling);
 	if (itemRank>=32)
 	{
 		itemRank-=32;
@@ -317,6 +323,7 @@ void CChara::Step()
 	{
 		if (m_bMiss)
 		{
+			GetCharaBullet()->ClampLaserOnMiss();
 			m_nextLifeComeTimeLeft=40;
    m_pStage->RequestFastRetry();
 			m_bMiss=false;
@@ -379,7 +386,8 @@ void CChara::Step()
 			}
 			m_missExplodeRadius+=7.0f*16.0f;
 			m_missExplodeBaseAngle+=8.0f;
-			if (m_nextLifeComeTimeLeft<4)
+			if (m_nextLifeComeTimeLeft<4 &&
+			    (m_pStage->m_nCurLife>1 || practice::Enabled(practice::InfiniteLives)))
 				m_pStage->m_curScrFade=100+m_nextLifeComeTimeLeft%2*50;
 			if (m_nextLifeComeTimeLeft==0)
 			{
@@ -433,15 +441,15 @@ void CChara::Draw()
 	{
 		if (m_nextLifeComeTimeLeft>1)
 		{
-			for (int i=0;i<4;i++)
-			{
-				float drawX,drawY;
-				drawX=(float)cos((m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius+m_curX;
-				drawY=(float)sin((m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius+m_curY;
-				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(3),drawX,drawY);
-				drawX=(float)cos(-(m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius/2+m_curX;
-				drawY=(float)sin(-(m_missExplodeBaseAngle+i*64.0f)/256.0f*2*PI)*m_missExplodeRadius/2+m_curY;
-				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(3),drawX,drawY);
+			// TH04 player/render.asm:78-123, MISS_EXPLOSION_CLIP tests the Q12.4 center.
+			auto* image=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(3);
+			for (int i=0;i<8;++i) {
+				const int angle=(i<4?1:-1)*int(m_missExplodeBaseAngle)+i*64;
+				const int radius=int(m_missExplodeRadius)/(i<4?1:2);
+				const int x=int(m_curX)+original::math::X(angle,radius);
+				const int y=int(m_curY)+original::math::Y(angle,radius);
+				if (x < -8*16 || x >= 392*16 || y < -8*16 || y >= 376*16) continue;
+				m_pStage->m_pStageRes->DrawStageObjectImage(image,float((x>>4)*16),float((y>>4)*16));
 			}
 		}
 	}
@@ -510,10 +518,14 @@ void CChara::StepBombStars(bool marisa)
 
 void CChara::AddBombCircle(int x,int y)
 {
-	for (auto& circle:m_bombCircles) if (!circle.age) {
-		circle={x,y,1};
-		return;
-	}
+	// ReC98 th04_main.asm:6485,6598 & circle.cpp:19,78: share the global 16-slot CCircle pool and color.
+	auto& res=*m_pStage->m_pStageRes;
+	const bool marisa=CGame::GVar().m_playChara==1;
+	const int idx=marisa?15:9;
+	const float r=CStageResource::Palette4To8(res.m_palette[idx*3]>>4)/255.f;
+	const float g=CStageResource::Palette4To8(res.m_palette[idx*3+1]>>4)/255.f;
+	const float b=CStageResource::Palette4To8(res.m_palette[idx*3+2]>>4)/255.f;
+	m_pStage->m_pCircle->AddCircle(float(x),float(y),r,g,b,true);
 }
 
 void CChara::StepBomb()
@@ -523,17 +535,24 @@ void CChara::StepBomb()
 	auto& stage=*m_pStage;
 	auto* palette14=stage.m_pStageRes->m_palette+14*3;
 	m_bombDrawFrame=frame;
-	for (auto& circle:m_bombCircles) if (circle.age && ++circle.age>17) circle.age=0;
 	if (frame==48) {
 		// ReC98 th04_main.asm:6652 & 1836: bombing clears _scroll_active for rendering only;
 		// _scroll_speed and tile scrolling continue advancing underneath the bomb.
 		m_bombScrollFrozen=false;
 		memcpy(m_bombPalette14,palette14,3);
-		palette14[0]=240; palette14[1]=176; palette14[2]=192;
+		// ReC98 th04_main.asm:6656-6667 sets Palettes[14] to (240,176,192).
+		// master.lib/palette_show.asm:93-113 emits the high nibbles. Expand
+		// through the PC-98 DAC, and refresh the predecoded CDG too.
+		palette14[0]=CStageResource::Palette4To8(240>>4);
+		palette14[1]=CStageResource::Palette4To8(176>>4);
+		palette14[2]=CStageResource::Palette4To8(192>>4);
+		stage.m_pStageRes->ReloadBombBackdrop();
 		m_bombPaletteSaved=true;
 		InitBombStars(marisa);
 	}
 	if (frame>=48 && frame<176) {
+		// TH04 main:6457,6529. Recolor existing circles even before the first bomb ring.
+		if (frame<=80) stage.m_pCircle->SetPaletteColor(marisa?15:9);
 		stage.m_curScrFade=frame<=80?196-3*(frame-48):100;
 		if (frame>80 && frame<=160 && !(stage.m_curFrame&3)) {
 			if (marisa) {
@@ -561,10 +580,22 @@ void CChara::StepBomb()
 		}
 		stage.m_curScrFade=200-2*(frame-176);
 	} else if (frame>=226) {
+		stage.m_pCircle->SetPaletteColor(13);
 		stage.m_bInCharaBomb=false;
 		stage.m_curScrFade=100;
 		m_bombDrawFrame=-1;
 	}
+}
+
+int CChara::GetBombPaletteTone() const
+{
+	// ReC98 th04_main.asm:6455-6465,6527-6537,6695-6705.
+	// Rendering only: bomb_frame has already advanced in StepBomb().
+	if (m_bombDrawFrame>=48 && m_bombDrawFrame<=80)
+		return 196-3*(m_bombDrawFrame-48);
+	if (m_bombDrawFrame>=176 && m_bombDrawFrame<226)
+		return 200-2*(m_bombDrawFrame-176);
+	return 100;
 }
 
 void CChara::DrawBomb()
@@ -574,25 +605,28 @@ void CChara::DrawBomb()
 	auto& stage=*m_pStage;
 	auto& res=*stage.m_pStageRes;
 	const bool marisa=CGame::GVar().m_playChara==1;
+	// ReC98 libs/master.lib/palette_show.asm:93-113: bomb fills, stars,
+	// circles and the CDG all use the same 4-bit hardware palette.
+	const auto color=[&res](int index) {
+		std::array<float,3> rgb{};
+		for (int c=0;c<3;c++) rgb[c]=CStageResource::Palette4To8(res.m_palette[index*3+c]>>4)/255.f;
+		return rgb;
+	};
 	if (frame<48) {
 		const int cel=frame<32?frame/4:frame/2-8;
-		const auto* rgb=res.m_palette+3*(marisa?2:15);
-		res.DrawPlayAreaMask(res.m_pCharaBombBB->GetMaskPtr(cel),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+		const auto rgb=color(marisa?2:15);
+		res.DrawPlayAreaMask(res.m_pCharaBombBB->GetMaskPtr(cel),rgb[0],rgb[1],rgb[2]);
 	} else if (frame<176) {
-		const auto* backing=res.m_palette+3*(marisa?1:15);
-		res.ClearPlayArea(backing[0]/255.f,backing[1]/255.f,backing[2]/255.f);
+		const auto backing=color(marisa?1:15);
+		res.ClearPlayArea(backing[0],backing[1],backing[2]);
 		if (auto* backdrop=res.m_spriteArray.LoadedImage(0))
 			backdrop->Draw(float(stage.m_playAreaUpperLeftX),float(stage.m_playAreaUpperLeftY+40),1,1,false);
-		const auto* tint=res.m_palette+3*(marisa?8:14);
+		const auto tint=color(marisa?8:14);
 		if (auto* sprite=res.m_patternArray.LoadedImage(120)) {
 			for (const auto& star:m_bombStars) res.DrawStageObjectImageColorScaled(sprite,
-				float((star.x>>4)*16),float((star.y>>4)*16),tint[0]/255.f,tint[1]/255.f,tint[2]/255.f);
+				float((star.x>>4)*16),float((star.y>>4)*16),tint[0],tint[1],tint[2]);
 		}
 	}
-	const auto* tint=res.m_palette+3*(marisa?15:9);
-	for (const auto& circle:m_bombCircles) if (circle.age)
-		res.DrawCircle(float(circle.x),float(circle.y),float((4+8*(circle.age-1))*16),
-			tint[0]/255.f,tint[1]/255.f,tint[2]/255.f,false);
 }
 
 int CChara::GetBombDamage(float,float,float,float,bool)

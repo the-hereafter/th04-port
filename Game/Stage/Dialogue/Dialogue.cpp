@@ -1,5 +1,6 @@
 #include "Dialogue.h"
 #include "../Stage.h"
+#include "../TextOverlay/TextOverlay.h"
 #include "../Chara/Chara.h"
 #include "../../Game.h"
 #include "../../../gameLib/Graphic/Th5ExtFont.h"
@@ -83,15 +84,18 @@ void CDialogue::Filename(char (&name)[13])
 
 void CDialogue::PutGlyph(unsigned char first,unsigned char second,bool gaiji)
 {
-	if (m_x<TEXT_X[m_activeChara]+240 && m_y<BOX_Y[m_activeChara]+48)
-		m_words[m_activeChara].push_back({m_x,m_y,first,second,gaiji});
+	// ReC98 th04/main/dialog/dialog.cpp:221-226: write directly to TRAM at
+	// current cursor without clipping at 240px / 3 lines; script handles \n.
+	m_words[m_activeChara].push_back({m_x,m_y,first,second,gaiji});
 	m_x+=16;
 }
 
 void CDialogue::FinishScene()
 {
 	m_inBox=false;
-	m_blits.clear();
+	m_layerOps.clear();
+	m_faceClearedOrder[0]=m_faceClearedOrder[1]=0;
+	if (m_pStage->m_pTextOverlay) m_pStage->m_pTextOverlay->ClearDemoPlay();
 	m_pStage->m_pStageRes->ReleaseDialoguePatterns();
 	if (CGame::GVar().m_playStage==6 && m_scene<2) m_pStage->m_pStageRes->LoadBossFaces(m_scene+1);
 	++m_scene;
@@ -133,14 +137,27 @@ int CDialogue::StepScript(bool fast)
 			break;
 		case '=': {
 			const int cel=Number(1),count=m_activeChara?4:6;
-			m_face[m_activeChara]=(cel<count)?cel+(m_activeChara?8:2):-1;
+			const int slot=(cel!=255 && cel<count)?cel+(m_activeChara?8:2):-1;
+			m_face[m_activeChara]=slot;
+			// ReC98 dialog.cpp:79-95: \= first restores this side's 128x128 portrait
+			// rect from the back page (clearing earlier portrait and overlapping \b
+			// stamps inside that rect), then puts the new portrait in Z-order.
+			m_layerOps.erase(std::remove_if(m_layerOps.begin(),m_layerOps.end(),
+				[&](const LayerOp& op){ return op.kind==LayerOp::Face && op.side==m_activeChara; }),
+				m_layerOps.end());
+			m_faceClearedOrder[m_activeChara]=m_layerOps.size();
+			if (slot>=0) {
+				if (auto* face=resources.m_spriteArray.LoadedImage(slot))
+					m_layerOps.push_back({LayerOp::Face,m_activeChara,FACE_X[m_activeChara],FACE_Y[m_activeChara],face});
+			}
 			return 0;
 		}
 		case 'b': {
 			const int x=Number();
 			const int y=NextNumber();
 			const int pat=NextNumber();
-			if (auto* image=resources.m_patternArray.LoadedImage(pat)) m_blits.push_back({x,y,image});
+			if (auto* image=resources.m_patternArray.LoadedImage(pat))
+				m_layerOps.push_back({LayerOp::Blit,-1,x,y,image});
 			return 0;
 		}
 		case 'l':
@@ -148,8 +165,9 @@ int CDialogue::StepScript(bool fast)
 			break;
 		case 'c': resources.ClearStagePatterns(); break;
 		case 'd':
+			// ReC98 dialog.cpp:135-142: \d frees CDG slots without hiding portraits
+			// already drawn onto the graphics page.
 			resources.ClearStageSprites();
-			m_face[0]=m_face[1]=-1;
 			break;
 		case 'm':
 			if (Peek()=='$') { Take(); CPMDPlayer::Pause(); }
@@ -166,8 +184,11 @@ int CDialogue::StepScript(bool fast)
 			const int endpoint=op=='w'?200:0;
 			m_pStage->m_curScrFade=fadeIn?endpoint:100;
 			m_fadeTarget=fadeIn?100:endpoint;
-			m_fadeInterval=std::max(1,Number(1));
+			// ReC98 palette_white_in.asm:52-69: wait 1 VSync first, then step every
+			// speed VSyncs (speed==0 finishes immediately after initial VSync alignment).
+			m_fadeInterval=std::max(0,Number(1));
 			m_fadeClock=0;
+			m_fadeAligned=false;
 			return 0;
 		}
 		case 'e': {
@@ -217,8 +238,15 @@ int CDialogue::StepWithInput(unsigned short input)
 	m_confirmHeld=confirm;
 	if (m_dialogBGFadeTimer<36) { ++m_dialogBGFadeTimer; return 0; }
 	if (m_fadeTarget>=0) {
-		if (fast) m_pStage->m_curScrFade=m_fadeTarget;
-		else if (++m_fadeClock>=m_fadeInterval) {
+		if (!m_fadeAligned) {
+			m_fadeAligned=true;
+			if (m_fadeInterval==0) {
+				m_pStage->m_curScrFade=m_fadeTarget;
+				m_fadeTarget=-1;
+				return 0;
+			}
+		}
+		if (++m_fadeClock>=m_fadeInterval) {
 			m_fadeClock=0;
 			m_pStage->m_curScrFade+=std::clamp(m_fadeTarget-m_pStage->m_curScrFade,-6,6);
 		}
@@ -252,16 +280,21 @@ void CDialogue::Draw()
 	DrawText();
 }
 
+int CDialogue::ShakeOffsetY() const
+{
+	if (!m_bRunning || m_refreshFrames || !m_shakeFrames) return 0;
+	return (m_shakeFrames&1) ? 4 : -4;
+}
+
 void CDialogue::DrawGraphics()
 {
 	if (!m_bRunning || m_refreshFrames) return;
 	const int dx=m_pStage->m_playAreaUpperLeftX-32;
 	const int dy=m_pStage->m_playAreaUpperLeftY-16;
-	const int shake=m_shakeFrames ? ((m_shakeFrames&1)?4:-4) : 0;
 	const auto* blue=m_pStage->m_pStageRes->m_palette+3;
 	const auto* tile=BOX_TILES[std::min(2,m_dialogBGFadeTimer/12)];
 	for (int side=0;side<2;side++) {
-		const int x=BOX_X[side]+dx,y=BOX_Y[side]+dy+shake;
+		const int x=BOX_X[side]+dx,y=BOX_Y[side]+dy;
 		for (int row=0;row<48;row++) {
 			const unsigned mask=tile[row&3];
 			for (int bit=0;bit<320;) {
@@ -272,10 +305,25 @@ void CDialogue::DrawGraphics()
 					blue[0]/255.f,blue[1]/255.f,blue[2]/255.f);
 			}
 		}
-		if (auto* face=m_pStage->m_pStageRes->m_spriteArray.LoadedImage(m_face[side]))
-			face->Draw(float(FACE_X[side]+dx),float(FACE_Y[side]+dy+shake));
 	}
-	for (const auto& blit:m_blits) blit.image->Draw(float(blit.x+dx),float(blit.y+dy+shake));
+	// Draw faces and \b blits in exact script order; skip earlier \b blits
+	// whose bounding box lies inside a later \= portrait rect restore.
+	for (std::size_t i=0;i<m_layerOps.size();++i) {
+		const auto& op=m_layerOps[i];
+		if (!op.image) continue;
+		if (op.kind==LayerOp::Blit) {
+			bool erasedByFace=false;
+			for (int side=0;side<2;side++) {
+				if (i<m_faceClearedOrder[side]) {
+					const int fx0=FACE_X[side],fy0=FACE_Y[side],fx1=fx0+128,fy1=fy0+128;
+					const int bx0=op.x,by0=op.y,bx1=bx0+op.image->m_width,by1=by0+op.image->m_height;
+					if (bx0>=fx0 && by0>=fy0 && bx1<=fx1 && by1<=fy1) { erasedByFace=true; break; }
+				}
+			}
+			if (erasedByFace) continue;
+		}
+		op.image->Draw(float(op.x+dx),float(op.y+dy));
+	}
 }
 
 void CDialogue::DrawText()
@@ -316,12 +364,14 @@ void CDialogue::Run()
 	while (Separator(Peek())) Take();
 	if (Peek()<0 || Peek()==0x1a) return;
 	m_bRunning=true;
-	m_inBox=m_waiting=m_exitAfterWait=m_confirmHeld=m_waitReleased=false;
+	m_inBox=m_waiting=m_exitAfterWait=m_confirmHeld=m_waitReleased=m_fadeAligned=false;
 	m_dialogBGFadeTimer=m_activeChara=m_charDelay=m_refreshFrames=m_shakeFrames=0;
+	m_layerOps.clear();
+	m_faceClearedOrder[0]=m_faceClearedOrder[1]=0;
 	m_fadeTarget=-1;
 	m_face[0]=m_face[1]=-1;
 	m_x=TEXT_X[0]; m_y=BOX_Y[0];
-	m_words[0].clear(); m_words[1].clear(); m_blits.clear();
+	m_words[0].clear(); m_words[1].clear();
 	m_pStage->m_curScrFade=100;
 	if (original::TraceReplayActive()) FinishTraceReplay();
 }

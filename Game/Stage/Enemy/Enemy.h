@@ -32,7 +32,6 @@ typedef struct strENEMY{
 	unsigned char nImage;
 	unsigned char imgChangeInterval;
 	unsigned char animCurCel; // ReC98 E_anim_cur_cel; advanced by rendering only.
-	int animLastDrawAge; // Redrawing a paused/dialogue frame must not advance it again.
 	//unsigned char idx30;
 	unsigned char canLeave;			//bit 0 for horizontal leave, bit 4 for vertical leave
 	unsigned char dropItemType;
@@ -80,13 +79,16 @@ protected:
 	}
 	__forceinline static bool MoveAndTestLeave(ENEMY *pEnemy)
 	{
+		// ReC98 th04_main.asm:12475-12502: 16-bit Q12.4 wrap and unsigned range check.
 		pEnemy->lastX=pEnemy->curX;
 		pEnemy->lastY=pEnemy->curY;
-		pEnemy->curX+=pEnemy->velX;
-		pEnemy->curY+=pEnemy->velY;
-		if ((pEnemy->canLeave&1)&&(pEnemy->curX<-256.0f||pEnemy->curX>=400.0f*16.0f))
+		const short nx=static_cast<short>(static_cast<short>(pEnemy->curX)+static_cast<short>(pEnemy->velX));
+		const short ny=static_cast<short>(static_cast<short>(pEnemy->curY)+static_cast<short>(pEnemy->velY));
+		pEnemy->curX=float(nx);
+		pEnemy->curY=float(ny);
+		if ((pEnemy->canLeave&1)&&static_cast<unsigned short>(nx+16*16)>=static_cast<unsigned short>((384+32)*16))
 			return true;
-		if ((pEnemy->canLeave&0x10)&&(pEnemy->curY<-256.0f||pEnemy->curY>=384.0f*16.0f))
+		if ((pEnemy->canLeave&0x10)&&static_cast<unsigned short>(ny+16*16)>=static_cast<unsigned short>((368+32)*16))
 			return true;
 		return false;
 	}

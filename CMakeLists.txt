@@ -9,8 +9,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(_TH04_DEFAULT_SDL3_ROOT "")
 if (DEFINED ENV{TH04_SDL3_ROOT} AND NOT "$ENV{TH04_SDL3_ROOT}" STREQUAL "")
     set(_TH04_DEFAULT_SDL3_ROOT "$ENV{TH04_SDL3_ROOT}")
-elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL3/lib/cmake/SDL3/SDL3Config.cmake")
-    set(_TH04_DEFAULT_SDL3_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL3")
+elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../th04-native/third_party/SDL3-3.4.22/x86_64-w64-mingw32/lib/cmake/SDL3/SDL3Config.cmake")
+    set(_TH04_DEFAULT_SDL3_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../th04-native/third_party/SDL3-3.4.22/x86_64-w64-mingw32")
 endif()
 set(TH04_SDL3_ROOT "${_TH04_DEFAULT_SDL3_ROOT}" CACHE PATH "Path to SDL3 prefix (optional if SDL3 is installed on system)")
 if (TH04_SDL3_ROOT AND EXISTS "${TH04_SDL3_ROOT}/lib/cmake/SDL3/SDL3Config.cmake")
@@ -39,7 +39,7 @@ if (NOT STAGE_RC EQUAL 0)
     message(FATAL_ERROR "prepare-source.mjs failed with exit code ${STAGE_RC}")
 endif()
 
-# Collect Game/, gameLib/, portable/ sources
+# Collect Game/, gameLib/, portable/ sources matching ports/th05/scripts/build-eagler.mjs
 file(GLOB_RECURSE ENGINE_SOURCES
     "${STAGED_DIR}/Game/*.cpp"
     "${STAGED_DIR}/gameLib/*.cpp"

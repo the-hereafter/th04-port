@@ -43,6 +43,7 @@ protected:
 	int m_curScrFade;
 	bool m_bQuit;
 	int m_quitCode;
+	char m_statusError[128]{};
 
 protected:
 	void SwitchPage(int pageIdx);

@@ -11,6 +11,7 @@
 #endif
 #include "../third_party/imgui/imgui.h"
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <cmath>
 #include <map>
@@ -135,12 +136,13 @@ void MusicAction(int action,double value){
   case 2: th04_desktop::AudioPause(); break;
   case 3: th04_desktop::AudioResume(); break;
   case 5: th04_desktop::AudioSetVolume(float(value)); break;
+  case 6: th04_desktop::AudioFadeOut(int(value)); break;
   default: break;
  }
 #endif
 }
 void PlaySound(int index){
- if(CGame::s_pCurGame&&CGame::GVar().m_seMode==0)return;
+ if(CGame::s_pCurGame&&CGame::GVar().m_activeSeMode==0)return;
 #ifdef __EMSCRIPTEN__
  EM_ASM({Module.eaglerAudio?.sound($0);},index);
 #else
@@ -160,7 +162,23 @@ using Ini=std::map<std::string,std::map<std::string,std::string>>;
 Ini ReadIni(const char* path){std::ifstream file(path);Ini data;std::string line,section;while(std::getline(file,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line.size()>1&&line[0]=='['&&line.back()==']')section=line.substr(1,line.size()-2);else{auto at=line.find('=');if(at!=std::string::npos)data[section][line.substr(0,at)]=line.substr(at+1);}}return data;}
 }
 int GetPrivateProfileIntA(const char* section,const char* key,int fallback,const char* path){auto data=ReadIni(path);auto s=data.find(section);if(s==data.end()||!s->second.count(key))return fallback;char* end;long n=strtol(s->second[key].c_str(),&end,10);return *end?fallback:int(n);}
-BOOL WritePrivateProfileStringA(const char* section,const char* key,const char* value,const char* path){auto data=ReadIni(path);data[section][key]=value;std::ofstream file(path);for(const auto& s:data){file<<'['<<s.first<<"]\n";for(const auto& pair:s.second)file<<pair.first<<'='<<pair.second<<'\n';}return file.good();}
+BOOL WritePrivateProfileStringA(const char* section,const char* key,const char* value,const char* path){
+ if(!path||!*path)return FALSE;
+ auto data=ReadIni(path);data[section][key]=value;
+ std::string tmp=std::string(path)+".tmp";
+ {
+  std::ofstream file(tmp,std::ios::binary|std::ios::trunc);
+  if(!file)return FALSE;
+  for(const auto& s:data){file<<'['<<s.first<<"]\n";for(const auto& pair:s.second)file<<pair.first<<'='<<pair.second<<'\n';}
+  file.flush();
+  if(!file.good())return FALSE;
+ }
+ std::error_code ec;
+ if(std::filesystem::is_directory(path,ec)){remove(tmp.c_str());return FALSE;}
+ std::filesystem::rename(tmp,path,ec);
+ if(ec){remove(tmp.c_str());return FALSE;}
+ return TRUE;
+}
 
 extern "C" EMSCRIPTEN_KEEPALIVE void th05_touch_motion(double x,double y,int unlimited){touchX=x*16;touchY=y*16;touchUnlimited=unlimited!=0;}
 

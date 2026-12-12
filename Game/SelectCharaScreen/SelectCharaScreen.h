@@ -12,7 +12,7 @@ class CSelectCharaScreen : public CScheme {
     C2DImageArray m_portraits;
     C2DImageArray m_darkPortraits;
     int m_chara = 0, m_shot = 0;
-    int m_fade = 0, m_flash = 0, m_quitCode = 0, m_practiceAge = 0;
+    int m_fade = 0, m_flash = 0, m_quitCode = 0, m_practiceAge = 0, m_syncDelay = 0;
     bool m_chooseShot = false, m_practiceSetup = false;
     unsigned short m_lastKey = 0;
 

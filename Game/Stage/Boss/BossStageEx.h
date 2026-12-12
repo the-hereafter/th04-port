@@ -18,8 +18,9 @@ class CBossStageEx : public CBoss
 	int m_teleport=0;
 	int m_lane=2;
 	int m_angle=0,m_deltaAngle=0,m_speed=0,m_count=0,m_spread=0;
+	int m_tplSpawn=1,m_tplPat=0;
 	int m_clusterAngle=0,m_clusterOffset=16;
-	int m_waveAmplitude=0,m_waveAngle=0;
+	int m_waveAmplitude=0,m_waveAngle=0,m_waveDrawAngle=0;
 	float m_targetX=0,m_shotX=0,m_shotY=0;
 	std::array<float,16> m_columns{};
 	C2DImage* m_backdrop=nullptr;
@@ -35,7 +36,9 @@ class CBossStageEx : public CBoss
 	void ScoreBonus(int units);
 	void Gather(float x,float y,int color,bool circle=false);
 	void Shoot(int type,int count,int angle,int speed,int pat=0,int cloud=0,int spread=0,
-	           int motion=0,int turns=0,int turnAngle=0,bool tune=false,bool fixed=false);
+	           int motion=0,int turns=0,int turnAngle=0,bool tune=false,bool fixed=false,bool forceSpecial=false);
+	void SyncTemplateOriginAndPellet();
+	void ShootShared(bool special,bool fixed,bool tune=false);
 	void RandomOrigin(int yOffset);
 	int MugetsuPose();
 	void MugetsuPattern();
@@ -52,6 +55,7 @@ public:
 	void DrawBoss() override;
 	void DrawStatistics() override;
 	void DrawBackground() override;
+	void DrawPostLaserForeground() override;
 	void DrawSpecialBullet() override;
 	CBossStageEx();
 	~CBossStageEx() override;

@@ -48,12 +48,14 @@ protected:
 protected:
 	ITEM m_item[ITEM_N_RECORD];
 	ITEM_SPLASH m_itemSplash[ITEM_SPLASH_N_RECORD];
+	unsigned char m_splashLastId;
 protected:
 	void AddSplash(float ctrX,float ctrY);
 	void OnMissItem(unsigned char itemType);
 public:
 	void Initialize();
 	void AddItem(float itemX,float itemY,unsigned char itemType,float velX,float velY,bool bSplash=true,bool bConvertInBomb=true);
+	void AddMissItems(float x,float y,int bigPowerIdx,int curPosArea,bool lastLife);
 	void Step();
 	void Draw();
 public:

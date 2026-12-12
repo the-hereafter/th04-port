@@ -78,10 +78,12 @@ int COpening::Step()
         if (!m_exitTone) { CPMDPlayer::Pause(); return 1; }
         return 0;
     }
-    if (op::Input::GetAllKeyState()) m_skipping = true;
+    if (op::MenuKeys()) m_skipping = true;
     if (m_skipping) {
+        // ReC98 th04/zunsoft.asm:422-468: reaching tone 0 still completes one
+        // particle/SE/draw iteration before exiting on the subsequent check.
+        if (m_exitTone <= 0) { CPMDPlayer::Pause(); return 1; }
         m_exitTone = (std::max)(0, m_exitTone - 2);
-        if (!m_exitTone) { CPMDPlayer::Pause(); return 1; }
     }
     static constexpr struct { int frame, pat, count, x, y; } bursts[] = {
         { 0,  0, 20, 180, 180}, {16, 10, 20, 460, 220},

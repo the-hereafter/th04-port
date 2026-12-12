@@ -15,6 +15,7 @@ void PreparingSection(bool value);
 void Toggle(Tool tool);
 void ResetRun();
 bool Assisted();
+bool LiveToolUsed();
 bool InGameInfoOpen();
 void MarkAssisted();
 unsigned int TimeoutLockRevision();

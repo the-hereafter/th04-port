@@ -18,13 +18,23 @@ constexpr int ScreenY(int y) { return y + 40; }
 using Palette = std::array<unsigned char, 48>;
 using Input = CCommonFunctionInput;
 
+// TH04 input_s.asm keeps Shift separate from key_det and ignores Ctrl.
+inline unsigned short MenuKeys() { return Input::GetAllKeyState() & ~0xc0u; }
 inline bool Confirm(unsigned short key) { return Input::ZKey(key) || Input::EnterKey(key); }
-inline bool Cancel(unsigned short key) { return Input::XKey(key) || Input::ESCKey(key); }
+inline bool Cancel(unsigned short key) { return Input::ESCKey(key); }
 
 inline void Sound(int id)
 {
-    if (CGame::GVar().m_seMode != 0)
+    if (CGame::GVar().m_activeSeMode != 0)
         CGame::s_pCurGame->m_soundEffect.PlaySound(id);
+}
+
+// NAME fades across the high-score black-out, OP1 black-in and key release.
+// Approximate KAJA fade speed 1 with the same 56 Hz clock as the ending.
+constexpr int ScoreFadeFrames = 17;
+inline void FadeNameMusic(int age)
+{
+    CPMDPlayer::SetVolume((std::max)(0.f, 100.f - age * 100.f / 263.f));
 }
 
 inline void PlayCue(std::string stem)

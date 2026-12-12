@@ -19,7 +19,6 @@ class CBossStage5 : public CBoss
 	int m_angle = 0, m_pelletAngle = 0, m_spread = 0, m_count = 0;
 	int m_spiralStep = 0, m_spiralClock = 0, m_tone = 100;
 	int m_gatherTurn = 3, m_gatherColor = 9;
-	int m_backdrop = 0;
 	float m_gatherX = 0, m_gatherY = 0;
 
 	void Shoot(float x, float y, int pat, int group, int count, int speed, int angle,

@@ -16,6 +16,7 @@ class CBossStage3 : public CBoss
 	int m_introLane = 0;
 	int m_tier = 0, m_moveFrame = 0, m_moveRadius = 0, m_moveAngle = 0;
 	int m_bulletAngle = 0;
+	ENEMY_SHOOT_INFO m_mode6Shot{};
 
 	void StartScythe();
 	void StepScythe();

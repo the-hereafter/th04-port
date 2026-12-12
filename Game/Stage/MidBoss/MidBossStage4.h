@@ -21,6 +21,7 @@ class CMidBossStage4 : public CMidBoss
 public:
 	practice::PhaseTimeout GetPhaseTimeout() const override;
 	void Initialize() override;
+	void RearmSecondEncounter();
 	int Step() override;
 	void Draw() override;
 	void DrawStatistics() override;

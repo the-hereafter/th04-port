@@ -68,7 +68,7 @@ void CTitleScreen::Initialize(bool bRollTama, int cursorInitialPos, bool bSwitch
     default: m_mainCursor = MainGame; break;
     }
     if (!MainEnabled(m_mainCursor)) m_mainCursor = MainGame;
-    m_lastKey = op::Input::GetAllKeyState();
+    m_lastKey = op::MenuKeys();
     m_lastR = CGame::s_pCurGame->m_input.GetKeyState(DIK_R) != 0;
     m_lastP = CGame::s_pCurGame->m_input.GetKeyState(DIK_P) != 0;
     m_idleFrame = 0;
@@ -82,7 +82,10 @@ void CTitleScreen::Initialize(bool bRollTama, int cursorInitialPos, bool bSwitch
         m_tama.Initialize();
     } else {
         LoadTitle(false);
-        if (bSwitchMusic) op::PlayCue("OP");
+        if (cursorInitialPos == 4 && bSwitchMusic) {
+            m_fade = 0;
+            m_nameFadeAge = op::ScoreFadeFrames;
+        } else if (bSwitchMusic) op::PlayCue("OP");
     }
 }
 
@@ -90,7 +93,10 @@ void CTitleScreen::LoadTitle(bool animate)
 {
     auto& dat = CGame::s_pCurGame->m_th5Dat1;
     if (m_title.Load(dat, "OP1.PI", m_palette)) m_background = m_title.Image(m_palette);
-    m_introFrame = animate && m_background ? 0 : PaletteFadeFrames;
+    // ReC98 th04/op/title.cpp:87-123: animate starts with full-white flash frame (-1)
+    // before darkening Palettes[0] from 0xF0 downward.
+    m_introFrame = animate && m_background ? -1 : PaletteFadeFrames;
+    m_lastPaletteFrame = -2;
     m_fade = 100; // No additional black fade after the native palette transition.
 
     op::Palette white;
@@ -110,7 +116,7 @@ bool CTitleScreen::MainEnabled(int row) const
 
 int CTitleScreen::Step()
 {
-    const auto held = op::Input::GetAllKeyState();
+    const auto held = op::MenuKeys();
     const auto pressed = static_cast<unsigned short>(m_lastKey ? 0 : held);
     m_lastKey = held;
     const bool rDown = CGame::s_pCurGame->m_input.GetKeyState(DIK_R) != 0;
@@ -136,15 +142,32 @@ int CTitleScreen::Step()
         ++m_introFrame;
         return 0;
     }
+    if (m_nameFadeAge) {
+        ++m_nameFadeAge;
+        if (m_fade == 100) {
+            if (!held) {
+                CPMDPlayer::Pause();
+                CPMDPlayer::SetVolume(100);
+                op::PlayCue("OP");
+                m_nameFadeAge = 0;
+            }
+            return 0;
+        }
+    }
     if (m_fade < 100) {
         m_fade = (std::min)(100, m_fade + 6);
         return 0;
     }
+    // ReC98 th04/op/m_main.cpp:631-662: increment resident->rand on each title menu loop iteration.
+    ++CGame::GVar().m_titleRandSeed;
     ParseMenuKey(pressed);
     if (!m_quitCode && !m_optionMenu) {
         if (!held) {
-            if (++m_idleFrame >= 640) {
+            // ReC98 th04/op/m_main.cpp:631-662: test accumulated idle_frame before incrementing.
+            if (m_idleFrame >= 640) {
                 m_quitCode = TITLESCREEN_END_DEMO;
+            } else {
+                ++m_idleFrame;
             }
         } else {
             m_idleFrame = 0;
@@ -168,12 +191,14 @@ void CTitleScreen::Draw()
             op::Palette colors = m_palette;
             if (m_introFrame < PaletteFadeFrames) {
                 colors.fill(255);
-                const int black = 240 - 16 * (std::min)(m_introFrame, 14);
-                std::fill_n(colors.begin(), 3, static_cast<unsigned char>((black >> 4) * 17));
-                if (m_introFrame >= 15) {
-                    const int white = 252 - 4 * (m_introFrame - 15);
-                    for (std::size_t i = 3; i < colors.size(); ++i)
-                        colors[i] = static_cast<unsigned char>((std::max)(int(m_palette[i]), (white >> 4) * 17));
+                if (m_introFrame >= 0) {
+                    const int black = 240 - 16 * (std::min)(m_introFrame, 14);
+                    std::fill_n(colors.begin(), 3, static_cast<unsigned char>((black >> 4) * 17));
+                    if (m_introFrame >= 15) {
+                        const int white = 252 - 4 * (m_introFrame - 15);
+                        for (std::size_t i = 3; i < colors.size(); ++i)
+                            colors[i] = static_cast<unsigned char>((std::max)(int(m_palette[i]), (white >> 4) * 17));
+                    }
                 }
             }
             m_title.Recolor(*m_background, colors);
@@ -182,8 +207,10 @@ void CTitleScreen::Draw()
         m_background->Draw(0, op::ScreenY(0));
     }
     if (m_introFrame == PaletteFadeFrames) {
-        if (m_optionMenu) DrawOptionMenu();
-        else DrawMainMenu();
+        if (!m_nameFadeAge) {
+            if (m_optionMenu) DrawOptionMenu();
+            else DrawMainMenu();
+        }
         CCommonFunctionGraphic::ScreenFade(float(m_fade));
     }
 }
@@ -247,7 +274,6 @@ void CTitleScreen::DrawOptionMenu()
 void CTitleScreen::ParseMenuKey(unsigned short key)
 {
     auto& g = CGame::GVar();
-    const int vertical = op::Input::UpKey(key) ? -1 : op::Input::DownKey(key) ? 1 : 0;
     const bool confirm = op::Confirm(key);
     if (!m_optionMenu) {
         if (m_rPressed) {
@@ -264,12 +290,16 @@ void CTitleScreen::ParseMenuKey(unsigned short key)
             m_quitCode = TITLESCREEN_END_START_PRACTICE;
             return;
         }
-        if (vertical) {
-            do { Cycle(m_mainCursor, vertical, MainGame, Quit); } while (!MainEnabled(m_mainCursor));
+        // ReC98 th04/op/m_main.cpp:283-299,367-420: evaluate Up and Down independently, then confirm, then cancel.
+        if (op::Input::UpKey(key)) {
+            do { Cycle(m_mainCursor, -1, MainGame, Quit); } while (!MainEnabled(m_mainCursor));
             op::Sound(1);
-        } else if (op::Cancel(key)) {
-            m_quitCode = TITLESCREEN_END_QUIT_GAME;
-        } else if (confirm && MainEnabled(m_mainCursor)) {
+        }
+        if (op::Input::DownKey(key)) {
+            do { Cycle(m_mainCursor, 1, MainGame, Quit); } while (!MainEnabled(m_mainCursor));
+            op::Sound(1);
+        }
+        if (confirm && MainEnabled(m_mainCursor)) {
             op::Sound(11);
             switch (m_mainCursor) {
             case MainGame:
@@ -285,41 +315,57 @@ void CTitleScreen::ParseMenuKey(unsigned short key)
             case Option: m_optionMenu = true; m_optionCursor = Rank; break;
             case Quit: m_quitCode = TITLESCREEN_END_QUIT_GAME; break;
             }
+            return;
+        }
+        if (op::Cancel(key)) {
+            m_quitCode = TITLESCREEN_END_QUIT_GAME;
         }
         return;
     }
 
-    if (op::Cancel(key) || (confirm && m_optionCursor == LeaveOptions)) {
-        if (confirm) op::Sound(11);
+    // ReC98 th04/op/m_main.cpp:464-558: evaluate Up, Down, Confirm/Right, Left, then Cancel in order.
+    if (op::Input::UpKey(key)) {
+        Cycle(m_optionCursor, -1, Rank, LeaveOptions);
+        op::Sound(1);
+    }
+    if (op::Input::DownKey(key)) {
+        Cycle(m_optionCursor, 1, Rank, LeaveOptions);
+        op::Sound(1);
+    }
+    const auto applyDelta = [&](int delta, bool allowReset) {
+        if (m_optionCursor == Reset && !allowReset) return;
+        if (m_optionCursor == LeaveOptions) return;
+        switch (m_optionCursor) {
+        case Rank: Cycle(g.m_initDifficulty, delta, 0, 3); break;
+        case Lives: Cycle(g.m_nInitLife, delta, 1, 6); break;
+        case Bombs: Cycle(g.m_nInitBomb, delta, 0, 2); break;
+        case BGM: Cycle(g.m_bgmMode, delta, 0, 2); g.m_activeSeMode = g.m_seMode; op::PlayCue("OP"); break;
+        case SE: Cycle(g.m_seMode, -delta, 0, 2); break; // ReC98 TH04: OC_SE does not reload runtime SE mode.
+        case Speed: g.m_turboMode = !g.m_turboMode; break;
+        case Reset:
+            g.m_initDifficulty = 1;
+            g.m_nInitLife = 3;
+            g.m_nInitBomb = 2;
+            g.m_bgmMode = 2;
+            g.m_seMode = 1;
+            g.m_activeSeMode = 1;
+            g.m_turboMode = true;
+            op::PlayCue("OP");
+            break;
+        }
+    };
+    if (confirm && m_optionCursor == LeaveOptions) {
+        op::Sound(11);
         g.SaveConfig();
         m_optionMenu = false;
         return;
     }
-    if (vertical) {
-        Cycle(m_optionCursor, vertical, Rank, LeaveOptions);
-        op::Sound(1);
+    if (confirm || op::Input::RightKey(key)) applyDelta(1, confirm);
+    if (op::Input::LeftKey(key)) applyDelta(-1, false);
+    if (op::Cancel(key)) {
+        g.SaveConfig();
+        m_optionMenu = false;
         return;
-    }
-    const int delta = confirm || op::Input::RightKey(key) ? 1 : op::Input::LeftKey(key) ? -1 : 0;
-    if (!delta) return;
-    if (m_optionCursor == Reset && !confirm) return;
-    if (m_optionCursor == LeaveOptions) return;
-    switch (m_optionCursor) {
-    case Rank: Cycle(g.m_initDifficulty, delta, 0, 3); break;
-    case Lives: Cycle(g.m_nInitLife, delta, 1, 6); break;
-    case Bombs: Cycle(g.m_nInitBomb, delta, 0, 2); break;
-    case BGM: Cycle(g.m_bgmMode, delta, 0, 2); op::PlayCue("OP"); break;
-    case SE: Cycle(g.m_seMode, -delta, 0, 2); break;
-    case Speed: g.m_turboMode = !g.m_turboMode; break;
-    case Reset:
-        g.m_initDifficulty = 1;
-        g.m_nInitLife = 3;
-        g.m_nInitBomb = 2;
-        g.m_bgmMode = 2;
-        g.m_seMode = 1;
-        g.m_turboMode = true;
-        op::PlayCue("OP");
-        break;
     }
 }
 

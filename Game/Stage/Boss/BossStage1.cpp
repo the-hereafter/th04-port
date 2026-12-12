@@ -11,16 +11,11 @@ namespace th5w{
 
 CBossStage1::CBossStage1(void)
 {
-	m_lastMode=0xff;
-	m_targetX=192.0f*16.0f;
-	m_targetY=80.0f*16.0f;
-	m_p2Angle=0;
-	m_p2Speed=0;
-	m_p3SineAngle=0;
-	m_p3VelX=24.0f;
-	m_p4SpiralAngle=0;
-	m_bgR=0.0f; m_bgG=0.0f; m_bgB=96.0f/255.0f;
-	m_phase4Returned=false;
+	m_lastMode = -1;
+	m_bossAngle = 0;
+	m_phaseState = 0;
+	m_p2Speed = 16;
+	m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
 }
 
 CBossStage1::~CBossStage1(void)
@@ -29,427 +24,540 @@ CBossStage1::~CBossStage1(void)
 
 void CBossStage1::Initialize()
 {
-	m_curX=192.0f*16.0f;
-	m_curY=40.0f*16.0f;
-	m_lastX=m_curX;
-	m_lastY=m_curY;
-	m_velX=0;
-	m_velY=0;
-	m_curHP=3050;
-	m_curPhaseEndHP=1950;
-	m_curPhase=0;
-	m_curPhaseFrame=0;
-	m_curImage=128; // TH04 ST00.BFT Orange base patnum 128
-	m_bossDmgAreaHalfWidth=24.0f*16.0f;
-	m_bossDmgAreaHalfHeight=16.0f*16.0f;
-	m_imgStay=132;
-	m_imgGoLeft=132;
-	m_imgGoRight=132;
-	m_lastMode=0xff;
-	m_curMode=0;
-	m_nModeChange=0;
-	m_bgR=0.0f; m_bgG=0.0f; m_bgB=96.0f/255.0f;
-	m_phase4Returned=false;
+	m_curX = 192.0f * 16.0f;
+	m_curY = 40.0f * 16.0f;
+	m_lastX = m_curX;
+	m_lastY = m_curY;
+	m_velX = 0;
+	m_velY = 0;
+	m_curHP = 3050;
+	m_curPhaseEndHP = 1950;
+	m_curPhase = 0;
+	m_curPhaseFrame = 0;
+	m_curImage = 128; // TH04 ST00.BFT Orange base patnum 128
+	m_bossDmgAreaHalfWidth = 24.0f * 16.0f;
+	m_bossDmgAreaHalfHeight = 16.0f * 16.0f;
+	m_imgStay = 132;
+	m_imgGoLeft = 132;
+	m_imgGoRight = 132;
+	m_lastMode = -1;
+	m_curMode = 0;
+	m_nModeChange = 0;
+	m_bossAngle = 0;
+	m_phaseState = 0;
+	m_p2Speed = 16;
+	m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
 }
 
 void CBossStage1::Phase0()
 {
-	// Intro: 0..352 frames
-	GetDmgAndTestCrash(16.0f*16.0f, 16.0f*16.0f, 10);
-	m_bHitThisFrame=false;
+	// ReC98 th04_main.asm:20270-20323 (loc_19AC8..loc_19C02)
+	if (m_curPhaseFrame == 0)
+	{
+		m_curHP = 3050;
+		m_curPhaseEndHP = 1950;
+		m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
+		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 96);
+	}
+	m_curPhaseFrame++;
 
 	if (m_curPhaseFrame == 192)
 	{
 		m_curImage = 130;
 		m_pStage->m_bPlaySound[8] = true;
-		// ReC98 only configures gather_template here; no gather is added.
-		// The continuous hand rings are rendered by orange_fg_render.
 	}
-	if (m_curPhaseFrame > 320 && (m_curPhaseFrame % 8) == 0)
+	else if (m_curPhaseFrame > 320)
 	{
-		int pal = (m_curPhaseFrame >= 336) ? 6 : 7;
-		float r = m_pStage->m_pStageRes->m_palette[pal*3]/255.0f;
-		float g = m_pStage->m_pStageRes->m_palette[pal*3+1]/255.0f;
-		float b = m_pStage->m_pStageRes->m_palette[pal*3+2]/255.0f;
-		m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 320.0f*16.0f, 3.0f, r, g, b, 32);
+		if ((m_curPhaseFrame & 7) == 0)
+		{
+			int pal = (m_curPhaseFrame >= 336) ? 6 : 7;
+			float r = m_pStage->m_pStageRes->m_palette[pal * 3] / 255.0f;
+			float g = m_pStage->m_pStageRes->m_palette[pal * 3 + 1] / 255.0f;
+			float b = m_pStage->m_pStageRes->m_palette[pal * 3 + 2] / 255.0f;
+			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 320.0f * 16.0f, 3.0f, r, g, b, 32);
+		}
+		if (m_curPhaseFrame >= 352)
+		{
+			m_curPhase = 1;
+			m_curPhaseFrame = 0;
+			m_pStage->m_bPlaySound[13] = true;
+			m_nModeChange = 0;
+			m_lastMode = -1;
+		}
 	}
-	if (m_curPhaseFrame >= 352)
-	{
-		m_curPhase = 1;
-		m_curPhaseFrame = 0;
-		m_pStage->m_bPlaySound[13] = true;
-	}
+	GetDmgAndTestCrash(16.0f * 16.0f, 16.0f * 16.0f, 10);
+	m_bHitThisFrame = false;
 }
 
 void CBossStage1::Phase1()
 {
-	// 32-frame ST00.BB entrance dissolve
-	GetDmgOffAndCrashChara();
+	// ReC98 th04_main.asm:20326-20367 (loc_19B88..loc_19C02):
+	// 32-frame ST00.BB entrance dissolve, then 3 rings (same angle 0, tuned once) before 16x16 invincible hittest.
+	m_curPhaseFrame++;
 	if (m_curPhaseFrame >= 32)
 	{
-		m_curImage = 132;
-		// Three tuned 16-pellet rings at nominal speeds 4/3/2 with SE 6
-		const float speeds[3] = {64.0f, 48.0f, 32.0f};
-		for (int s = 0; s < 3; s++)
-		{
-			ENEMY_SHOOT_INFO shootInfo = {};
-			shootInfo.shootOrigX = m_curX;
-			shootInfo.shootOrigY = m_curY;
-			shootInfo.bulletBornType = 0;
-			shootInfo.bulletImg = 0;
-			shootInfo.shootType = EST04_NWAY_ALLAROUND;
-			shootInfo.nWay = 16;
-			shootInfo.shootAngle = (float)(s * 5);
-			shootInfo.bulletSpeed = speeds[s];
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-		}
-		m_pStage->m_bPlaySound[6] = true;
 		m_curPhase = 2;
 		m_curPhaseFrame = 0;
-		m_curMode = original::Random() % 4;
-		m_lastMode = m_curMode;
-		m_nModeChange = 0;
-		m_p2Angle = 0;
-		m_p2Speed = 24.0f;
+		m_curMode = 0;
+		m_curImage = 132;
+
+		ENEMY_SHOOT_INFO shootInfo = {};
+		shootInfo.shootOrigX = m_curX;
+		shootInfo.shootOrigY = m_curY;
+		shootInfo.bulletBornType = 0; // BST_PELLET
+		shootInfo.bulletImg = 0;
+		shootInfo.shootType = EST04_NWAY_ALLAROUND; // BG_RING
+		shootInfo.nWay = 16;
+		shootInfo.bulletSpeed = 64.0f;
+		shootInfo.shootAngle = 0.0f;
+		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
+		for (int s = 0; s < 3; s++)
+		{
+			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+			shootInfo.bulletSpeed = (float)(((int)shootInfo.bulletSpeed - 16) & 255);
+		}
+		m_pStage->m_bPlaySound[6] = true;
 	}
+	GetDmgAndTestCrash(16.0f * 16.0f, 16.0f * 16.0f, 10);
+	m_bHitThisFrame = false;
 }
 
-void CBossStage1::Phase2ShootMode(int mode)
+int CBossStage1::Phase2Move()
 {
-	const int sf = m_pStage->GetCurFrameCount();
-	ENEMY_SHOOT_INFO shootInfo = {};
-	shootInfo.shootOrigX = m_curX;
-	shootInfo.shootOrigY = m_curY;
-
-	switch (mode)
+	// ReC98 th04_main.asm:19733-19802 (orange_195E4)
+	m_pStage->m_pGatherEffect->AddEffectTrailed(m_curX, m_curY, 6, 7,
+		m_curPhaseFrame - 70, 96 * 16, 2, 8);
+	if (m_curPhaseFrame < 16)
+		return 1;
+	if (m_curPhaseFrame == 16)
 	{
-	case 0: // Mirrored two-pellet rings every 2 stage frames (1.875 / 1.25 px/f, sep 5, rotate +-11)
-		if ((sf % 2) == 0)
-		{
-			shootInfo.bulletBornType = 0;
-			shootInfo.bulletImg = 0;
-			shootInfo.shootType = EST00_SINGLE;
-
-			shootInfo.bulletSpeed = 30.0f;
-			shootInfo.shootAngle = m_p2Angle;
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			shootInfo.bulletSpeed = 20.0f;
-			shootInfo.shootAngle = (float)((int)(m_p2Angle + 5) & 255);
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			shootInfo.bulletSpeed = 30.0f;
-			shootInfo.shootAngle = (float)((128 - (int)m_p2Angle) & 255);
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			shootInfo.bulletSpeed = 20.0f;
-			shootInfo.shootAngle = (float)((128 - (int)m_p2Angle - 5) & 255);
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			m_p2Angle = (float)(((int)m_p2Angle + 11) & 255);
-			m_pStage->m_bPlaySound[9] = true;
-		}
-		break;
-	case 1: // Two white-outline forward-cloud spreads every 4 frames (pat 52, count 3, step 0x0C, offsets +-0x20, speed +6/burst)
-		if ((sf % 4) == 0)
-		{
-			shootInfo.bulletBornType = 2; // forward cloud
-			shootInfo.bulletImg = 52;
-			shootInfo.shootType = EST03_NWAY_TO_CHARA;
-			shootInfo.nWay = 3;
-			shootInfo.nWayUnitAngle = 0x0C;
-			shootInfo.bulletSpeed = m_p2Speed;
-
-			shootInfo.shootAngle = 0x20;
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			shootInfo.shootAngle = (float)(256 - 0x20);
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			m_p2Speed += 6.0f;
-			if (m_p2Speed > 80.0f) m_p2Speed = 24.0f;
-			m_pStage->m_bPlaySound[3] = true;
-		}
-		break;
-	case 2: // Aimed 16-ring every 8 frames (pat 52, speed 2)
-		if ((sf % 8) == 0)
-		{
-			shootInfo.bulletBornType = 0;
-			shootInfo.bulletImg = 52;
-			shootInfo.shootType = EST05_NWAY_ALLAROUND_TO_CHARA;
-			shootInfo.nWay = 16;
-			shootInfo.shootAngle = 0;
-			shootInfo.bulletSpeed = 32.0f;
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-			m_pStage->m_bPlaySound[9] = true;
-		}
-		break;
-	case 3: // Two 8-pellet rings every 8 frames from x +- 32 (speed 1.875, angle +8/burst)
-		if ((sf % 8) == 0)
-		{
-			shootInfo.bulletBornType = 0;
-			shootInfo.bulletImg = 0;
-			shootInfo.shootType = EST04_NWAY_ALLAROUND;
-			shootInfo.nWay = 8;
-			shootInfo.bulletSpeed = 30.0f;
-			shootInfo.shootAngle = m_p2Angle;
-
-			shootInfo.shootOrigX = m_curX - 32.0f * 16.0f;
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			shootInfo.shootOrigX = m_curX + 32.0f * 16.0f;
-			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-
-			m_p2Angle = (float)(((int)m_p2Angle + 8) & 255);
-			m_pStage->m_bPlaySound[9] = true;
-		}
-		break;
+		const int tx = (32 << 4) + (original::Random() % (320 << 4));
+		const int ty = (64 << 4) + (original::Random() % (96 << 4));
+		m_velX = (float)((tx - (int)m_curX) / 64);
+		m_velY = (float)((ty - (int)m_curY) / 64);
 	}
+	if (m_curPhaseFrame < 70)
+	{
+		m_lastX = m_curX;
+		m_lastY = m_curY;
+		m_curX += m_velX;
+		m_curY += m_velY;
+		return 0;
+	}
+	if (m_curPhaseFrame == 70)
+	{
+		const auto* white = m_pStage->m_pStageRes->m_palette + 15 * 3;
+		m_pStage->m_pCircle->AddCircle(m_curX, m_curY, white[0] / 255.f, white[1] / 255.f, white[2] / 255.f, false);
+		return 0;
+	}
+	if (m_curPhaseFrame < 86)
+		return 1;
+	return 2;
+}
+
+void CBossStage1::Phase2Mode1()
+{
+	// ReC98 th04_main.asm:19809-19874 (orange_19686)
+	if (Phase2Move() != 2)
+		return;
+	if (m_curPhaseFrame == 86)
+	{
+		const int dir = original::Random() & 1;
+		m_bossAngle = dir ? 0x80 : 0x00;
+		m_phaseState = dir ? (unsigned char)(-11) : 11;
+	}
+	if ((m_pStage->GetCurFrameCount() % 2) == 0)
+	{
+		ENEMY_SHOOT_INFO shootInfo = {};
+		shootInfo.bulletBornType = 0; // BST_PELLET
+		shootInfo.bulletImg = 0;
+		shootInfo.shootOrigX = m_curX;
+		shootInfo.shootOrigY = m_curY;
+		shootInfo.shootType = EST04_NWAY_ALLAROUND; // BG_RING
+		shootInfo.nWay = 2;
+		shootInfo.shootAngle = (float)m_bossAngle;
+		shootInfo.bulletSpeed = 30.0f;
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+
+		shootInfo.shootAngle = (float)((m_bossAngle + 5) & 255);
+		shootInfo.bulletSpeed = 20.0f;
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+
+		m_bossAngle = (unsigned char)(m_bossAngle + m_phaseState);
+		m_pStage->m_bPlaySound[9] = true;
+	}
+	if (m_curPhaseFrame >= 118)
+		m_curMode = 0;
+}
+
+void CBossStage1::Phase2Mode2()
+{
+	// ReC98 th04_main.asm:19881-19934 (orange_19720)
+	if (Phase2Move() != 2)
+		return;
+	if (m_curPhaseFrame == 86)
+	{
+		m_bossAngle = (unsigned char)(int)m_pStage->m_pChara->AngleToChara(m_curX, m_curY, true);
+		m_p2Speed = 16;
+	}
+	if ((m_pStage->GetCurFrameCount() % 4) == 0)
+	{
+		ENEMY_SHOOT_INFO shootInfo = {};
+		shootInfo.bulletBornType = 2; // BST_BULLET16_CLOUD_FORWARDS
+		shootInfo.bulletImg = 52;
+		shootInfo.shootOrigX = m_curX;
+		shootInfo.shootOrigY = m_curY;
+		shootInfo.shootType = EST02_NWAY; // BG_SPREAD
+		shootInfo.nWay = 3;
+		shootInfo.nWayUnitAngle = 0x0C;
+		shootInfo.bulletMoveType = 0; // BSM_NONE
+		shootInfo.bulletSpeed = (float)m_p2Speed;
+		shootInfo.shootAngle = (float)((m_bossAngle - 0x20) & 255);
+		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo, true, true);
+
+		shootInfo.shootAngle = (float)(((int)shootInfo.shootAngle + 0x40) & 255);
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo, true, true);
+
+		m_pStage->m_bPlaySound[3] = true;
+		m_p2Speed = (unsigned char)(m_p2Speed + 6);
+	}
+	if (m_curPhaseFrame >= 118)
+		m_curMode = 0;
+}
+
+void CBossStage1::Phase2Mode3()
+{
+	// ReC98 th04_main.asm:19941-19971 (orange_197BB)
+	if (Phase2Move() != 2)
+		return;
+	if ((m_pStage->GetCurFrameCount() % 8) == 0)
+	{
+		ENEMY_SHOOT_INFO shootInfo = {};
+		shootInfo.bulletBornType = 0; // BST_BULLET16
+		shootInfo.bulletImg = 52;
+		shootInfo.shootOrigX = m_curX;
+		shootInfo.shootOrigY = m_curY;
+		shootInfo.shootType = EST05_NWAY_ALLAROUND_TO_CHARA; // BG_RING_AIMED
+		shootInfo.nWay = 16;
+		shootInfo.bulletSpeed = 32.0f;
+		shootInfo.shootAngle = 0.0f;
+		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+		m_pStage->m_bPlaySound[9] = true;
+	}
+	if (m_curPhaseFrame >= 118)
+		m_curMode = 0;
+}
+
+void CBossStage1::Phase2Mode4()
+{
+	// ReC98 th04_main.asm:19978-20012 (orange_19814)
+	if (Phase2Move() != 2)
+		return;
+	if ((m_pStage->GetCurFrameCount() % 8) == 0)
+	{
+		const unsigned char ang = (unsigned char)(m_pStage->m_pEnemyBullet->TemplateAngle() + 8);
+		m_pStage->m_pEnemyBullet->SetTemplateAngle(ang);
+		ENEMY_SHOOT_INFO shootInfo = {};
+		shootInfo.bulletBornType = 0; // BST_PELLET
+		shootInfo.bulletImg = 0;
+		shootInfo.shootOrigX = m_curX - 32.0f * 16.0f;
+		shootInfo.shootOrigY = m_curY;
+		shootInfo.shootType = EST04_NWAY_ALLAROUND; // BG_RING
+		shootInfo.nWay = 8;
+		shootInfo.bulletSpeed = 30.0f;
+		shootInfo.shootAngle = (float)ang;
+		m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+
+		shootInfo.shootOrigX += 64.0f * 16.0f;
+		m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+		m_pStage->m_bPlaySound[9] = true;
+	}
+	if (m_curPhaseFrame >= 118)
+		m_curMode = 0;
+}
+
+void CBossStage1::TransitionPhase2To3()
+{
+	// ReC98 th04_main.asm:20422-20427 (loc_19C6F)
+	EndPhase(450, 1); // ET_NW_SE
+	m_bgR = 112.0f / 255.0f; m_bgG = 0.0f; m_bgB = 112.0f / 255.0f;
+	m_pStage->m_pStageRes->SetGlobalPalette0(112, 0, 112);
 }
 
 void CBossStage1::Phase2()
 {
+	// ReC98 th04_main.asm:20370-20427 (loc_19C10..loc_19C6F)
 	m_curImage = 132 + ((m_pStage->GetCurFrameCount() % 16) / 4);
-	// Shared motion orange_195E4
-	if (m_curPhaseFrame == 16)
+	switch (m_curMode)
 	{
-		m_targetX = (float)(32 + (original::Random() % 320)) * 16.0f;
-		m_targetY = (float)(64 + (original::Random() % 96)) * 16.0f;
-	}
-	if (m_curPhaseFrame >= 16 && m_curPhaseFrame < 70)
-	{
-		m_lastX = m_curX;
-		m_lastY = m_curY;
-		m_curX += (m_targetX - m_curX) / 16.0f;
-		m_curY += (m_targetY - m_curY) / 16.0f;
-	}
-	// orange_195E4: 96-pixel, 7/6/6 three-stack at 70/72/74.
-	m_pStage->m_pGatherEffect->AddEffectTrailed(m_curX, m_curY, 6, 7,
-		m_curPhaseFrame-70, 96*16, 2, 8);
-	if (m_curPhaseFrame == 70)
-	{
-		const auto* white=m_pStage->m_pStageRes->m_palette+15*3;
-		m_pStage->m_pCircle->AddCircle(m_curX, m_curY, white[0]/255.f, white[1]/255.f, white[2]/255.f, false);
-		m_p2Speed = 24.0f;
-		m_p2Angle = 0;
-	}
-	if (m_curPhaseFrame >= 86 && m_curPhaseFrame < 118)
-	{
-		Phase2ShootMode(m_curMode);
-	}
-	if (m_curPhaseFrame >= 128)
-	{
+	case 0:
 		m_curPhaseFrame = 0;
+		do
+		{
+			m_curMode = (original::Random() & 3) + 1;
+		} while (m_curMode == m_lastMode);
+		m_lastMode = m_curMode;
 		m_nModeChange++;
-		int nextMode = original::Random() % 4;
-		if (nextMode == m_lastMode) nextMode = (nextMode + 1) % 4;
-		m_curMode = nextMode;
-		m_lastMode = nextMode;
+		if (practice::AllowTimeout(m_nModeChange >= 16))
+		{
+			TransitionPhase2To3();
+			return;
+		}
+		break;
+	case 1: Phase2Mode1(); break;
+	case 2: Phase2Mode2(); break;
+	case 3: Phase2Mode3(); break;
+	case 4: Phase2Mode4(); break;
+	default: break;
 	}
 
-	int hitEnd = GetDmgOnAndCrashChara();
-	if (hitEnd || practice::AllowTimeout(m_nModeChange >= 16))
+	m_curPhaseFrame++;
+	if (GetDmgOnAndCrashChara())
 	{
-		if (hitEnd)
-		{
-			AddDefeatScoreAndPopupNumbers(5);
-		}
-		EndPhase(450, 1);
-		m_bgR = 112.0f/255.0f; m_bgG = 0.0f; m_bgB = 112.0f/255.0f;
-		m_p3SineAngle = 0;
-		m_p3VelX = 24.0f;
-		m_curPhase = 3;
-		m_curPhaseFrame = 0;
+		AddDefeatScoreAndPopupNumbers(5);
+		TransitionPhase2To3();
 	}
 }
 
 void CBossStage1::Phase3()
 {
+	// ReC98 th04_main.asm:20430-20468 (loc_19C8A) & 20019-20137 (orange_19878)
 	m_curImage = 132 + ((m_pStage->GetCurFrameCount() % 16) / 4);
-	if (m_curPhaseFrame >= 128)
+	if (m_curMode == 0)
 	{
-		// orange_19878: horizontal bounce at x=32..352, y sine bounded around 48..96
+		if (m_curPhaseFrame > 128)
+		{
+			m_curPhaseFrame = 0;
+			m_curMode = 1;
+		}
+	}
+	else if (m_curMode == 1)
+	{
+		if (m_curPhaseFrame == 1)
+		{
+			m_velX = (m_curX < 192.0f * 16.0f) ? 16.0f : -16.0f;
+			m_bossAngle = 0;
+		}
+		m_velY = (float)original::math::Y(m_bossAngle, 16);
+		if (m_curY >= 96.0f * 16.0f)
+			m_velY = -16.0f;
+		if (m_curY <= 48.0f * 16.0f)
+			m_velY = 16.0f;
+		m_bossAngle = (unsigned char)(m_bossAngle + 2);
 		m_lastX = m_curX;
 		m_lastY = m_curY;
-		m_curX += m_p3VelX;
-		if (m_curX <= 32.0f*16.0f) { m_curX = 32.0f*16.0f; m_p3VelX = fabsf(m_p3VelX); }
-		if (m_curX >= 352.0f*16.0f) { m_curX = 352.0f*16.0f; m_p3VelX = -fabsf(m_p3VelX); }
-		m_p3SineAngle += 2.0f;
-		m_curY = 72.0f*16.0f + sinf(m_p3SineAngle * (float)(3.14159265 / 128.0)) * (24.0f * 16.0f);
+		m_curX += m_velX;
+		m_curY += m_velY;
+		if (m_curX <= 32.0f * 16.0f || m_curX >= 352.0f * 16.0f)
+			m_velX = -m_velX;
 
 		const int sf = m_pStage->GetCurFrameCount();
 		const int diff = CGame::GVar().m_playDifficulty;
-		bool fireTick = ((sf % 4) == 0);
-		if (diff == 0 && (sf % 8) == 0) fireTick = false; // Easy skips multiples of 8
-		if (fireTick)
+		if ((sf % 4) == 0 && !(diff == 0 && (sf % 8) == 0))
 		{
 			int cnt = 1;
-			if (m_curHP <= 700) cnt = (diff == 3) ? 4 : 2;
-			for (int side = -1; side <= 1; side += 2)
-			{
-				ENEMY_SHOOT_INFO shootInfo = {};
-				shootInfo.shootOrigX = m_curX + side * 32.0f * 16.0f;
-				shootInfo.shootOrigY = m_curY;
-				bool isCloud = ((original::Random() & 1) != 0);
-				shootInfo.bulletBornType = isCloud ? 2 : 0;
-				shootInfo.bulletImg = isCloud ? 52 : 0;
-				shootInfo.shootType = EST12_RANDOM;
-				shootInfo.nWay = (unsigned char)cnt;
-				shootInfo.bulletSpeed = 32.0f;
-				m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
-				m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
-			}
+			if (m_curHP <= 700)
+				cnt = (diff >= 3) ? 4 : 2;
+			ENEMY_SHOOT_INFO shootInfo = {};
+			shootInfo.shootOrigX = m_curX - 32.0f * 16.0f;
+			shootInfo.shootOrigY = m_curY;
+			shootInfo.shootType = EST12_RANDOM; // BG_RANDOM_ANGLE
+			shootInfo.nWay = (unsigned char)cnt;
+			shootInfo.bulletSpeed = 32.0f;
+
+			bool isCloud = ((original::Random() & 1) != 0);
+			shootInfo.bulletBornType = isCloud ? 2 : 0;
+			shootInfo.bulletImg = isCloud ? 52 : 0;
+			shootInfo.shootAngle = (float)(original::Random() & 255);
+			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
+			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
+
+			shootInfo.shootOrigX += 64.0f * 16.0f;
+			isCloud = ((original::Random() & 1) != 0);
+			shootInfo.bulletBornType = isCloud ? 2 : 0;
+			shootInfo.bulletImg = isCloud ? 52 : 0;
+			shootInfo.shootAngle = (float)(original::Random() & 255);
+			m_pStage->m_pEnemyBullet->Shoot(&shootInfo);
 		}
 	}
 
-	int hitEnd = GetDmgOnAndCrashChara();
-	if (hitEnd || practice::AllowTimeout(m_curPhaseFrame > 1500))
+	const bool timedOut = practice::AllowTimeout(m_curPhaseFrame > 1500);
+	bool hitEnd = false;
+	if (!timedOut)
+	{
+		m_curPhaseFrame++;
+		hitEnd = (GetDmgOnAndCrashChara() != 0);
+	}
+	if (hitEnd || timedOut)
 	{
 		if (hitEnd)
-		{
 			AddDefeatScoreAndPopupNumbers(5);
-		}
-		EndPhase(0, 2);
-		m_bgR = 144.0f/255.0f; m_bgG = 0.0f; m_bgB = 32.0f/255.0f;
+		EndPhase(0, 1); // ET_NW_SE; preserves m_bossAngle for Phase 4
 		m_curImage = 136;
-		m_phase4Returned = false;
-		m_p4SpiralAngle = 0;
-		m_curPhase = 4;
-		m_curPhaseFrame = 0;
+		m_bgR = 144.0f / 255.0f; m_bgG = 0.0f; m_bgB = 32.0f / 255.0f;
+		m_pStage->m_pStageRes->SetGlobalPalette0(144, 0, 32);
 	}
+}
+
+void CBossStage1::MoveTowardCenter()
+{
+	// ReC98 th04_main.asm:20509-20534 & 20568-20593
+	if (m_curX < 191.0f * 16.0f)
+		m_velX = 24.0f;
+	else if (m_curX > 193.0f * 16.0f)
+		m_velX = -24.0f;
+	if (m_curY < 79.0f * 16.0f)
+		m_velY = 12.0f;
+	else if (m_curY > 81.0f * 16.0f)
+		m_velY = -12.0f;
+	m_lastX = m_curX;
+	m_lastY = m_curY;
+	m_curX += m_velX;
+	m_curY += m_velY;
 }
 
 void CBossStage1::Phase4()
 {
+	// ReC98 th04_main.asm:20471-20564 (loc_19CF0) & 20144-20247 (orange_1998B)
 	m_curImage = 136 + ((m_pStage->GetCurFrameCount() % 16) / 4);
-	// Return to ~(192, 80)
-	if (!m_phase4Returned)
+	const float ox = m_curX + 8.0f * 16.0f;
+	const float oy = m_curY - 16.0f * 16.0f;
+
+	if (m_curMode == 0)
 	{
-		float dx = 192.0f*16.0f - m_curX;
-		float dy = 80.0f*16.0f - m_curY;
-		if (fabsf(dx) <= 24.0f && fabsf(dy) <= 12.0f)
+		if (m_curPhaseFrame == 96)
 		{
-			m_curX = 192.0f*16.0f;
-			m_curY = 80.0f*16.0f;
-			m_phase4Returned = true;
+			float r = m_pStage->m_pStageRes->m_palette[9 * 3] / 255.0f;
+			float g = m_pStage->m_pStageRes->m_palette[9 * 3 + 1] / 255.0f;
+			float b = m_pStage->m_pStageRes->m_palette[9 * 3 + 2] / 255.0f;
+			m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96 * 16, 2.0f, r, g, b, 8);
+		}
+		if (m_curPhaseFrame == 112)
+		{
+			const auto* white = m_pStage->m_pStageRes->m_palette + 15 * 3;
+			m_pStage->m_pCircle->AddCircle(ox, oy, white[0] / 255.f, white[1] / 255.f, white[2] / 255.f, false);
+		}
+		if (m_curPhaseFrame > 128)
+		{
 			m_curPhaseFrame = 0;
+			m_curMode = 1;
 		}
-		else
+		MoveTowardCenter();
+	}
+	else if (m_curMode == 1)
+	{
+		if (m_curPhaseFrame == 96 || m_curPhaseFrame == 160 || m_curPhaseFrame == 224 || m_curPhaseFrame == 288)
 		{
-			m_curX += dx / 12.0f;
-			m_curY += dy / 12.0f;
+			float r = m_pStage->m_pStageRes->m_palette[9 * 3] / 255.0f;
+			float g = m_pStage->m_pStageRes->m_palette[9 * 3 + 1] / 255.0f;
+			float b = m_pStage->m_pStageRes->m_palette[9 * 3 + 2] / 255.0f;
+			m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96 * 16, 2.0f, r, g, b, 8);
 		}
-		GetDmgOnAndCrashChara();
-		return;
-	}
-
-	// orange_1998B: fixed-speed pellet spiral angle -7 every 4 stage frames, speed 2 (32)
-	const int sf = m_pStage->GetCurFrameCount();
-	const float ox = m_curX + 8.0f*16.0f;
-	const float oy = m_curY - 16.0f*16.0f;
-
-	if (m_curPhaseFrame == 96 || m_curPhaseFrame == 160 || m_curPhaseFrame == 224 || m_curPhaseFrame == 288)
-	{
-		float r = m_pStage->m_pStageRes->m_palette[9*3]/255.0f;
-		float g = m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f;
-		float b = m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f;
-		m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96*16, 2.0f, r, g, b, 8);
-	}
-	if (m_curPhaseFrame == 112 || m_curPhaseFrame == 160 || m_curPhaseFrame == 240 || m_curPhaseFrame == 304)
-	{
-		const auto* white=m_pStage->m_pStageRes->m_palette+15*3;
-		m_pStage->m_pCircle->AddCircle(ox, oy, white[0]/255.f, white[1]/255.f, white[2]/255.f, false);
-	}
-
-	if ((sf % 4) == 0)
-	{
-		int streams = 1;
-		if (m_curPhaseFrame >= 256) streams = 4;
-		else if (m_curPhaseFrame >= 192) streams = 3;
-		else if (m_curPhaseFrame >= 128) streams = 2;
-
-		for (int k = 0; k < streams; k++)
+		if (m_curPhaseFrame == 112 || m_curPhaseFrame == 160 || m_curPhaseFrame == 240 || m_curPhaseFrame == 304)
 		{
+			const auto* white = m_pStage->m_pStageRes->m_palette + 15 * 3;
+			m_pStage->m_pCircle->AddCircle(ox, oy, white[0] / 255.f, white[1] / 255.f, white[2] / 255.f, false);
+		}
+
+		if ((m_pStage->GetCurFrameCount() % 4) == 0)
+		{
+			m_bossAngle = (unsigned char)(m_bossAngle - 7);
 			ENEMY_SHOOT_INFO shootInfo = {};
 			shootInfo.shootOrigX = ox;
 			shootInfo.shootOrigY = oy;
-			shootInfo.bulletBornType = 0;
+			shootInfo.bulletBornType = 0; // BST_PELLET
 			shootInfo.bulletImg = 0;
-			shootInfo.shootType = EST00_SINGLE;
+			shootInfo.shootType = EST00_SINGLE; // BG_SINGLE
 			shootInfo.bulletSpeed = 32.0f;
-			shootInfo.shootAngle = (float)(((int)m_p4SpiralAngle + k * 64) & 255);
+			shootInfo.shootAngle = (float)m_bossAngle;
+			m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&shootInfo);
 			m_pStage->m_pEnemyBullet->Shoot(&shootInfo, false, false);
-		}
-		if (m_curPhaseFrame >= 320)
-		{
-			for (int k = 0; k < 2; k++)
+
+			if (m_curPhaseFrame >= 128)
 			{
-				ENEMY_SHOOT_INFO shootInfo = {};
-				shootInfo.shootOrigX = ox;
-				shootInfo.shootOrigY = oy;
-				shootInfo.bulletBornType = 0;
-				shootInfo.bulletImg = 52;
-				shootInfo.shootType = EST00_SINGLE;
-				shootInfo.bulletSpeed = 48.0f;
-				shootInfo.shootAngle = (float)((128 - (int)m_p4SpiralAngle + k * 128) & 255);
-				m_pStage->m_pEnemyBullet->Shoot(&shootInfo, false, false);
+				const int extra = (m_curPhaseFrame >= 256) ? 3 : (m_curPhaseFrame >= 192) ? 2 : 1;
+				for (int k = 0; k < extra; k++)
+				{
+					shootInfo.shootAngle = (float)(((int)shootInfo.shootAngle + 0x40) & 255);
+					m_pStage->m_pEnemyBullet->Shoot(&shootInfo, false, false);
+				}
+				if (m_curPhaseFrame >= 320)
+				{
+					shootInfo.bulletSpeed = (float)(((int)shootInfo.bulletSpeed + 16) & 255);
+					shootInfo.bulletBornType = 0; // BST_BULLET16
+					shootInfo.bulletImg = 52;
+					const unsigned char bigAng = (unsigned char)((-(int)shootInfo.shootAngle) - 0x20);
+					shootInfo.shootAngle = (float)bigAng;
+					m_pStage->m_pEnemyBullet->Shoot(&shootInfo, false, false);
+					shootInfo.shootAngle = (float)((bigAng + 0x80) & 255);
+					m_pStage->m_pEnemyBullet->Shoot(&shootInfo, false, false);
+				}
 			}
 		}
-		m_p4SpiralAngle = (float)(((int)m_p4SpiralAngle - 7) & 255);
 	}
 
-	int hitEnd = GetDmgOnAndCrashChara();
-	if (hitEnd || practice::AllowTimeout(m_curPhaseFrame > 600))
+	const bool timedOut = practice::AllowTimeout(m_curPhaseFrame > 600);
+	bool hitEnd = false;
+	if (!timedOut)
 	{
-		m_bSuccessDefeat = (hitEnd != 0);
+		m_curPhaseFrame++;
+		hitEnd = (GetDmgOnAndCrashChara() != 0);
+	}
+	if (hitEnd || timedOut)
+	{
+		m_bSuccessDefeat = (m_curPhaseFrame <= 600);
 		m_deathExplodeCenterX = m_curX;
 		m_deathExplodeCenterY = m_curY;
-		AddExplodeEffect(3,m_curX,m_curY); // Native horizontal small explosion (SE 15).
+		AddExplodeEffect(3, m_curX, m_curY); // ET_HORIZONTAL
 		m_curPhase = 0xfd;
 		m_curPhaseFrame = 0;
+		m_curMode = 0;
+		m_pStage->m_pSparkEffect->AddEffect(m_curX, m_curY, 8.0f * 16.0f, 48, true);
 	}
 }
 
 void CBossStage1::Phase5()
 {
-	if (m_curPhase!=0xfd) {
+	// ReC98 th04_main.asm:20567-20624 (loc_19DEB..loc_19E88)
+	if (m_curPhase != 0xfd)
+	{
+		m_curPhaseFrame++;
 		DeathSequence(10);
 		return;
 	}
-	// Orange has a dedicated defeat phase: no generic frame-1 SE 13.
-	m_pStage->m_bHomingEnemyExist=false;
-	if (m_curPhaseFrame==16) AddExplodeEffect(4,m_curX,m_curY);
-	if (m_curPhaseFrame==32) {
-		AddExplodeEffect(0,m_curX,m_curY); // Big explosion requests 15 before 12.
-		m_pStage->m_bPlaySound[12]=true;
-		m_deathExplodeCenterX=m_curX;
-		m_deathExplodeCenterY=m_curY;
-		m_curPhase=0xfe;
-		m_pStage->m_pEnemyBullet->m_noEnemyBullet=m_bSuccessDefeat;
-		if (m_bSuccessDefeat) AddDefeatScoreAndPopupNumbers(10);
-		m_curImage=4;
-		m_curPhaseFrame=0;
-		m_pStage->m_pChara->m_invulnerableTimeLeft=255;
+	m_pStage->m_bHomingEnemyExist = false;
+	MoveTowardCenter();
+	m_curPhaseFrame++;
+	if (m_curPhaseFrame == 16)
+		AddExplodeEffect(4, m_curX, m_curY); // ET_VERTICAL
+	if (m_curPhaseFrame == 32)
+	{
+		AddBigExplodeEffect(0, m_curX, m_curY); // ET_CIRCLE
+		m_pStage->m_bPlaySound[12] = true;
+		m_deathExplodeCenterX = m_curX;
+		m_deathExplodeCenterY = m_curY;
+		m_curPhase = 0xfe;
+		m_pStage->m_pEnemyBullet->m_noEnemyBullet = m_bSuccessDefeat;
+		if (m_bSuccessDefeat)
+			AddDefeatScoreAndPopupNumbers(10);
+		m_curImage = 4;
+		m_curPhaseFrame = 0;
+		m_bgR = 0.0f; m_bgB = 0.0f;
+		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 0);
+		m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
 	}
 }
 
 void CBossStage1::Step()
 {
 	SnapshotBackground();
-	m_curPhaseFrame++;
-	m_bHitThisFrame=false;
+	m_bHitThisFrame = false;
+	StepExplodeEffect();
 
-	switch(m_curPhase)
+	switch (m_curPhase)
 	{
 	case 0: Phase0(); break;
 	case 1: Phase1(); break;
@@ -459,7 +567,6 @@ void CBossStage1::Step()
 	default: Phase5(); break;
 	}
 
-	StepExplodeEffect();
 	StepHPGauge(m_curHP, 3050);
 
 	if (m_curPhase >= 2 && m_curPhase <= 4)

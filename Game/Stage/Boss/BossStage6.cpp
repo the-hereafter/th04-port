@@ -40,7 +40,7 @@ void CBossStage6::Initialize()
 	m_explosions = {};
 	m_shapes = {};
 	m_bgState = m_bgClock = 0;
-	m_checkerOffset = m_checkerDrawOffset = -4; // First checker frame precedes scrolling.
+	m_checkerOffset = m_checkerDrawOffset = 0; // First checker frame starts full top row + half bottom row.
 	m_bgPattern = 120;
 	m_bgSpeed = 16;
 	const auto* pal = m_pStage->m_pStageRes->m_palette;
@@ -85,10 +85,9 @@ void CBossStage6::Shoot(float x, float y, int pat, int group, int count, int spe
 bool CBossStage6::Hit()
 {
 	// TH04 boss_hittest_shots advances the timer, not the main loop.
+	// ReC98 th04_main.asm:8208: hit flash parity is consumed in DrawBoss().
 	++m_curPhaseFrame;
-	const bool gate = GetDmgOnAndCrashChara() != 0;
-	if (m_bHitThisFrame) m_hitParity = !m_hitParity;
-	return gate;
+	return GetDmgOnAndCrashChara() != 0;
 }
 
 void CBossStage6::SmallExplosion(int type)
@@ -262,10 +261,12 @@ void CBossStage6::OpeningAttack()
 		if (m_pose == BackClosed) Animate(OpenBack);
 		Charge(16, 0);
 		if (f >= 48 && f <= 80 && sf % 4 == 0) {
+			// ReC98 th04_main.asm:21755: mod 8 == 0 uses BST_PELLET (pat 0), mod 8 == 4 uses BST_BULLET16 (SmallRed), no cloud.
 			const int speed = 8 + Random() % 24;
+			const int pat = (sf % 8 == 0) ? 0 : SmallRed;
 			for (int dx : {-20, 24})
-				Shoot(m_curX + dx * P, y, SmallRed, EST13_RANDOM_BASE_SPEED_32, 4, speed, Random(),
-				      0, sf % 8 ? 0 : 2, true, true, EBMT09_SPEED_UP_VERTICAL, 1);
+				Shoot(m_curX + dx * P, y, pat, EST13_RANDOM_BASE_SPEED_32, 4, speed, Random(),
+				      0, 0, true, true, EBMT09_SPEED_UP_VERTICAL, 1);
 			Sound(9);
 		}
 		end = 81;
@@ -404,16 +405,28 @@ void CBossStage6::FinalRings()
 {
 	const int f = m_curPhaseFrame & 31, sf = m_pStage->GetCurFrameCount();
 	m_curImage = 146 + (sf % 4 / 2) * 2;
+	auto& bullets = *m_pStage->m_pEnemyBullet;
 	if (f % 4 == 0) {
-		m_finalPellets = !m_finalPellets;
-		const int pat = m_finalPellets ? 0 : SmallRed;
-		m_bulletAngle = (130 - m_bulletAngle) & 255;
-		Shoot(m_curX, m_curY, pat, EST04_NWAY_ALLAROUND, 8, 32 + f, m_bulletAngle, 0, 0, true, true);
-		m_bulletAngle = (128 - m_bulletAngle) & 255;
-		Shoot(m_curX, m_curY, pat, EST04_NWAY_ALLAROUND, 8, 32 + f, m_bulletAngle, 0, 0, true, true);
+		// ReC98 th04_main.asm:22379-22396: alternate 3 - spawn_type (BST_PELLET=1 <-> BST_BULLET16=2)
+		// and 130 - angle / 128 - angle directly on the shared _bullet_template.
+		const unsigned char st = static_cast<unsigned char>(3 - bullets.TemplateSpawnType());
+		bullets.SetTemplateSpawnType(st);
+		const bool isPellet = (st == 1);
+		m_finalPellets = isPellet;
+		const int pat = isPellet ? 0 : SmallRed;
+		const int born = (st == 4) ? 2 : (st == 5) ? 3 : (st == 3) ? 1 : 0;
+		unsigned char ang = static_cast<unsigned char>(130 - bullets.TemplateAngle());
+		bullets.SetTemplateAngle(ang);
+		Shoot(m_curX, m_curY, pat, EST04_NWAY_ALLAROUND, 8, 32 + f, ang, 0, born, true, true);
+		ang = static_cast<unsigned char>(128 - bullets.TemplateAngle());
+		bullets.SetTemplateAngle(ang);
+		Shoot(m_curX, m_curY, pat, EST04_NWAY_ALLAROUND, 8, 32 + f, ang, 0, born, true, true);
+		m_bulletAngle = ang;
 	}
 	if (f == 0) {
-		m_bulletAngle = (m_bulletAngle + 8) & 255;
+		const unsigned char nextAng = static_cast<unsigned char>(bullets.TemplateAngle() + 8);
+		bullets.SetTemplateAngle(nextAng);
+		m_bulletAngle = nextAng;
 		m_gatherTurn = -m_gatherTurn;
 		th04boss::Gather(*m_pStage->m_pStageRes, *m_pStage->m_pGatherEffect,
 		                m_gatherX, m_gatherY, 320, 8, 9, m_gatherTurn);
@@ -435,32 +448,38 @@ void CBossStage6::StepCrosses()
 {
 	auto& player = *m_pStage->m_pChara;
 	for (auto& cross : m_crosses) {
-		if (cross.deathFrame >= 0) {
-			if (++cross.deathFrame >= 32) cross.deathFrame = -1;
-			continue;
-		}
+		// ReC98 th04_main.asm:8113-8123: death animation counter advances in DrawBoss().
+		if (cross.deathFrame >= 0) continue;
 		if (cross.hp <= 0) continue;
 		cross.x += vector::X(cross.angle, 32);
 		cross.y += vector::Y(cross.angle, 32);
+		// ReC98 th04_main.asm:20796-20806: mark OOB release right after motion,
+		// while still completing player collision and shot damage on this frame.
+		if (cross.x <= -16 * P || cross.x >= (W + 16) * P ||
+		    cross.y <= -16 * P || cross.y >= (H + 16) * P)
+			cross.hp = 0;
 		const float dx = player.GetCurX() - cross.x, dy = player.GetCurY() - cross.y;
-		if (dx >= -12 * P && dx < 12 * P && dy >= -12 * P && dy < 12 * P && player.m_invulnerableTimeLeft == 0)
+		// ReC98 th04_main.asm:20815-20823: unconditionally set m_bMiss on overlap.
+		if (dx >= -12 * P && dx < 12 * P && dy >= -12 * P && dy < 12 * P)
 			player.m_bMiss = true;
 		if (cross.age < 56) {
 			const int diff = (vector::Angle(int(dy), int(dx)) - cross.angle) & 255;
 			cross.angle = (cross.angle + (diff < 128 ? 1 : -1)) & 255;
 		}
 		const int damage = m_pStage->m_pCharaBullet->GetDamage(cross.x, cross.y, 12 * P, 12 * P, false);
+		m_pStage->AddScore(damage);
 		cross.hit = damage != 0;
 		if (cross.hit) Sound(4);
-		cross.hp -= damage;
-		if (cross.hp <= 0) {
-			Sound(3);
-			m_pStage->AddScore(3000);
-			m_pStage->m_pSparkEffect->AddEffect(cross.x, cross.y, 4 * P, 8, false);
-			m_pStage->m_pItem->AddItem(cross.x, cross.y, ITEM_BIGPOWER, 0, -48);
-			cross.deathFrame = 0;
-		} else if (cross.x <= -16 * P || cross.x >= (W + 16) * P ||
-		           cross.y <= -16 * P || cross.y >= (H + 16) * P) cross.hp = 0;
+		if (cross.hp > 0) {
+			cross.hp -= damage;
+			if (cross.hp <= 0) {
+				Sound(3);
+				m_pStage->AddScore(3000);
+				m_pStage->m_pSparkEffect->AddEffect(cross.x, cross.y, 4 * P, 8, false);
+				m_pStage->m_pItem->AddItem(cross.x, cross.y, ITEM_BIGPOWER, 0, -48);
+				cross.deathFrame = 0;
+			}
+		}
 		++cross.age;
 	}
 }
@@ -640,10 +659,10 @@ void CBossStage6::Step()
 				Hit();
 				if (m_clone == 2) {
 					const int damage = m_pStage->m_pCharaBullet->GetDamage(m_cloneX, m_cloneY, 24 * P, 48 * P, false);
+					m_pStage->AddScore(damage);
 					m_cloneHit = damage != 0 && !practice::Enabled(practice::EnemyInvincible);
 					if (m_cloneHit) {
 						Sound(4);
-						m_cloneHitParity = !m_cloneHitParity;
 						m_curHP -= damage & 255;
 					}
 				}
@@ -670,6 +689,8 @@ void CBossStage6::Step()
 			m_curPhase = 16;
 			m_bulletAngle = 0;
 			m_finalPellets = true;
+			m_pStage->m_pEnemyBullet->SetTemplateSpawnType(1); // BST_PELLET
+			m_pStage->m_pEnemyBullet->SetTemplateAngle(0);
 		}
 		break;
 	case 16: {
@@ -689,6 +710,7 @@ void CBossStage6::Step()
 		Defeat();
 		break;
 	case 0xfe: {
+		original::RequestSlowdown(2);
 		const int toneFrame = ++m_curPhaseFrame + 1;
 		m_pStage->m_curScrFade = toneFrame < 8 && (toneFrame & 1) ? 150 :
 			(toneFrame >= 8 && toneFrame < 16 ? 196 - toneFrame * 6 : 100);
@@ -704,7 +726,9 @@ void CBossStage6::Step()
 		DeathSequence(70);
 		break;
 	}
-	if (m_curPhase < 0xfe) {
+	// ReC98 th04_main.asm:22979-23011: on the frame phase 17 transitions to 0xfe,
+	// crosses and safety circle still update once before boss_defeat_update takes over next frame.
+	if (m_curPhase < 0xfe || (m_curPhase == 0xfe && m_curPhaseFrame == 0)) {
 		StepCrosses();
 		StepSafetyCircle();
 		StepHPGauge(m_curHP, HP);
@@ -743,9 +767,12 @@ void CBossStage6::StepBackground()
 		if (m_bgState == 0 || m_bgState == 8 || m_bgState == 12) m_bgRespawn = false;
 		if (m_bgState == 6 || m_bgState == 10) m_bgRespawn = true;
 	}
+	// ReC98 th04_main.asm:9059-9085: sample shape color from pre-switch m_bgState;
+	// odd states write pulse to both R and B channels of Palettes[0].
+	m_bgDrawColor = (m_bgState < 16) ? 8 : 9;
 	const int pulse = std::min(m_bgClock, 255 - m_bgClock);
 	if (m_bgState < 16) {
-		if (m_bgState & 1) m_bgRed = pulse;
+		if (m_bgState & 1) { m_bgRed = pulse; m_bgBlue = pulse; }
 		else m_bgBlue = pulse * 3 / 2;
 	} else if (!m_bgFinalBlue) {
 		m_bgRed = m_bgGreen = 0;
@@ -756,7 +783,11 @@ void CBossStage6::StepBackground()
 	const auto advance = [&](int state, int speed) {
 		m_bgState = state; m_bgClock = 255; m_bgPattern = 120; m_bgSpeed = speed;
 	};
-	const auto fadeFinished = [&]() { return ++m_bgClock >= 254; };
+	const auto fadeFinished = [&]() {
+		// TH04 byte_2CDD1 wraps before the unsigned comparison.
+		m_bgClock = (m_bgClock + 1) & 255;
+		return m_bgClock >= 254;
+	};
 	switch (m_bgState) {
 	case 0: case 1: case 2: case 3:
 		if (m_curPhase <= 2) {
@@ -783,8 +814,10 @@ void CBossStage6::StepBackground()
 		if (m_curPhase == 9 || m_curPhase == 10 || m_curPhase >= 13) {
 			if (fadeFinished()) {
 				const bool last = m_bgState >= 12;
-				advance(last ? 14 : 10, last ? 64 : 16);
-				AimShapes(m_bgSpeed);
+				// ReC98 th04_main.asm:9280-9321: state 10 sets respawn speed to 64
+				// while initializing current shape speeds to 16.
+				advance(last ? 14 : 10, 64);
+				AimShapes(last ? 64 : 16);
 			}
 		} else toggle();
 		break;
@@ -836,16 +869,30 @@ void CBossStage6::DrawBoss()
 				const float left = x + (i ? 32 : -16) * P, top = y - 32 * P;
 				if (!flash) th04boss::PutPattern(res, m_curImage + i, left, top);
 				else if (auto* img = res.m_patternArray.LoadedImage(m_curImage + i))
-					res.DrawStageObjectImageColorScaled(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 1, 0, 0);
+					res.DrawStageObjectImageRedMask(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P);
 			}
 		};
-		draw(m_curX, m_curY, m_bHitThisFrame && m_hitParity);
-		if (m_clone == 2) draw(m_cloneX, m_cloneY, m_cloneHit && m_cloneHitParity);
+		// ReC98 th04_main.asm:8208: consume hit state and flip parity on render.
+		const bool mainFlash = m_bHitThisFrame && !m_hitParity;
+		if (m_bHitThisFrame) {
+			m_hitParity = !m_hitParity;
+			m_bHitThisFrame = false;
+		}
+		draw(m_curX, m_curY, mainFlash);
+		if (m_clone == 2) {
+			const bool cloneFlash = m_cloneHit && !m_cloneHitParity;
+			if (m_cloneHit) {
+				m_cloneHitParity = !m_cloneHitParity;
+				m_cloneHit = false;
+			}
+			draw(m_cloneX, m_cloneY, cloneFlash);
+		}
 	}
-	for (const auto& cross : m_crosses) {
-		if (cross.deathFrame >= 0)
+	for (auto& cross : m_crosses) {
+		if (cross.deathFrame >= 0) {
 			th04boss::PutPattern(res, 4 + cross.deathFrame / 4, cross.x + 16 * P, cross.y);
-		else if (cross.hp > 0)
+			if (++cross.deathFrame >= 32) cross.deathFrame = -1;
+		} else if (cross.hp > 0)
 			th04boss::PutPattern(res, 186 + (cross.age / 2 & 3), cross.x + 16 * P, cross.y, cross.hit);
 	}
 	const auto& c = m_safety;
@@ -890,18 +937,19 @@ void CBossStage6::DrawBackground()
 		const auto* white=res.m_palette+15*3;
 		res.DrawPlayAreaMask(res.m_pStageBB->GetMaskPtr(m_backgroundFrame / 4),
 			white[0]/255.f, white[1]/255.f, white[2]/255.f);
+		return;
 	}
-	if (m_curPhase < 2) return;
+	if (m_backgroundPhase < 2) return;
 
 	// The TH04 executable generates this backdrop, unlike TH05. Honor CDG
 	// overrides when supplied by the port's asset loader, then draw the shapes.
-	const int slot = m_curPhase < 15 ? 16 : 17;
+	const int slot = m_backgroundPhase < 15 ? 16 : 17;
 	if (checker && res.m_spriteArray.LoadedImage(slot)) {
 		auto* img = res.m_spriteArray.GetImagePtr(slot);
 		img->Draw(float(m_pStage->m_playAreaUpperLeftX + (W - img->m_width) / 2),
 		          float(m_pStage->m_playAreaUpperLeftY + (H - img->m_height) / 2));
 	}
-	const auto* rgb = res.m_palette + (m_bgState < 16 ? 8 : 9) * 3;
+	const auto* rgb = res.m_palette + m_bgDrawColor * 3;
 	for (unsigned i = 0; i < m_shapes.size(); ++i) {
 		const auto& s = m_shapes[i];
 		if (auto* img = res.m_patternArray.LoadedImage(m_bgPattern + (m_bgState == 17 ? i % 3 : 0)))

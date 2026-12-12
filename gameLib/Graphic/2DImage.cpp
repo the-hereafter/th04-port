@@ -149,6 +149,16 @@ void C2DImage::DrawColorScaled(float drawX,float drawY,float colorScaleR,float c
 
 void C2DImage::DrawWhiteMask(float drawX,float drawY,bool coordIsUpperLeft)
 {
+	DrawColorMask(drawX,drawY,1.0f,1.0f,1.0f,coordIsUpperLeft);
+}
+
+void C2DImage::DrawRedPlaneMask(float drawX,float drawY,bool coordIsUpperLeft)
+{
+	DrawColorMask(drawX,drawY,1.0f,0.0f,0.0f,coordIsUpperLeft);
+}
+
+void C2DImage::DrawColorMask(float drawX,float drawY,float colorR,float colorG,float colorB,bool coordIsUpperLeft)
+{
 	if (m_texID==0)
 		return;
 
@@ -171,7 +181,7 @@ void C2DImage::DrawWhiteMask(float drawX,float drawY,bool coordIsUpperLeft)
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-	glColor4f(1,1,1,1);
+	glColor4f(colorR,colorG,colorB,1);
 	glBegin(GL_QUADS);
 		glTexCoord2d(0,0);
 		glVertex3f(drawX,drawY,0);
@@ -202,7 +212,7 @@ void C2DImage::DrawWhiteMask(float drawX,float drawY,bool coordIsUpperLeft)
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_DST_ALPHA,GL_ONE_MINUS_DST_ALPHA);
 	glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-	glColor3f(1,1,1);
+	glColor3f(colorR,colorG,colorB);
 	glDisable(GL_TEXTURE_2D);
     glBegin(GL_QUADS);
 		glVertex3f(drawX,drawY,0);

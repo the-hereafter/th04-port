@@ -28,9 +28,13 @@ CEnemyBullet::~CEnemyBullet(void)
 void CEnemyBullet::Initialize()
 {
 	memset(m_bullets,0,sizeof(m_bullets));
+	m_pelletRenderCount=0;
 	m_noEnemyBullet=false;
 	m_templateSpreadAngle=0;
 	m_templateAngle=0;
+	m_templateSpawnType=1;
+	m_globalSpecialTurnsMax=0;
+	m_sharedTemplate={};
 	m_clearEnemyBulletTimeLeft=0;
 
 	m_clipXLow=-128;
@@ -55,6 +59,18 @@ void CEnemyBullet::RememberSpreadAngle(const ENEMY_SHOOT_INFO& info)
 	if (info.fromStageScript||info.shootType==EST02_NWAY||info.shootType==EST03_NWAY_TO_CHARA||
 		info.shootType==EST08_NWAY_MULTI||info.shootType==EST09_NWAY_MULTI_TO_CHARA)
 		m_templateSpreadAngle=static_cast<unsigned char>(int(info.nWayUnitAngle));
+}
+
+void CEnemyBullet::SyncSharedTemplate(const ENEMY_SHOOT_INFO& info)
+{
+	m_sharedTemplate=info;
+	m_templateAngle=static_cast<unsigned char>(int(info.shootAngle));
+	original::Demo().bulletTemplateAngle=m_templateAngle;
+	const int born=info.bulletBornType%16;
+	if (born==1) m_templateSpawnType=3;
+	else if (born==2) m_templateSpawnType=4;
+	else if (born==3) m_templateSpawnType=5;
+	else m_templateSpawnType=(info.bulletImg!=0 || info.forceBullet16Pool) ? 2 : 1;
 }
 
 void CEnemyBullet::TuneEnemyShootInfo(ENEMY_SHOOT_INFO *pInfo)
@@ -162,6 +178,7 @@ void CEnemyBullet::TuneEnemyShootInfo(ENEMY_SHOOT_INFO *pInfo)
 		}
 		break;
 	}
+	m_sharedTemplate=*pInfo;
 }
 
 int CEnemyBullet::GetNRecordNeeded(ENEMY_SHOOT_INFO *shootInfo)
@@ -347,14 +364,31 @@ unsigned char CEnemyBullet::TemplateAngle() const
 void CEnemyBullet::SetTemplateAngle(unsigned char angle)
 {
 	m_templateAngle=angle;
+	m_sharedTemplate.shootAngle=float(angle);
 	original::Demo().bulletTemplateAngle=angle;
+}
+
+unsigned char CEnemyBullet::TemplateSpawnType() const
+{
+	return m_templateSpawnType;
+}
+
+void CEnemyBullet::SetTemplateSpawnType(unsigned char spawnType)
+{
+	m_templateSpawnType=spawnType;
+}
+
+void CEnemyBullet::RestoreTemplate(const ENEMY_SHOOT_INFO& info)
+{
+	// ReC98 th04/main/gather.cpp:85-118: restore snapshotted template fields into shared template.
+	m_templateSpreadAngle=static_cast<unsigned char>(int(info.nWayUnitAngle));
+	SyncSharedTemplate(info);
 }
 
 void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bAdjustSpeed)
 {
 	RememberSpreadAngle(*shootInfo);
- if(original::BossGeometryEnabled())m_templateAngle=static_cast<unsigned char>(int(shootInfo->shootAngle));
- original::Demo().bulletTemplateAngle=m_templateAngle;
+	SyncSharedTemplate(*shootInfo);
 	if (m_noEnemyBullet!=0)
 		return;
 
@@ -396,7 +430,7 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 
 	// TH04 retail pools: 240 pellets + 200 bullet16 = 440
 	int startRec,nRec;
-	if (shootInfo->bulletImg!=0)
+	if (shootInfo->bulletImg!=0 || shootInfo->forceBullet16Pool)
 	{
 		startRec=ENEMY_BULLET_N_RECORD_DOT;
 		nRec=200; // TH04 retail sprite-bullet pool
@@ -475,6 +509,13 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		m_bullets[freeRecIdx[i]].fixedPoint=originalPattern;
 	}
 
+	if (bSpecialBullet && shootInfo->bulletMoveType!=0 &&
+	    shootInfo->bulletMoveType!=EBMT04_SLOW_DOWN_AND_TURN &&
+	    shootInfo->bulletMoveType!=EBMT10_STRAIGHT)
+	{
+		m_globalSpecialTurnsMax=shootInfo->specialMoveVar;
+	}
+
 	//calculate speed and angle of all bullets that are shot
 	FillRecordSpeedAndAngle(freeRecIdx,shootInfo,originalPattern);
 
@@ -483,8 +524,20 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 	{
 		if (freeRecIdx[i]==-1)
 			break;
-		m_bullets[freeRecIdx[i]].origSpeed=m_bullets[freeRecIdx[i]].curSpeed;
 		UpdateVelXYFromSpeedAngle(freeRecIdx[i]);
+		// TH04 add.cpp:489-505. Layer/random offsets belong to the initial
+		// velocity only. Special motion starts from the template speed.
+		if (shootInfo->shootType==EST13_RANDOM_BASE_SPEED_32 ||
+		    (originalPattern && (shootInfo->shootType==EST06_MULTI ||
+		                         shootInfo->shootType==EST07_MULTI_TO_CHARA)))
+		{
+			m_bullets[freeRecIdx[i]].origSpeed=shootInfo->bulletSpeed;
+			m_bullets[freeRecIdx[i]].curSpeed=shootInfo->bulletSpeed;
+		}
+		else
+		{
+			m_bullets[freeRecIdx[i]].origSpeed=m_bullets[freeRecIdx[i]].curSpeed;
+		}
 		m_bullets[freeRecIdx[i]].imgIdx=shootInfo->bulletImg;
 		if (m_bullets[freeRecIdx[i]].imgIdx>=52)
 			m_bullets[freeRecIdx[i]].imgIdx=AdjustBulletImageBasedOnAngle(m_bullets[freeRecIdx[i]].imgIdx,m_bullets[freeRecIdx[i]].curAngle);
@@ -514,7 +567,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 				pBul.curAngle+=pBul.delta;
 			pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 			pBul.curSpeed=pBul.origSpeed;
-			if (pBul.accumulator>=pBul.specialMoveVar)
+			if (pBul.accumulator>=m_globalSpecialTurnsMax)
 				pBul.dieStageAndMoveType=2;
 			UpdateVelXYFromSpeedAngle(recordIdx);
 		}
@@ -525,9 +578,11 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 		}
 		return;
 	case EBMT03_SPEED_UP:
+		// ReC98 th04/main/bullet/update[bss].asm:2-3, update.cpp:141:
+		// speed_delta shares storage with global turns_max (m_globalSpecialTurnsMax).
 		if(nativeMotion){
-   UpdateVelXYFromSpeedAngle(recordIdx);pBul.curSpeed=float((int(pBul.curSpeed)+pBul.specialMoveVar)&255);
-  }else{pBul.curSpeed+=pBul.specialMoveVar;UpdateVelXYFromSpeedAngle(recordIdx);}
+   UpdateVelXYFromSpeedAngle(recordIdx);pBul.curSpeed=float((int(pBul.curSpeed)+m_globalSpecialTurnsMax)&255);
+  }else{pBul.curSpeed+=m_globalSpecialTurnsMax;UpdateVelXYFromSpeedAngle(recordIdx);}
 		return;
 	case EBMT04_SLOW_DOWN_AND_TURN:
 		if (pBul.curSpeed<=0)
@@ -568,7 +623,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 	    break;
 	case EBMT09_SPEED_UP_VERTICAL:
   if(nativeMotion){
-   if(m_pStage->m_curFrame&1)pBul.velY=float(int16_t(int(pBul.velY)+pBul.specialMoveVar));
+   if(m_pStage->m_curFrame&1)pBul.velY=float(int16_t(int(pBul.velY)+m_globalSpecialTurnsMax));
    return;
   }
 		if (m_pStage->m_curFrame%2==0)
@@ -595,7 +650,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 		pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		UpdateVelXYFromSpeedAngle(recordIdx);
 		pBul.accumulator++;
-		if (pBul.accumulator>=pBul.specialMoveVar)
+		if (pBul.accumulator>=m_globalSpecialTurnsMax)
 			pBul.dieStageAndMoveType=2;
 	}
 	if ((pBul.curY<=m_bounceYLow&&bBounceYLow==true)||(pBul.curY>=m_bounceYHigh&&bBounceYHigh==true))
@@ -604,7 +659,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 		pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		UpdateVelXYFromSpeedAngle(recordIdx);
 		pBul.accumulator++;
-		if (pBul.accumulator>=pBul.specialMoveVar)
+		if (pBul.accumulator>=m_globalSpecialTurnsMax)
 			pBul.dieStageAndMoveType=2;
 	}
 }
@@ -612,6 +667,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 void CEnemyBullet::Step()
 {
  const bool nativeMotion=original::MotionEnabled();
+	m_pelletRenderCount=0;
 	int nAvailBullet=0;
 
 	if (m_noEnemyBullet==false)
@@ -722,35 +778,44 @@ void CEnemyBullet::Step()
 					m_bullets[i].flag=2;						//outside play area, remove
 					continue;
 				}
-				if (m_clearEnemyBulletTimeLeft>0 || (nativeMotion&&m_pStage->m_pChara->m_invulnerableTimeLeft!=0))
-					continue;
-				float charaX=m_pStage->m_pChara->GetCurX();
-				float charaY=m_pStage->m_pChara->GetCurY();
-				if (m_bullets[i].bornStageAndGrazeFlag==0)		//test graze first
+				if (m_clearEnemyBulletTimeLeft==0 && !(nativeMotion&&m_pStage->m_pChara->m_invulnerableTimeLeft!=0))
 				{
-					//the graze area inf PC98 ver is very strange: left 16, right 20, up/down 22
-					//we rotate it 90 degrees clockwise here: up 16, down 20, left/right 22
-					if (nativeMotion?(m_bullets[i].curX>=charaX-256&&m_bullets[i].curX<=charaX+320):(m_bullets[i].curX>=charaX-352&&m_bullets[i].curX<=charaX+352))
-						if (nativeMotion?(m_bullets[i].curY>=charaY-352&&m_bullets[i].curY<=charaY+352):(m_bullets[i].curY>=charaY-256&&m_bullets[i].curY<=charaY+320))
-						{
-							m_pStage->m_pSparkEffect->AddEffect(m_bullets[i].curX,m_bullets[i].curY,32,2,false);
-							m_bullets[i].bornStageAndGrazeFlag=1;
-							if (m_pStage->m_curNGraze<999)
-							{
-								m_pStage->m_curNGraze++;
-								m_pStage->AddScore(m_pStage->m_grazeBonus);
-							}
-						}
-				}
-				else
-				{
-					//test crash with chara, the PC98 ver assumes only grazed bullets can crash chara
-					if (m_pStage->m_pChara->TestCrash(m_bullets[i].curX,m_bullets[i].curY,4.0f*16.0f,4.0f*16.0f))
+					float charaX=m_pStage->m_pChara->GetCurX();
+					float charaY=m_pStage->m_pChara->GetCurY();
+					if (m_bullets[i].bornStageAndGrazeFlag==0)		//test graze first
 					{
-						m_bullets[i].flag=2;
-						m_pStage->m_pChara->m_bMiss=true;
+						//the graze area inf PC98 ver is very strange: left 16, right 20, up/down 22
+						//we rotate it 90 degrees clockwise here: up 16, down 20, left/right 22
+						if (nativeMotion?(m_bullets[i].curX>=charaX-256&&m_bullets[i].curX<=charaX+320):(m_bullets[i].curX>=charaX-352&&m_bullets[i].curX<=charaX+352))
+							if (nativeMotion?(m_bullets[i].curY>=charaY-352&&m_bullets[i].curY<=charaY+352):(m_bullets[i].curY>=charaY-256&&m_bullets[i].curY<=charaY+320))
+							{
+								m_pStage->m_pSparkEffect->AddEffect(m_bullets[i].curX,m_bullets[i].curY,32,2,false);
+								m_bullets[i].bornStageAndGrazeFlag=1;
+								if (m_pStage->m_curNGraze<999)
+								{
+									m_pStage->m_curNGraze++;
+									m_pStage->AddScore(m_pStage->m_grazeBonus);
+								}
+							}
 					}
+					else
+					{
+						//test crash with chara, the PC98 ver assumes only grazed bullets can crash chara
+						if (m_pStage->m_pChara->TestCrash(m_bullets[i].curX,m_bullets[i].curY,4.0f*16.0f,4.0f*16.0f))
+						{
+							m_bullets[i].flag=2;
+							m_pStage->m_pChara->m_bMiss=true;
+							continue; // TH04 update.cpp:330-336: omit the hit pellet from the render list.
+						}
 
+					}
+				}
+				// ReC98 th04/main/bullet/update.cpp:366-374: snapshot updated pellets for
+				// this frame's draw list (newly spawned pellets after Step render next frame).
+				if (i<ENEMY_BULLET_N_RECORD_DOT && m_bullets[i].bornStageAndGrazeFlag<=2 &&
+					m_pelletRenderCount<ENEMY_BULLET_N_RECORD_DOT)
+				{
+					m_pelletRenderSlots[m_pelletRenderCount++]=i;
 				}
 			}
 		}
@@ -797,29 +862,23 @@ void CEnemyBullet::Step()
 
 void CEnemyBullet::Draw()
 {
-	//draw imaged bullets
-	for (int i=ENEMY_BULLET_N_RECORD_DOT;i<ENEMY_BULLET_N_RECORD;i++)
+	// ReC98 th04_main.asm:9729-9802:
+	// - Reverse slot order (high -> low).
+	// - spawn_flag <= 3 (including BSF_CLOUD_BACKWARDS==3) draws 16x16 sprite.
+	// - spawn_flag > 3 stays in cloud branch even during bullet_zap (recolored by imgIdx).
+	for (int i=ENEMY_BULLET_N_RECORD-1;i>=ENEMY_BULLET_N_RECORD_DOT;i--)
 	{
 		if (m_bullets[i].flag!=1)
 			continue;
-		if (m_noEnemyBullet) {
-			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bullets[i].imgIdx),
-				m_bullets[i].curX,m_bullets[i].curY);
-			continue;
-		}
-		//PC98 ver classify born stage and normal stage by if bornStageAndGrazeFlag>3 or not
-		//if >3, it draws corresponding image from born sequence, otherwise use imgIdx of the bullet
-		//This seems to be a bug:
-		//1. if bornStageAndGrazeFlag==3, bullet is obviously in born stage. (see Step())
-		//2. actually, bullets with bornStageAndGrazeFlag 3 should not be drawn.
-		//   because this value only exists for just-added bullets, which may have a position jump
-		//   after the first Step() call (i.e. pos-=vel*8, see Step() for detail)
-		if (m_bullets[i].bornStageAndGrazeFlag==3)
-			continue;
 		if (m_bullets[i].bornStageAndGrazeFlag>3)
 		{
-			// TH04 MIKO32.BFT clouds: blue 20..23, red 24..27
-			unsigned char baseCloud = (m_bullets[i].imgIdx >= 92 || m_bullets[i].imgIdx == 53 || m_bullets[i].imgIdx == 60 || m_bullets[i].imgIdx == 61 || m_bullets[i].imgIdx == 62) ? 24 : 20;
+			// ReC98 th04_main.asm:9750-9780: center clip [0,384)x[0,368) and blue-cloud whitelist.
+			if (m_bullets[i].curY<0 || m_bullets[i].curY>=368.0f*16.0f ||
+			    m_bullets[i].curX<0 || m_bullets[i].curX>=384.0f*16.0f)
+				continue;
+			const unsigned char pat = m_bullets[i].imgIdx;
+			const bool isBlue = (pat == 54 || pat == 55 || pat == 57 || (pat >= 76 && pat < 92));
+			unsigned char baseCloud = isBlue ? 20 : 24;
 			int cel = (m_bullets[i].bornStageAndGrazeFlag - 4) / 4;
 			if (cel < 0) cel = 0;
 			if (cel > 3) cel = 3;
@@ -836,36 +895,43 @@ void CEnemyBullet::Draw()
 
 	if (m_noEnemyBullet||m_clearEnemyBulletTimeLeft!=0)
 	{
-		for (int i=0;i<ENEMY_BULLET_N_RECORD_DOT;i++)
-			if (m_bullets[i].flag==1)
-				if (m_noEnemyBullet || m_bullets[i].dieStageAndMoveType>=4)
-					m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bullets[i].imgIdx),
-												   m_bullets[i].curX,m_bullets[i].curY);
-
+		// TH04 main:9821-9839. A boss can start a clear after Step().
+		// Draw every live slot in reverse order, even before decay starts.
+		for (int i=ENEMY_BULLET_N_RECORD_DOT-1;i>=0;--i)
+		{
+			const auto& pellet=m_bullets[i];
+			if (pellet.flag!=1) continue;
+			if (auto* image=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(pellet.imgIdx))
+				m_pStage->m_pStageRes->DrawStageObjectImage(image,pellet.curX,pellet.curY);
+		}
 	}
 	else
 	{
+		// ReC98 th04_main.asm:9803-9813 & pellet_r.asm:18-25,111-116:
+		// Render only pellets captured during Step(), all white tops first then all gray bottoms.
+		for (int k=0;k<m_pelletRenderCount;k++)
+		{
+			const int i=m_pelletRenderSlots[k];
+			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_pImgDotBullet,m_bullets[i].curX,m_bullets[i].curY);
+		}
+		for (int k=0;k<m_pelletRenderCount;k++)
+		{
+			const int i=m_pelletRenderSlots[k];
+			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,m_bullets[i].curX,
+													  m_bullets[i].curY,m_dotBulletShadowColor[0],
+													  m_dotBulletShadowColor[1],m_dotBulletShadowColor[2]);
+		}
 		for (int i=0;i<ENEMY_BULLET_N_RECORD_DOT;i++)
 		{
-			if (m_bullets[i].flag!=1)
-				continue;
-			if (m_bullets[i].bornStageAndGrazeFlag<=2)
+			if (m_bullets[i].flag==1 && m_bullets[i].bornStageAndGrazeFlag>=4)
 			{
-				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_pImgDotBullet,m_bullets[i].curX,m_bullets[i].curY);
-				m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,m_bullets[i].curX,
-														  m_bullets[i].curY,m_dotBulletShadowColor[0],
-														  m_dotBulletShadowColor[1],m_dotBulletShadowColor[2]);
+				int cel = (m_bullets[i].bornStageAndGrazeFlag - 4) / 4;
+				if (cel < 0) cel = 0;
+				if (cel > 3) cel = 3;
+				unsigned char imgIdx = (unsigned char)(20 + cel); // TH04 blue cloud 20..23
+				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),
+											   m_bullets[i].curX,m_bullets[i].curY);
 			}
-			else
-				if (m_bullets[i].bornStageAndGrazeFlag>=4)
-				{
-					int cel = (m_bullets[i].bornStageAndGrazeFlag - 4) / 4;
-					if (cel < 0) cel = 0;
-					if (cel > 3) cel = 3;
-					unsigned char imgIdx = (unsigned char)(20 + cel); // TH04 blue cloud 20..23
-					m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),
-												   m_bullets[i].curX,m_bullets[i].curY);
-				}
 		}
 	}
 }

@@ -20,11 +20,17 @@ CGatherEffect::~CGatherEffect(void)
 void CGatherEffect::Initialize()
 {
 	memset(m_gather,0,sizeof(m_gather));
+	m_templateColorR=1.0f;
+	m_templateColorG=1.0f;
+	m_templateColorB=1.0f;
 }
 
 void CGatherEffect::AddEffect(float ctrX,float ctrY,float initR,float deltaAngle,float colorR,float colorG,float colorB,
 							  int nDots,ENEMY_SHOOT_INFO *pShootInfo,float velX,float velY)
 {
+	m_templateColorR=colorR;
+	m_templateColorG=colorG;
+	m_templateColorB=colorB;
 	for (int i=0;i<GATHER_EFFECT_N_RECORD;i++)
 		if (m_gather[i].flag==0)
 		{
@@ -52,16 +58,25 @@ void CGatherEffect::AddEffect(float ctrX,float ctrY,float initR,float deltaAngle
 void CGatherEffect::AddEffectTrailed(float ctrX,float ctrY,unsigned char bodyColorIdx,unsigned char headColorIdx,
 									 int frameIdx,float initR,float deltaAngle,int nDots, float velX,float velY)
 {
+	// ReC98 th04/main/gather.cpp:67-83 (gather_add_only_3stack):
+	// frame 0 writes headColorIdx, frame 2 writes bodyColorIdx, frame 4 reuses current template color.
 	if (frameIdx==0)
 	{
 		AddEffect(ctrX,ctrY,initR,deltaAngle,m_pStage->m_pStageRes->m_palette[headColorIdx*3]/255.0f,
 				  m_pStage->m_pStageRes->m_palette[headColorIdx*3+1]/255.0f,m_pStage->m_pStageRes->m_palette[headColorIdx*3+2]/255.0f,
 				  nDots,NULL,velX,velY);
 	}
-	if (frameIdx==2||frameIdx==4)
+	else if (frameIdx==2)
+	{
 		AddEffect(ctrX,ctrY,initR,deltaAngle,m_pStage->m_pStageRes->m_palette[bodyColorIdx*3]/255.0f,
 				  m_pStage->m_pStageRes->m_palette[bodyColorIdx*3+1]/255.0f,m_pStage->m_pStageRes->m_palette[bodyColorIdx*3+2]/255.0f,
 				  nDots,NULL,velX,velY);
+	}
+	else if (frameIdx==4)
+	{
+		AddEffect(ctrX,ctrY,initR,deltaAngle,m_templateColorR,m_templateColorG,m_templateColorB,
+				  nDots,NULL,velX,velY);
+	}
 }
 
 void CGatherEffect::Step()
@@ -89,8 +104,8 @@ void CGatherEffect::Step()
 				// the gather's current center, including template velocity.
 				m_gather[i].shootInfo.shootOrigX=m_gather[i].curX;
 				m_gather[i].shootInfo.shootOrigY=m_gather[i].curY;
-				// GAME=4 always uses bullets_add_regular; the special-
-				// movement gather spawn types belong to GAME=5 only.
+				// ReC98 th04/main/gather.cpp:85-130: restore gather template into shared bullet_template.
+				m_pStage->m_pEnemyBullet->RestoreTemplate(m_gather[i].shootInfo);
 				m_pStage->m_pEnemyBullet->Shoot(&m_gather[i].shootInfo,false);
 			}
 		}

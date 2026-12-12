@@ -24,6 +24,7 @@ void AudioResume() noexcept;
 void AudioStop() noexcept;
 int AudioMeasure() noexcept;
 void AudioSetVolume(float vol_0_1) noexcept;
+void AudioFadeOut(int speed) noexcept;
 void AudioPlaySe(int id) noexcept;
 
 // Dynamic on-demand Win32 GDI text rasterization (bottom-up RGBA8888, 16px tall).

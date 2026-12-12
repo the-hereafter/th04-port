@@ -20,7 +20,7 @@ class CHighScoreScreen : public CScheme {
     op::Palette m_palette{};
     C2DImage* m_background = nullptr;
     C2DImageArray m_patterns;
-    bool m_viewMode = true, m_storeHighScore = false;
+    bool m_viewMode = true, m_storeHighScore = false, m_waitReleased = false;
     int m_rank = 0, m_entryChara = 0, m_entryRow = 0;
     int m_namePosition = 0, m_charX = 0, m_charY = 0;
     int m_fade = 0, m_quitCode = 0, m_age = 0, m_repeat = 0;

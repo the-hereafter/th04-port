@@ -69,7 +69,7 @@ class CBossStage4 : public CBoss
 
 	void Move();
 	void Recenter(int y, bool moveX);
-	void Fire(ENEMY_SHOOT_INFO shot, bool tune = true, bool adjustSpeed = true);
+	void Fire(ENEMY_SHOOT_INFO shot, bool tune = true, bool adjustSpeed = true, bool forceSpecial = false);
 	void Gather(float x, float y, int color, int points);
 	void ShrinkingCircle(float x, float y);
 	void DrawPattern(int pat, float x, float y, bool hit = false);

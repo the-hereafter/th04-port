@@ -39,6 +39,7 @@ protected:
 
 protected:
 	EXPLODE_EFFECT m_explodeEffect[EXPLODE_EFFECT_N_RECORD];
+	EXPLODE_EFFECT m_bigExplodeEffect;
 
 protected:
 	int m_curPhase;
@@ -83,6 +84,7 @@ protected:
 	void EndPhase(int nextPhaseEndHP,int explodeEffectIdx);
 	void DropItem();
 	void AddExplodeEffect(int explodeEffectIdx,float x,float y);
+	void AddBigExplodeEffect(int explodeEffectIdx,float x,float y);
 	void StepExplodeEffect();
 	void DrawExplodeEffect();
 	void DeathSequence(int n1000);
@@ -106,6 +108,7 @@ public:
 	virtual void StepBackgroundPreActor() {}
 	virtual void Step()=0;
 	void Draw();
+	virtual void DrawPostLaserForeground() {}
 	virtual void DrawSpecialBullet();
 	virtual void DrawBoss()=0;
 	virtual void DrawStatistics()=0;

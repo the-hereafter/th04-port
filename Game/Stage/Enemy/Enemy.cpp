@@ -47,35 +47,35 @@ static unsigned char TranslateTh04Group(unsigned char g, ENEMY_SHOOT_INFO &info)
 
 static void ApplyTh04SpawnAndPat(ENEMY *pEnemy)
 {
+	// ReC98 th04/main/bullet/add.cpp:469-487: only BST_PELLET (1) and BST_GATHER_PELLET (3)
+	// use the pellet pool; all other spawn types (including 0 / BST_GATHER_ONLY) use the 16x16 pool
+	// with the raw patnum (no fallback to 52).
 	switch (pEnemy->th04SpawnType)
 	{
-	case 0: // gather-only / ordinary bullet16
-		pEnemy->shootInfo.bulletBornType = 0;
-		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat;
-		break;
-	case 1: // pellet
+	case 1: // BST_PELLET
 		pEnemy->shootInfo.bulletBornType = 0;
 		pEnemy->shootInfo.bulletImg = 0;
+		pEnemy->shootInfo.forceBullet16Pool = false;
 		break;
-	case 2: // bullet16
-		pEnemy->shootInfo.bulletBornType = 0;
-		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat ? pEnemy->th04BulletPat : 52;
-		break;
-	case 3: // gather-pellet
+	case 3: // BST_GATHER_PELLET
 		pEnemy->shootInfo.bulletBornType = 1;
 		pEnemy->shootInfo.bulletImg = 0;
+		pEnemy->shootInfo.forceBullet16Pool = false;
 		break;
-	case 4: // forward cloud
+	case 4: // BST_BULLET16_CLOUD_FORWARDS
 		pEnemy->shootInfo.bulletBornType = 2;
-		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat ? pEnemy->th04BulletPat : 52;
+		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat;
+		pEnemy->shootInfo.forceBullet16Pool = true;
 		break;
-	case 5: // backward cloud
+	case 5: // BST_BULLET16_CLOUD_BACKWARDS
 		pEnemy->shootInfo.bulletBornType = 3;
-		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat ? pEnemy->th04BulletPat : 52;
+		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat;
+		pEnemy->shootInfo.forceBullet16Pool = true;
 		break;
-	default:
+	default: // 0 (BST_GATHER_ONLY -> BST_BULLET16), 2 (BST_BULLET16), etc.
 		pEnemy->shootInfo.bulletBornType = 0;
 		pEnemy->shootInfo.bulletImg = pEnemy->th04BulletPat;
+		pEnemy->shootInfo.forceBullet16Pool = true;
 		break;
 	}
 }
@@ -114,7 +114,7 @@ void CEnemy::AddEnemy(unsigned char enemyType,unsigned char subType,float enemyX
 			m_enemy[i].pScriptBase=m_enemy[i].pScript;
 			m_enemy[i].th04SpawnType=1;
 			m_enemy[i].th04Group=0x41;
-			m_enemy[i].th04BulletPat=0;
+			// ReC98 th04_main.asm:16932-16936: reused enemy slot preserves th04BulletPat.
 			// Native enemies_add resolves random coordinates only after finding a free slot.
 			if (enemyX==999*16) enemyX=float(original::Random()%(384*16));
 			if (enemyY==999*16) enemyY=float(original::Random()%(368*16));
@@ -135,7 +135,6 @@ void CEnemy::AddEnemy(unsigned char enemyType,unsigned char subType,float enemyX
 			m_enemy[i].nImage=1;
 			m_enemy[i].imgChangeInterval=4;
 			m_enemy[i].animCurCel=0;
-			m_enemy[i].animLastDrawAge=-1;
 			//m_enemy[i].idx30=0;
 			m_enemy[i].bTakeDamage=false;
 			m_enemy[i].bCrashChara=false;
@@ -147,6 +146,7 @@ void CEnemy::AddEnemy(unsigned char enemyType,unsigned char subType,float enemyX
 			m_enemy[i].shootInfo.shootOrigX=0.0f;
 			m_enemy[i].shootInfo.shootOrigY=0.0f;
 			m_enemy[i].shootInfo.bulletImg=0;
+			m_enemy[i].shootInfo.forceBullet16Pool=false;
 			m_enemy[i].shootInfo.fromStageScript=true;
 			break;
 		}
@@ -154,7 +154,9 @@ void CEnemy::AddEnemy(unsigned char enemyType,unsigned char subType,float enemyX
 
 void CEnemy::EnemyDie(ENEMY *pEnemy)
 {
-	if(pEnemy->flag==2)++original::Stats().enemiesKilled;else original::EnemyGone(true);
+	// TH04 17140-17141: a kill always counts, even after 0x00 or a
+	// separately counted out-of-bounds exit in this same update.
+	original::EnemyGone(true);
 	pEnemy->flag=128;
 	pEnemy->nImage=1;
 	pEnemy->bTakeDamage=false;
@@ -188,7 +190,8 @@ void CEnemy::StepEnemyTable()
 //	printf("%d %d\n",nextAppearFrame,m_pStage->m_curFrame);
 	if (nextAppearFrame==m_pStage->m_curFrame)
 	{
-		int nEnemy=m_pEnemyTableReadPtr[2];
+		// ReC98 th04_main.asm:16972-16994: 8-bit count wraps 0 -> 256.
+		int nEnemy=m_pEnemyTableReadPtr[2]?m_pEnemyTableReadPtr[2]:256;
 		m_pEnemyTableReadPtr+=3;
 		for (int i=0;i<nEnemy;i++)
 		{
@@ -208,6 +211,7 @@ void CEnemy::StepEnemyTable()
 void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 {
 #define VANISH_AND_RETURN {pEnemy->flag=2;return;}
+#define LEAVE_AND_RETURN {original::EnemyGone(false);pEnemy->flag=2;return;}
 #define TEST_LOOP(nFrame,curCmdLen)\
 	{\
 		if (pEnemy->accumulator>=nFrame)\
@@ -221,7 +225,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 	unsigned char *&ptr=pEnemy->pScript;
 	if (!ptr) VANISH_AND_RETURN;
 	int safetyGuard=0;
-	while(++safetyGuard < 256)
+	while(++safetyGuard < 65536)
 	{
 		// Exact TH04 enemy script VM opcodes from ReC98 th04_main.asm:sub_155DD/off_15B4D
 		switch(*ptr)
@@ -236,14 +240,14 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 				UpdateVelXYFromSpeedAngle(pEnemy);
 			}
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			TEST_LOOP(ptr[3],4);
 			return;
 		case 0x02: // move [dur] (2B)
 			if (pEnemy->accumulator==0)
 				UpdateVelXYFromSpeedAngle(pEnemy);
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			TEST_LOOP(ptr[1],2);
 			return;
 		case 0x03: // move [speed, dur] (3B)
@@ -253,7 +257,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 				UpdateVelXYFromSpeedAngle(pEnemy);
 			}
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			TEST_LOOP(ptr[2],3);
 			return;
 		case 0x04: // turn-and-move [angle, speed, delta, dur] (5B)
@@ -271,7 +275,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 				pEnemy->velY+=*(char *)(ptr+5);
 			}
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			pEnemy->curAngle+=pEnemy->deltaAngle;
 			if (ptr[0]==0x04)
 				TEST_LOOP(ptr[4],5)
@@ -304,7 +308,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 				pEnemy->velY=float(original::math::X(int(pEnemy->curAngle),ptr[1]));
 			}
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			pEnemy->curAngle+=pEnemy->deltaAngle;
 			TEST_LOOP(ptr[4],5);
 			return;
@@ -324,7 +328,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 				pEnemy->velX=0;
 			pEnemy->velY=(float)m_pStage->m_pBackground->GetLastScrollDeltaPixel()*16.0f;
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			TEST_LOOP(ptr[1],2);
 			return;
 		case 0x0C: // add signed [speedDelta] (2B)
@@ -341,7 +345,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 				pEnemy->velY+=*(char *)(ptr+2);
 			}
 			if (MoveAndTestLeave(pEnemy))
-				VANISH_AND_RETURN;
+				LEAVE_AND_RETURN;
 			pEnemy->curAngle+=pEnemy->deltaAngle;
 			if (ptr[0]==0x0D)
 				TEST_LOOP(ptr[1],2)
@@ -412,6 +416,12 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 			ptr+=2;
 			break;
 		case 0x23: // set origin (x:w, y:w) (5B)
+			// ReC98 th04_main.asm:12861-12872: copy pos.cur to pos.prev when E_cur_instr_frame == 0.
+			if (pEnemy->accumulator==0)
+			{
+				pEnemy->lastX=pEnemy->curX;
+				pEnemy->lastY=pEnemy->curY;
+			}
 			pEnemy->shootInfo.shootOrigX=*(short *)(ptr+1);
 			pEnemy->shootInfo.shootOrigY=*(short *)(ptr+3);
 			ptr+=5;
@@ -451,15 +461,21 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 			pEnemy->bAutoShoot=true;
 			ptr+=1;
 			break;
-		case 0x2C: // set autofire interval (2B) — TH04 formula
+		case 0x2C: // set autofire interval (2B) — TH04 formula (th04_main.asm:12927-12977)
 		{
 			int base=ptr[1];
 			int p=m_pStage->m_playerPerformance;
 			int newInterval=base;
-			if (p>16) newInterval = base - ((p-16)*base)/32;
-			else if (p<16) newInterval = base + ((16-p)*base)/32;
-			if (newInterval<16) newInterval=16;
-			if (newInterval>255) newInterval=255;
+			if (p>16)
+			{
+				newInterval = base - ((p-16)*base)/32;
+				if (newInterval<16) newInterval=16;
+			}
+			else if (p<16)
+			{
+				newInterval = base + ((16-p)*base)/32;
+				if (newInterval>255) newInterval=255;
+			}
 			pEnemy->autoShootInterval=(CGame::GVar().m_playDifficulty==0)?255:(unsigned char)newInterval;
 			ptr+=2;
 			break;
@@ -534,11 +550,11 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 			pEnemy->curY=*(short *)(ptr+3);
 			TEST_LOOP(0,5);
 			return;
-		case 0x8B: // add position (x:w, y:w) (5B)
+		case 0x8B: // add position (x:w, y:w) (5B) — 16-bit signed wrap (th04_main.asm:13102-13110)
 			pEnemy->lastX=pEnemy->curX;
 			pEnemy->lastY=pEnemy->curY;
-			pEnemy->curX+=*(short *)(ptr+1);
-			pEnemy->curY+=*(short *)(ptr+3);
+			pEnemy->curX=float(static_cast<short>(static_cast<short>(pEnemy->curX)+*(short *)(ptr+1)));
+			pEnemy->curY=float(static_cast<short>(static_cast<short>(pEnemy->curY)+*(short *)(ptr+3)));
 			TEST_LOOP(0,5);
 			return;
 		case 0x8C: pEnemy->bCrashChara=false; ptr+=1; break;
@@ -547,8 +563,8 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 			pEnemy->imgIdx=(unsigned char)(pEnemy->imgIdx + *(char *)(ptr+1));
 			ptr+=2;
 			break;
-		case 0x8F: // set tile-ring entry at enemy position (2B)
-			m_pStage->m_pBackground->SetTileAtPlayfield((int)(pEnemy->curX/16.0f), (int)(pEnemy->curY/16.0f), ptr[1]);
+		case 0x8F: // set tile-ring VRAM offset at enemy position (2B) — th04_main.asm:13162-13167
+			m_pStage->m_pBackground->SetTileRingVO(static_cast<int>(pEnemy->curX)>>4, static_cast<int>(pEnemy->curY)>>4, ptr[1]);
 			ptr+=2;
 			break;
 		default:
@@ -557,6 +573,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 		}
 	}
 #undef TEST_LOOP
+#undef LEAVE_AND_RETURN
 #undef VANISH_AND_RETURN
 }
 
@@ -567,10 +584,10 @@ void CEnemy::Step()
 //	printf("%d\n",m_pStage->m_curFrame);
 	for (int i=0;i<ENEMY_N_RECORD;i++)
 	{
-		m_enemy[i].hitThisFrame=false;
 		if (m_enemy[i].flag==0||m_enemy[i].flag==2)
 		{
 			m_enemy[i].flag=0;
+			m_enemy[i].hitThisFrame=false;
 			continue;
 		}
 		if (m_enemy[i].flag>=128)
@@ -586,7 +603,8 @@ void CEnemy::Step()
 			continue;
 		}
 		StepEnemyScript(&m_enemy[i]);
-  if(m_enemy[i].flag==2)original::EnemyGone(false);
+		// ReC98 th04_main.asm:12480-12508,13004-13007: only out-of-bounds exit (LEAVE_AND_RETURN)
+		// increments enemies_gone; script opcode 0x00 termination does not.
 		//printf("\t%d %f %f %f %f\n",i,m_enemy[i].curX,m_enemy[i].curY,m_enemy[i].velX,m_enemy[i].velY);
 		if (m_enemy[i].bCrashChara)
 			if (m_pStage->m_pChara->TestCrash(m_enemy[i].curX,m_enemy[i].curY,12.0f*16.0f,12.0f*16.0f) && (m_enemy[i].curX<m_pStage->m_pChara->GetCurX()+192&&m_enemy[i].curY<m_pStage->m_pChara->GetCurY()+192))
@@ -616,7 +634,8 @@ void CEnemy::Step()
 								m_pStage->m_bPlaySound[10]=true;
 							else
 							{
-								if (dmg>=m_enemy[i].life)
+								// TH04 17115-17117: signed word JGE after handling FFFF/FFFE.
+								if (dmg>=static_cast<short>(m_enemy[i].life))
 								{
 									EnemyDie(&m_enemy[i]);
 									continue;
@@ -667,15 +686,14 @@ void CEnemy::Draw()
 		unsigned char img=m_enemy[i].imgIdx;
 		if (m_enemy[i].nImage>1)
 		{
-			if (m_enemy[i].animLastDrawAge!=m_enemy[i].age &&
-				static_cast<unsigned char>(m_enemy[i].age)%m_enemy[i].imgChangeInterval==0)
+			// ReC98 th04/main/enemy/render.asm:23-41: advance cel whenever drawn with low-byte age % interval == 0.
+			if (static_cast<unsigned char>(m_enemy[i].age)%m_enemy[i].imgChangeInterval==0)
 			{
 				if (++m_enemy[i].animCurCel>=m_enemy[i].nImage)
 					m_enemy[i].animCurCel=0;
 			}
 			img+=m_enemy[i].animCurCel;
 		}
-		m_enemy[i].animLastDrawAge=m_enemy[i].age;
 
 		// SAR rounds subpixels down, including negative coordinates. Native
 		// clipping tests the screen-space left edge, not the enemy center.
@@ -695,7 +713,11 @@ void CEnemy::Draw()
 		if (m_enemy[i].hitThisFrame==false)
 			image->Draw(left,top);
 		else
+		{
+			// ReC98 th04/main/enemy/render.asm:58-85: clear damage flash only when actually rendered.
 			image->DrawWhiteMask(left,top);
+			m_enemy[i].hitThisFrame=false;
+		}
 	}
 }
 

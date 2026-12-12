@@ -12,6 +12,7 @@
 #include "../../gameLib/th5DatFile/mpn/MPNFile.h"
 #include "../../gameLib/th5DatFile/std/STDFile.h"
 #include "StageResource.h"
+#include "PlayfieldShake.h"
 
 #include <math.h>
 
@@ -85,6 +86,14 @@ friend struct PracticeTests;
 	int StepFrame(unsigned short liveInput);
 	int FinishFrame();
 	bool m_resumeAfterBossDialogue=false;
+	CPlayfieldShake m_playfieldShake;
+	int m_shakeFromFrame = -1, m_shakeUntilFrame = -1;
+	void StartPlayfieldShake(int frames) {
+		// ReC98 th04_main.asm:382,403 and th04/main/playfld.cpp:58-64:
+		// playfield_shake_update_and_render runs later in this same body.
+		m_shakeFromFrame = m_curFrame;
+		m_shakeUntilFrame = m_curFrame + frames;
+	}
  bool m_practiceDialoguePending=false;
  int m_practiceSeekDamage=0;
  void ApplyPracticeSection();
@@ -175,8 +184,9 @@ public:
 protected:
 	unsigned char m_sePlaying;
 	unsigned int m_seFrame;
+	bool m_sePendingPostPresent = false;
 	void UpdateSound();
-	void ResetSound() { m_sePlaying=0xff; m_seFrame=0; }
+	void ResetSound() { m_sePlaying=0xff; m_seFrame=0; m_sePendingPostPresent=false; }
 
 protected:
 	bool m_bLogo;
@@ -208,6 +218,7 @@ protected:
 	int m_continueStrX;
 	bool m_continueInputReleased;
 	void EnableContinueScreen();
+	void CommitContinueAccept();
 	void StepContinue(unsigned short liveInput);
 	void DrawContinue();
 
@@ -218,6 +229,7 @@ protected:
 	int m_nCurBomb;
 	int m_powerOverflowLevel;
 	int m_curDream;
+	int m_dreamScore;
 	int m_curScore;
 	int m_highScore;
 	int m_curNPointItem;
@@ -246,6 +258,7 @@ protected:
 	int m_drawScore;
 	int m_drawScoreDelta;
 	int m_drawHighScore;
+	bool m_hiscorePopupShown = false;
 
 protected:
 	int m_curFrame;
@@ -318,8 +331,10 @@ public:
 
 public:
 	void DisableScoreExtends() { m_extendsGained=10; }
-	__forceinline int GetDream() {return m_curDream;}
+	__forceinline int GetDream() const {return m_curDream;}
+	__forceinline int GetDreamScore() const {return m_dreamScore;}
 	void SetDream(int newDream);
+	void ResetDreamCountOnly() { m_curDream=0; }
 public:
 	__forceinline void AddScore(int deltaScore)
 	{
@@ -338,6 +353,7 @@ protected:
 public:
 	int Step();
 	void Draw();
+	void PostPresent() override;
 protected:
 	void DrawStatistics();
 	void PlayAreaFade(float fadeScale);
@@ -346,8 +362,13 @@ protected:
 	bool m_bQuit;
 	int m_quitCode;
 	int m_nQuitFrameLeft;
+	bool m_quitFadeActive = false;
+	int m_quitFadeSpeed = 0;
+	int m_quitFadeClock = 0;
+	unsigned short m_demoSavedKeyState = 0;
 	bool m_bDebugInvuln = false;
 	void SetQuit(int quitCode);
+	void SetQuitPaletteBlackOut(int quitCode, int speed, int musicFadeSpeed = 0);
 
 public:
 	CStage(void);

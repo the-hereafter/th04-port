@@ -85,6 +85,7 @@ typedef struct strENEMY_SHOOT_INFO{
 	float specialBulletDelta;				//these two fields are new, PC98 ver uses global vars to store them
 	unsigned char specialMoveVar;
 	bool fromStageScript=false;
+	bool forceBullet16Pool=false;
 }ENEMY_SHOOT_INFO;
 
 class CStage;
@@ -110,15 +111,26 @@ public:
 
 protected:
 	ENEMY_BULLET m_bullets[ENEMY_BULLET_N_RECORD];
+	int m_pelletRenderSlots[ENEMY_BULLET_N_RECORD_DOT];
+	int m_pelletRenderCount = 0;
 protected:
 	CStage *m_pStage;
 	unsigned char m_templateSpreadAngle;
 	unsigned char m_templateAngle;
+	unsigned char m_templateSpawnType;
+	unsigned char m_globalSpecialTurnsMax;
+	ENEMY_SHOOT_INFO m_sharedTemplate;
 	void RememberSpreadAngle(const ENEMY_SHOOT_INFO& info);
+	void SyncSharedTemplate(const ENEMY_SHOOT_INFO& info);
 public:
 	void Initialize();
 	unsigned char TemplateAngle() const;
 	void SetTemplateAngle(unsigned char angle);
+	unsigned char TemplateSpawnType() const;
+	void SetTemplateSpawnType(unsigned char spawnType);
+	ENEMY_SHOOT_INFO& SharedTemplate() { return m_sharedTemplate; }
+	const ENEMY_SHOOT_INFO& SharedTemplate() const { return m_sharedTemplate; }
+	void RestoreTemplate(const ENEMY_SHOOT_INFO& info);
 	void Step();
 	void Draw();
 	void TuneEnemyShootInfo(ENEMY_SHOOT_INFO *pInfo);

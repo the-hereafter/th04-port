@@ -59,7 +59,23 @@ public:
 	vector<unsigned short> m_keyState[7];
  struct TouchSample { unsigned int frame; float x,y; };
  vector<TouchSample> m_touchMotion[7];
+ // RPY-03: versioned deterministic cross-stage carryover state (chunk "TCR4" v1).
+ struct StageCarryState {
+  unsigned char valid=0;
+  unsigned char bulletTemplateAngle=0;
+  unsigned char midbossExplodeAngle=0;
+  unsigned char flags=0; // bit0=homingExist, bit1=optionValid, bit2=hiscorePopupShown
+  unsigned int liveSeed=0;
+  int shotHitCounter=0;
+  int sparkRingOffset=0;
+  int itemMissRankProgress=0;
+  int extendsGained=0;
+  float homingX=0, homingY=0;
+  float optionX=0, optionY=0;
+ };
+ StageCarryState m_stageCarry[7];
  void TouchMotion(float& x,float& y,bool playback);
+ bool HasRecordedStage() const;
  int ReadFrame() const {return m_opIdx;}
  int ReadStage() const {return m_opStage;}
 

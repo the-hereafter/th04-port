@@ -38,22 +38,23 @@ bool COriginalEnd::Initialize(){
    }
   }
  }
- m_lastKey=CCommonFunctionInput::GetAllKeyState();
+ m_lastKey=CCommonFunctionInput::GetAllKeyState()&static_cast<unsigned short>(~0xC0);
  return m_ready;
 }
 int COriginalEnd::Step(){
  CGame::s_pCurGame->m_fpsLimit=56;CGame::s_pCurGame->SetVSYNC(false);
  if(!m_ready)return 1;
  ++m_age;
- const auto keys=CCommonFunctionInput::GetAllKeyState();
+ // ReC98 th04/hardware/input_w.cpp & input_s.asm: key_det excludes Shift (0x40) and Ctrl (0x80).
+ const unsigned short det=CCommonFunctionInput::GetAllKeyState()&static_cast<unsigned short>(~0xC0);
  // palette_black_in(4): 17 six-percent steps; then grade delay of 64.
  // Congratulations instead uses black_in(1) and has no minimum key wait.
  const int ready=m_mode==Congratulations?17:68+(m_verdict.valid?64:0);
  if(m_age>=ready){
-  if(!keys)m_released=true;
-  if(!m_fadeOut&&m_released&&(keys&~m_lastKey))m_fadeOut=1;
+  if(!det)m_released=true;
+  if(!m_fadeOut&&m_released&&(det&~m_lastKey))m_fadeOut=1;
  }
- m_lastKey=keys;
+ m_lastKey=det;
  if(m_fadeOut&&++m_fadeOut>(m_mode==Congratulations?68:34))return 1;
  return 0;
 }

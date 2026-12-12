@@ -49,10 +49,11 @@ void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
 {
     const auto& g = CGame::GVar();
     m_viewMode = bViewMode;
+    m_waitReleased = false;
     m_fade = m_quitCode = m_age = m_repeat = 0;
     m_entryRow = m_namePosition = m_charX = m_charY = 0;
     m_rank = std::clamp(bViewMode ? g.m_initDifficulty : g.m_playStage == 6 ? 4 : g.m_playDifficulty, 0, 4);
-    m_storeHighScore = !practice::Assisted() && !g.m_bPracticeMode && !g.m_bReplayMode && !original::DemoActive();
+    m_storeHighScore = !g.m_bDebugSession && !practice::Assisted() && !g.m_bPracticeMode && !g.m_bReplayMode && !original::DemoActive();
     for (int chara = 0; chara < 2; ++chara) {
         for (int rank = 0; rank < 5; ++rank) {
             for (int row = 0; row < Rows; ++row) {
@@ -98,7 +99,7 @@ void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
         CPMDPlayer::SetVolume(100);
         op::PlayCue("NAME");
     }
-    m_lastKey = op::Input::GetAllKeyState();
+    m_lastKey = op::MenuKeys();
 }
 
 void CHighScoreScreen::SaveEntry()
@@ -113,14 +114,16 @@ void CHighScoreScreen::SaveEntry()
         }
         g.SaveHighScore();
     }
-    std::copy_n(m_table[m_entryChara][m_rank][m_entryRow].name, 10, g.m_defaultHighScoreName);
-    g.SaveConfig();
+    if (!g.m_bDebugSession) {
+        std::copy_n(m_table[m_entryChara][m_rank][m_entryRow].name, 10, g.m_defaultHighScoreName);
+        g.SaveConfig();
+    }
     m_quitCode = HIGHSCORESCREEN_END_ENTER_END;
 }
 
 int CHighScoreScreen::Step()
 {
-    const auto held = op::Input::GetAllKeyState();
+    const auto held = op::MenuKeys();
     ++m_age;
     auto key = static_cast<unsigned short>(held & ~m_lastKey);
     if (held && held == m_lastKey) {
@@ -135,6 +138,13 @@ int CHighScoreScreen::Step()
             return 0;
         }
         if (m_age == 101) {
+            // TH04 MAINE:2437-2482 tests Easy even for ES_SCORE. This is
+            // a score-file star, independent of practice and Extra unlocks.
+            const int sequence = original::Stats().endSequence;
+            if (m_storeHighScore && (m_rank == 0 || sequence == 1 || sequence == 3)) {
+                auto& g = CGame::GVar();
+                g.m_clearFlags[m_entryChara][m_rank] |= 1 << (g.m_playShotType & 1);
+            }
             CPMDPlayer::Pause();
             CPMDPlayer::SetVolume(100);
             op::PlayCue("NAME");
@@ -152,39 +162,51 @@ int CHighScoreScreen::Step()
 
     const int dx = op::Input::LeftKey(key) ? -1 : op::Input::RightKey(key) ? 1 : 0;
     if (m_viewMode) {
-        if (op::Cancel(key) || op::Confirm(key)) m_quitCode = HIGHSCORESCREEN_END_VIEW_END;
-        else {
+        if (op::Cancel(key) || op::Confirm(key)) {
+            // ReC98 th04/hiscore/view.cpp:433: native KAJA_SONG_FADE(1) on exit from score view.
+            CPMDPlayer::FadeOut(1);
+            m_quitCode = HIGHSCORESCREEN_END_VIEW_END;
+        } else {
             const int rank = std::clamp(m_rank + dx, 0, 4);
             if (rank != m_rank) { m_rank = rank; m_fade = 0; }
         }
         return 0;
     }
     if (m_entryRow < 0) {
-        if (op::Confirm(key) || op::Cancel(key)) m_quitCode = HIGHSCORESCREEN_END_ENTER_SKIPPED;
+        // MAINE:2737-2739 saves even an unranked table before waiting for a fresh key.
+        if (!m_waitReleased) {
+            if (m_storeHighScore) CGame::GVar().SaveHighScore();
+            m_storeHighScore = false;
+            m_waitReleased = !held;
+        } else if (held) m_quitCode = HIGHSCORESCREEN_END_ENTER_SKIPPED;
         return 0;
     }
 
-    const int dy = op::Input::UpKey(key) ? -1 : op::Input::DownKey(key) ? 1 : 0;
-    if (dx || dy) {
-        m_charX = (m_charX + 17 + dx) % 17;
-        m_charY = (m_charY + 3 + dy) % 3;
-    } else if (op::Input::ESCKey(key)) {
-        SaveEntry();
-    } else if (op::Input::XKey(key)) {
-        m_table[m_entryChara][m_rank][m_entryRow].name[m_namePosition] = 0x02;
-        m_namePosition = (std::max)(0, m_namePosition - 1);
-    } else if (op::Confirm(key)) {
+    // ReC98 th04_maine.asm:2541-2694: evaluate all four directions independently (opposite cancel),
+    // then confirm, then bomb/backspace, then cancel/save.
+    if (op::Input::LeftKey(key)) m_charX = (m_charX + 16) % 17;
+    if (op::Input::RightKey(key)) m_charX = (m_charX + 1) % 17;
+    if (op::Input::UpKey(key)) m_charY = (m_charY + 2) % 3;
+    if (op::Input::DownKey(key)) m_charY = (m_charY + 1) % 3;
+    if (op::Confirm(key)) {
         auto& name = m_table[m_entryChara][m_rank][m_entryRow].name;
         switch (m_charY * 17 + m_charX) {
         case 47: name[m_namePosition] = 0x02; m_namePosition = (std::max)(0, m_namePosition - 1); break;
         case 48: m_namePosition = (std::min)(7, m_namePosition + 1); break;
-        case 50: SaveEntry(); break;
+        case 50: SaveEntry(); return 0;
         default:
             name[m_namePosition] = (m_charY == 2 && m_charX == 15) ? 0x02 : m_charTable[m_charY][m_charX];
             if (m_namePosition == 7) { m_charX = 16; m_charY = 2; }
             else ++m_namePosition;
             break;
         }
+    }
+    if (op::Input::XKey(key)) {
+        m_table[m_entryChara][m_rank][m_entryRow].name[m_namePosition] = 0x02;
+        m_namePosition = (std::max)(0, m_namePosition - 1);
+    }
+    if (op::Input::ESCKey(key)) {
+        SaveEntry();
     }
     return 0;
 }
@@ -203,13 +225,17 @@ void CHighScoreScreen::DrawEntry(int chara, int row)
     int length = 0;
     while (length < 8 && entry.name[length]) ++length;
     const int nameX = !m_viewMode && chara == 0 ? 16 : NameX[chara];
+    // ReC98 th04_maine.asm:2079-2167,2671,2691,2780-2850 (sub_C665 + sub_CBF3):
+    // Every edit/backspace restores hi01.pi and redraws the updated entry.name shadow in color 14.
     Gaiji(entry.name, length, nameX + 2, y + 2, Shadow);
     if (entering) {
-        // Active names and cursor live in text RAM: fixed red, reverse cell.
-        CTh5ExtFont::DrawExtString(entry.name, length, nameX, op::ScreenY(y), 1, 0, 0);
-        CCommonFunctionGraphic::DrawRectangle(float(nameX + m_namePosition * 16), float(op::ScreenY(y)),
-            float(nameX + m_namePosition * 16 + 15), float(op::ScreenY(y) + 15), 1, 0, 0);
-        CTh5ExtFont::DrawExtChar(entry.name[m_namePosition], nameX + m_namePosition * 16, op::ScreenY(y), 0, 0, 0);
+        if (!m_quitCode) {
+            // Active names and cursor live in text RAM: fixed red, reverse cell.
+            CTh5ExtFont::DrawExtString(entry.name, length, nameX, op::ScreenY(y), 1, 0, 0);
+            CCommonFunctionGraphic::DrawRectangle(float(nameX + m_namePosition * 16), float(op::ScreenY(y)),
+                float(nameX + m_namePosition * 16 + 15), float(op::ScreenY(y) + 15), 1, 0, 0);
+            CTh5ExtFont::DrawExtChar(entry.name[m_namePosition], nameX + m_namePosition * 16, op::ScreenY(y), 0, 0, 0);
+        }
     } else Gaiji(entry.name, length, nameX, y, m_viewMode ? (row == 0 ? FirstName : OtherName) : 12);
 
     auto points = std::clamp<std::int64_t>(Points(entry), 0, 999999999);
@@ -236,7 +262,7 @@ void CHighScoreScreen::Draw()
         for (int i = 0; i < 2; ++i)
             if (auto* image = m_patterns.GetImagePtr(RankPattern + m_rank * 2 + i))
                 image->Draw(float(496 + 64 * i), float(op::ScreenY(376)));
-    } else if (m_entryRow >= 0) {
+    } else if (m_entryRow >= 0 && !m_quitCode) {
         for (int y = 0; y < 3; ++y)
             for (int x = 0; x < 17; ++x) {
                 const bool selected = x == m_charX && y == m_charY;
@@ -248,10 +274,8 @@ void CHighScoreScreen::Draw()
     if (!m_viewMode && !CGame::GVar().m_runTurboMode && m_rank != 4) {
         // th04_maine.asm aGxgnbGvbGhvVGv / aGxgnbGvbGhvV_1.
         const char* message = "\x83\x58\x83\x8d\x81\x5b\x83\x82\x81\x5b\x83\x68\x82\xc5\x82\xcc\x83\x76\x83\x8c\x83\x43\x82\xc5\x82\xcd\x81\x41\x83\x58\x83\x52\x83\x41\x82\xcd\x8b\x4c\x98\x5e\x82\xb3\x82\xea\x82\xdc\x82\xb9\x82\xf1";
-        for (int dx = 0; dx < 2; ++dx) {
-            op::Text(message, 124-dx, 196, m_palette, 9);
-            op::Text(message, 120-dx, 192, m_palette, 2);
-        }
+        for (int dx = 0; dx < 2; ++dx) op::Text(message, 124-dx, 196, m_palette, 9);
+        for (int dx = 0; dx < 2; ++dx) op::Text(message, 120-dx, 192, m_palette, 2);
     }
     CCommonFunctionGraphic::ScreenFade(float(m_fade));
 }

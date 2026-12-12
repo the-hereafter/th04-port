@@ -1,5 +1,6 @@
 #include ".\laser.h"
 #include "../Stage.h"
+#include "../Boss/Boss.h"
 #include "../Chara/Chara.h"
 #include "../EnemyBullet/EnemyBullet.h"
 #include <string.h>
@@ -22,22 +23,27 @@ void CLaser::Initialize()
 	memset(m_th04Laser,0,sizeof(m_th04Laser));
 }
 
-void CLaser::AddTh04ThickLaser(int slot, float origX, float origY, int lineFrames, int staticFrames,
+void CLaser::AddTh04ThickLaser(int /*slot*/, float origX, float origY, int lineFrames, int staticFrames,
 							   unsigned char colOutline, int radiusMax, int radiusSpeed)
 {
-	if (slot < 0 || slot >= TH04_THICKLASER_COUNT) return;
-	auto &l = m_th04Laser[slot];
-	l.flag = TH04_TF_LINE;
-	l.origX = origX;
-	l.origY = origY;
-	l.curFlagFrame = 0;
-	l.lineFrames = lineFrames;
-	l.staticFrames = staticFrames;
-	l.colOutline = colOutline;
-	l.radiusMax = radiusMax > 1 ? radiusMax : 1;
-	l.radiusCur = 1;
-	l.radiusSpeed = radiusSpeed > 0 ? radiusSpeed : 1;
-	m_pStage->m_bPlaySound[5] = true;
+	// ReC98 th04_main.asm:13446-13477 (sub_15DBD): allocate first free slot; no-op if full.
+	for (int i = 0; i < TH04_THICKLASER_COUNT; i++)
+	{
+		if (m_th04Laser[i].flag != TH04_TF_FREE) continue;
+		auto &l = m_th04Laser[i];
+		l.flag = TH04_TF_LINE;
+		l.origX = origX;
+		l.origY = origY;
+		l.curFlagFrame = 0;
+		l.lineFrames = lineFrames;
+		l.staticFrames = staticFrames;
+		l.colOutline = colOutline;
+		l.radiusMax = radiusMax > 1 ? radiusMax : 1;
+		l.radiusCur = 1;
+		l.radiusSpeed = radiusSpeed > 0 ? radiusSpeed : 1;
+		m_pStage->m_bPlaySound[5] = true;
+		return;
+	}
 }
 
 void CLaser::SetTh04ThickLaserOrigin(int slot, float origX, float origY)
@@ -243,15 +249,17 @@ void CLaser::Step()
 			if (!original::MotionEnabled()&&m_laser[i].lenLower>=550.0f*16.0f)
 				m_laser[i].mode=LASER_MODE_NONE;
 		}
+}
 
-	// TH04 2-slot vertical thick lasers (ReC98 th04_main.asm:sub_15D74..sub_15DE8)
+// ReC98 th04_main.asm:13484-13591 (sub_15DE8), called at the end of boss_update.
+void CLaser::StepTh04ThickLasers()
+{
 	for (int i = 0; i < TH04_THICKLASER_COUNT; i++)
 	{
 		auto &l = m_th04Laser[i];
 		if (l.flag == TH04_TF_FREE) continue;
 		if (l.flag == TH04_TF_LINE)
 		{
-			l.curFlagFrame++;
 			if (l.curFlagFrame >= l.lineFrames)
 			{
 				l.flag = TH04_TF_GROW;
@@ -259,48 +267,47 @@ void CLaser::Step()
 				m_pStage->m_bPlaySound[6] = true;
 			}
 		}
-		else
+		else if (l.flag == TH04_TF_GROW)
 		{
-			// Active collision during GROW / STATIC / SHRINK
-			if (m_pStage->m_pChara->m_invulnerableTimeLeft == 0)
+			l.radiusCur += l.radiusSpeed;
+			if (l.radiusCur >= l.radiusMax)
 			{
-				const float px = m_pStage->m_pChara->GetCurX();
-				const float py = m_pStage->m_pChara->GetCurY();
-				const float r = (float)l.radiusCur;
-				const float halfHitX = (r - (r / 4.0f < 16.0f ? r / 4.0f : 16.0f)) * 16.0f;
-				const float dy = py - l.origY;
-				if (dy >= (r * 0.5f) * 16.0f && fabsf(px - l.origX) <= halfHitX)
-				{
-					m_pStage->m_pChara->m_bMiss = true;
-				}
+				l.flag = TH04_TF_STATIC;
+				l.curFlagFrame = 0;
+				l.radiusCur = l.radiusMax;
 			}
-			if (l.flag == TH04_TF_GROW)
+		}
+		else if (l.flag == TH04_TF_STATIC)
+		{
+			if (l.curFlagFrame >= l.staticFrames)
 			{
-				l.radiusCur += l.radiusSpeed;
-				if (l.radiusCur >= l.radiusMax)
-				{
-					l.radiusCur = l.radiusMax;
-					l.flag = TH04_TF_STATIC;
-					l.curFlagFrame = 0;
-				}
+				l.flag = TH04_TF_SHRINK;
+				l.curFlagFrame = 0;
 			}
-			else if (l.flag == TH04_TF_STATIC)
+		}
+		else if (l.flag == TH04_TF_SHRINK)
+		{
+			l.radiusCur -= l.radiusSpeed;
+			if (l.radiusCur <= 1)
 			{
-				l.curFlagFrame++;
-				if (l.curFlagFrame >= l.staticFrames)
-				{
-					l.flag = TH04_TF_SHRINK;
-					l.curFlagFrame = 0;
-				}
+				l.flag = TH04_TF_FREE;
 			}
-			else if (l.flag == TH04_TF_SHRINK)
+		}
+		l.curFlagFrame++;
+		if (l.flag > TH04_TF_LINE)
+		{
+			// Unconditionally set m_bMiss on overlap; CChara::Step decrements invincibility first.
+			const int px = (int)m_pStage->m_pChara->GetCurX();
+			const int py = (int)m_pStage->m_pChara->GetCurY();
+			const int ox = (int)l.origX;
+			const int oy = (int)l.origY;
+			const int topY = oy + (l.radiusCur << 3);
+			int inset = l.radiusCur << 2;
+			if (inset >= (16 << 4)) inset = (16 << 4);
+			const int halfX = (l.radiusCur << 4) - inset;
+			if (topY <= py && (ox - halfX) <= px && (ox + halfX) >= px)
 			{
-				l.radiusCur -= l.radiusSpeed;
-				if (l.radiusCur <= 0)
-				{
-					l.radiusCur = 0;
-					l.flag = TH04_TF_FREE;
-				}
+				m_pStage->m_pChara->m_bMiss = true;
 			}
 		}
 	}
@@ -402,43 +409,63 @@ void CLaser::Draw()
 		}
 	}
 
-	// Render TH04 vertical thick lasers
+}
+
+void CLaser::DrawTh04ThickLasers()
+{
+	// ReC98 th04_main.asm:3131-3296 (sub_E2C3)
 	for (int i = 0; i < TH04_THICKLASER_COUNT; i++)
 	{
 		const auto &l = m_th04Laser[i];
 		if (l.flag == TH04_TF_FREE) continue;
-		const unsigned char c0 = l.colOutline & 15;
-		const unsigned char c1 = (l.colOutline + 1) & 15;
-		const float r0 = m_pStage->m_pStageRes->m_palette[c0 * 3] / 255.0f;
-		const float g0 = m_pStage->m_pStageRes->m_palette[c0 * 3 + 1] / 255.0f;
-		const float b0 = m_pStage->m_pStageRes->m_palette[c0 * 3 + 2] / 255.0f;
-		const float r1 = m_pStage->m_pStageRes->m_palette[c1 * 3] / 255.0f;
-		const float g1 = m_pStage->m_pStageRes->m_palette[c1 * 3 + 1] / 255.0f;
-		const float b1 = m_pStage->m_pStageRes->m_palette[c1 * 3 + 2] / 255.0f;
-		const float bottomY = 368.0f * 16.0f;
-		const float height = bottomY - l.origY;
-		if (height <= 0) continue;
+		const int cxPx = ((int)l.origX) >> 4;
+		const int oyPx = ((int)l.origY) >> 4;
+		const float cx = (float)cxPx * 16.0f;
 		if (l.flag == TH04_TF_LINE)
 		{
-			m_pStage->m_pStageRes->DrawLine(l.origX, l.origY, l.origX, bottomY, r0, g0, b0, 2.0f);
+			const unsigned char *w = m_pStage->m_pStageRes->m_palette + 15 * 3;
+			m_pStage->m_pStageRes->DrawLine(cx, (float)oyPx * 16.0f, cx, 367.0f * 16.0f,
+				w[0] / 255.0f, w[1] / 255.0f, w[2] / 255.0f, 1.0f);
+			continue;
 		}
-		else
+		const int r = l.radiusCur;
+		const int capYPx = oyPx + r;
+		const float capY = (float)capYPx * 16.0f;
+		const float rectH = (float)(368 - capYPx) * 16.0f;
+		int d = r / 4;
+		if (d > 16) d = 16;
+		const int halfD = d / 2;
+		// grcg_boxfill includes both endpoints. DrawRectangle takes a span in subpixels.
+		constexpr float onePixel = 16.0f;
+
+		const unsigned char c0 = l.colOutline & 15;
+		const unsigned char c1 = (l.colOutline + 1) & 15;
+		const unsigned char *p0 = m_pStage->m_pStageRes->m_palette + c0 * 3;
+		const unsigned char *p1 = m_pStage->m_pStageRes->m_palette + c1 * 3;
+		const unsigned char *pw = m_pStage->m_pStageRes->m_palette + 15 * 3;
+
+		if (halfD != 0)
 		{
-			const float radPx = (float)l.radiusCur * 16.0f;
-			m_pStage->m_pStageRes->DrawCircle(l.origX, l.origY, radPx, r0, g0, b0, true);
-			m_pStage->m_pStageRes->DrawRectangle(l.origX - radPx, l.origY, radPx * 2.0f, height, r0, g0, b0, true, 1.0f);
-			if (l.radiusCur >= 4)
-			{
-				const float midPx = radPx * 0.65f;
-				m_pStage->m_pStageRes->DrawCircle(l.origX, l.origY, midPx, r1, g1, b1, true);
-				m_pStage->m_pStageRes->DrawRectangle(l.origX - midPx, l.origY, midPx * 2.0f, height, r1, g1, b1, true, 1.0f);
-			}
-			if (l.radiusCur >= 8)
-			{
-				const float corePx = radPx * 0.35f;
-				m_pStage->m_pStageRes->DrawCircle(l.origX, l.origY, corePx, 1.0f, 1.0f, 1.0f, true);
-				m_pStage->m_pStageRes->DrawRectangle(l.origX - corePx, l.origY, corePx * 2.0f, height, 1.0f, 1.0f, 1.0f, true, 1.0f);
-			}
+			const float rad = (float)r * 16.0f;
+			m_pStage->m_pStageRes->DrawCircle(cx, capY, rad, p0[0] / 255.0f, p0[1] / 255.0f, p0[2] / 255.0f, true);
+			if (rectH > 0)
+				m_pStage->m_pStageRes->DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH,
+					p0[0] / 255.0f, p0[1] / 255.0f, p0[2] / 255.0f, true, 1.0f);
+		}
+		if (d != 0)
+		{
+			const float rad = (float)(r - halfD) * 16.0f;
+			m_pStage->m_pStageRes->DrawCircle(cx, capY, rad, p1[0] / 255.0f, p1[1] / 255.0f, p1[2] / 255.0f, true);
+			if (rectH > 0)
+				m_pStage->m_pStageRes->DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH,
+					p1[0] / 255.0f, p1[1] / 255.0f, p1[2] / 255.0f, true, 1.0f);
+		}
+		{
+			const float rad = (float)(r - d) * 16.0f;
+			m_pStage->m_pStageRes->DrawCircle(cx, capY, rad, pw[0] / 255.0f, pw[1] / 255.0f, pw[2] / 255.0f, true);
+			if (rectH > 0)
+				m_pStage->m_pStageRes->DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH,
+					pw[0] / 255.0f, pw[1] / 255.0f, pw[2] / 255.0f, true, 1.0f);
 		}
 	}
 }

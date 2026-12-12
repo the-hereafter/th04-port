@@ -35,6 +35,8 @@ public:
 	void DrawColorScaled(float drawX,float drawY,float colorScaleR,float colorScaleG,
 						 float colorScaleB,bool coordIsUpperLeft=true);
 	void DrawWhiteMask(float drawX,float drawY,bool coordIsUpperLeft=true);
+	void DrawColorMask(float drawX,float drawY,float colorR,float colorG,float colorB,bool coordIsUpperLeft=true);
+	void DrawRedPlaneMask(float drawX,float drawY,bool coordIsUpperLeft=true);
 
 protected:
 	C2DImage(void);

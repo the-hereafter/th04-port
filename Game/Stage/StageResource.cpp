@@ -8,6 +8,9 @@
 #include <cstring>
 #include "../../gameLib/Graphic/Th5ExtFont.h"
 #include "../../gameLib/Graphic/PC98Font.h"
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+#include "../../portable/Graphics.hpp"
+#endif
 
 #define SAFE_DELETE(x) {if (x) delete x;x=NULL;}
 #define SAFE_DESTROY(x) {if (x) x->Destroy();x=NULL;}
@@ -46,7 +49,7 @@ bool ValidSTD(Member file)
 	for (++pos;pos+2<=end;) {
 		if (!Word(p+pos)) return true;
 		if (pos+3>end) return false;
-		const int count=p[pos+2];
+		const int count=p[pos+2]?p[pos+2]:256;
 		pos+=3;
 		if (pos+8*count>end) return false;
 		for (int i=0;i<count;i++,pos+=8) if (p[pos]>=scripts) return false;
@@ -80,7 +83,7 @@ CStageResource::CStageResource(CStage *pStage)
 	m_pImgDotBulletShadow=NULL;
 	for (int i=0;i<8;i++)
 		m_pImgSpark[i]=NULL;
-	for (int i=0;i<10;i++)
+	for (int i=0;i<12;i++)
 		m_pImgNumber[i]=NULL;
 	m_pImgLogo=NULL;
 
@@ -96,11 +99,13 @@ CStageResource::~CStageResource(void)
  if(m_spriteAtlas)glDeleteTextures(1,&m_spriteAtlas);
 #endif
 	SAFE_DELETE(m_pStageStd);
+	if (m_bombToneTexture) glDeleteTextures(1,&m_bombToneTexture);
+	if (m_planeOrTexture) glDeleteTextures(1,&m_planeOrTexture);
 
 	SAFE_DESTROY(m_pImgDotBullet);
 	SAFE_DESTROY(m_pImgDotBulletShadow);
 	SAFE_ARRAY_DESTROY(m_pImgSpark,8);
-	SAFE_ARRAY_DESTROY(m_pImgNumber,10);
+	SAFE_ARRAY_DESTROY(m_pImgNumber,12);
 	SAFE_DESTROY(m_pImgLogo);
 
 	SAFE_DELETE(m_pCharaBombBB);
@@ -158,24 +163,27 @@ void CStageResource::LoadStageDataFiles()
 	memset(m_palette,0,sizeof(m_palette));
 	memset(m_palette+45,255,3);
 	m_stage5TileIndices.clear();
+	m_baseMpnTileCount=0;
+	m_customMapTiles.clear();
 	m_stage5StarMask.fill(0);
 	m_hasStage5StarMask=false;
 	const auto mpn=ReadMember(mpnName);
 	if (mpn.data && mpn.size>=54 && !memcmp(mpn.data,"MPTN",4)) {
 		CMPNFile tiles(mpn.data,mpn.size);
-		if (stage==4) m_stage5TileIndices.resize(tiles.NImage()*256);
+		m_baseMpnTileCount=tiles.NImage();
+		// Retain 4-bit tile indices for all stages so global Palettes[0] updates
+		// (Orange, Kurumi, Elly, Yuuka) recolor index-0 map pixels immediately.
+		m_stage5TileIndices.resize(tiles.NImage()*256);
 		for (int i=0;i<tiles.NImage();i++) {
 			auto* image=C2DImage::Create2DImage(16,16);
 			tiles.ExtractImageAndPalette(image->GetDataPointer(),m_palette,i);
-			if (stage==4) {
-				const auto* planes=mpn.data+54+i*128;
-				for (int y=0;y<16;y++) for (int x=0;x<16;x++) {
-					unsigned char index=0;
-					// Match CMPNFile: source MPN rows are top-down, GL rows bottom-up.
-					for (int p=0;p<4;p++)
-						index|=((planes[p*32+(15-y)*2+x/8]>>(7-x%8))&1)<<p;
-					m_stage5TileIndices[i*256+y*16+x]=index;
-				}
+			const auto* planes=mpn.data+54+i*128;
+			for (int y=0;y<16;y++) for (int x=0;x<16;x++) {
+				unsigned char index=0;
+				// Match CMPNFile: source MPN rows are top-down, GL rows bottom-up.
+				for (int p=0;p<4;p++)
+					index|=((planes[p*32+(15-y)*2+x/8]>>(7-x%8))&1)<<p;
+				m_stage5TileIndices[i*256+y*16+x]=index;
 			}
 			image->UploadToTexture();
 			m_mpnArray.AddImage(image);
@@ -208,15 +216,13 @@ void CStageResource::LoadStageDataFiles()
 	const int mapPayload=(map.data && map.size>=8) ? Word(map.data) : 0;
 	if (map.data && map.size>=328 && mapPayload>=320 && (mapPayload%320)==0 && mapPayload<=map.size-8 && blocks>=5 && m_mpnArray.NImage()) {
 		const int sections=std::min(32, mapPayload/320);
-		// Pad missing sections with the first tile. Background still indexes a
-		// full 32-section bank, even when a stage uses only a few sections.
+		// Pad missing sections with the first tile. Preserve raw 16-bit VRAM
+		// offsets verbatim (ReC98 th04/formats/map.hpp); ResolveMapTileVRAMOffset
+		// resolves both aligned and non-standard VRAM source addresses.
 		for (int offset=0;offset<int(sizeof(m_safeMap));offset+=2) {
 			const int v=offset<sections*320 ? Word(map.data+8+offset) : 72;
-			const int column=v%80-72, row=v/80;
-			const int safe=(column>=0 && column%2==0 && row%16==0 && row/16<25 &&
-				column/2*25+row/16<m_mpnArray.NImage()) ? v : 72;
-			m_safeMap[offset]=static_cast<unsigned char>(safe);
-			m_safeMap[offset+1]=static_cast<unsigned char>(safe>>8);
+			m_safeMap[offset]=static_cast<unsigned char>(v);
+			m_safeMap[offset+1]=static_cast<unsigned char>(v>>8);
 		}
 		m_stageMap=m_safeMap;
 		// Preserve the native speed stream, including its own zero terminator.
@@ -286,19 +292,20 @@ void CStageResource::InitSpecificImages()
 		m_pImgSpark[i]->UploadToTexture();
 	}
 
-	//generate number images
-	//these bitmasks were obtained from data segment of main.exe
-	unsigned char numberImgBitMask[10][8]={0,0x38,0x44,0x82,0x82,0x82,0x44,0x38,
-										   0,0,0,0x6,0x7e,0,0,0,
-										   0,0x0c,0x3c,0,0,0x6,0x7e,0,
-										   0x6,0x7e,0,0x6,0x3c,0,0x3,0xff,
-										   0,0x7e,0x5a,0x7e,0x42,0x42,0x7e,0,
-                                           0,0x7e,0x8,0x10,0x7c,0x24,0x44,0xff,
-										   0,0x18,0x7e,0,0,0x24,0x42,0,
-										   0,0x20,0x7e,0x20,0x20,0x3c,0,0,
-										   0,0x4,0x24,0x22,0x42,0x41,0,0,
-										   0,0x10,0x3e,0x24,0x26,0x4a,0x8e,0};
-	for (int i=0;i<10;i++)
+	//generate number images (0..9 plus TH04 POINTNUM_TIMES & POINTNUM_TIMES_2 from pointnum.bmp)
+	unsigned char numberImgBitMask[12][8]={{0,0x38,0x44,0x82,0x82,0x82,0x44,0x38},
+										   {0,0,0,0x6,0x7e,0,0,0},
+										   {0,0x0c,0x3c,0,0,0x6,0x7e,0},
+										   {0x6,0x7e,0,0x6,0x3c,0,0x3,0xff},
+										   {0,0x7e,0x5a,0x7e,0x42,0x42,0x7e,0},
+										   {0,0x7e,0x8,0x10,0x7c,0x24,0x44,0xff},
+										   {0,0x18,0x7e,0,0,0x24,0x42,0},
+										   {0,0x20,0x7e,0x20,0x20,0x3c,0,0},
+										   {0,0x4,0x24,0x22,0x42,0x41,0,0},
+										   {0,0x10,0x3e,0x24,0x26,0x4a,0x8e,0},
+										   {0x81,0x42,0x24,0x18,0x18,0x24,0x42,0x81},
+										   {0x3c,0x46,0x46,0x06,0x3c,0x60,0xc1,0xff}};
+	for (int i=0;i<12;i++)
 	{
 		m_pImgNumber[i]=C2DImage::Create2DImage(8,8);
 		unsigned char *ptr=m_pImgNumber[i]->GetDataPointer();
@@ -339,35 +346,75 @@ void CStageResource::InitSpecificImages()
 	}
 }
 
-void CStageResource::LoadPatterns(const char* name,int limit)
+void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 {
 	const auto file=ReadMember(name);
 	const auto* data=file.data;
 	if (!data || file.size<32 || memcmp(data,"BFNT\x1a",5) || (data[5]&127)!=3) return;
 	const int w=Word(data+8),h=Word(data+10),count=Word(data+14)-Word(data+12)+1;
-	const int offset=32+Word(data+28)+((data[5]&128)?48:0);
+	const int extSize=Word(data+28);
+	const bool hasPalette=(data[5]&128)!=0;
+	const int offset=32+extSize+(hasPalette?48:0);
 	if (w<=0 || w>640 || w%2 || h<=0 || h>400 || count<=0 || offset>file.size) return;
 	const int stride=w*h/2;
 	if (count>(file.size-offset)/stride) return;
+
+	// ReC98 libs/master.lib/bfnt_header_analysis.asm:82-100: parse extended
+	// header chain for ID 0x10 (transparent color index, low nibble).
+	int clearColor=0;
+	if (extSize>0 && 32+extSize<=file.size) {
+		const unsigned char* ext=data+32;
+		int pos=0,rem=extSize,curLen=Word(data+30);
+		while (rem>0 && pos<extSize) {
+			const unsigned char id=ext[pos++];
+			if (id==0x10) {
+				if (pos+3<=extSize) clearColor=ext[pos+2]&0x0f;
+				break;
+			}
+			if (curLen<3 || pos+curLen-3+2>extSize) break;
+			pos+=curLen-3;
+			const int nextLen=Word(ext+pos);
+			pos+=2;
+			if (nextLen==0 || rem<=curLen) break;
+			rem-=curLen;
+			curLen=nextLen;
+		}
+	}
+
+	// ReC98 libs/master.lib/bfnt_palette_set.asm:61-76: when col bit 7 is set,
+	// load the 48-byte B/R/G palette into global m_palette as R/G/B.
+	if (applyPalette && hasPalette && 32+extSize+48<=file.size) {
+		const unsigned char* pal=data+32+extSize;
+		for (int i=0;i<16;i++) {
+			m_palette[i*3+0]=pal[i*3+1];
+			m_palette[i*3+1]=pal[i*3+2];
+			m_palette[i*3+2]=pal[i*3+0];
+		}
+	}
+
 	for (int cel=0;cel<count && m_patternArray.NImage()<limit;cel++) {
 		auto* image=C2DImage::Create2DImage(w,h);
 		auto* out=image->GetDataPointer();
 		const auto* pixels=data+offset+cel*stride;
+		// Slot 120 is the bomb star. Stage 6 shapes use mono masks through 127.
+		const int slot=m_patternArray.NImage();
+		const bool mono=slot==120 || (StageIndex()==5 && slot>=121 && slot<=127);
 		for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
 			const int packed=pixels[(y*w+x)/2];
 			const int index=(x&1)?packed&15:packed>>4;
 			auto* px=out+((h-1-y)*w+x)*4;
-			if (m_patternArray.NImage()==120) memset(px,255,3); // Monochrome bomb star.
+			if (mono) memset(px,255,3);
 			else memcpy(px,m_palette+index*3,3);
-			px[3]=index?255:0;
+			px[3]=(index==clearColor)?0:255;
 		}
 		image->UploadToTexture();
 		m_patternArray.AddImage(image);
 	}
 }
 
-C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha)
+C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette)
 {
+	if (!palette) palette=m_palette;
 	const auto file=ReadMember(name);
 	const auto* data=file.data;
 	if (!data || file.size<16 || cel<0 || cel>=data[10] || data[11]>2) return nullptr;
@@ -384,12 +431,12 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha)
 		for (int i=0;i<w*h;i++,px+=4) {
 			int index=0;
 			for (int p=0;p<4;p++) index|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
-			memcpy(px,m_palette+index*3,3);
+			memcpy(px,palette+index*3,3);
 			px[3]=255;
 		}
 	} else {
 		CCD2CDGFile decoder(file.data,file.size);
-		if (!decoder.ExtractImage(image->GetDataPointer(),cel,m_palette)) {
+		if (!decoder.ExtractImage(image->GetDataPointer(),cel,palette)) {
 			image->Destroy();
 			return nullptr;
 		}
@@ -400,13 +447,21 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha)
 
 void CStageResource::LoadSpriteBank(const char* name,int first,int end)
 {
-	for (int slot=first;slot<end;slot++) m_spriteArray.SetImage(slot,LoadSprite(name,slot-first,false));
+	// ReC98 th04/formats/cdg_load.asm:129-144: load all image_count cels from
+	// the CD2 header sequentially rather than capping at a hardcoded slot range.
+	const auto file=ReadMember(name);
+	const int count=(file.data && file.size>=16) ? int(file.data[10]) : 0;
+	const int loadEnd=first+count;
+	for (int slot=first;slot<loadEnd;slot++)
+		m_spriteArray.SetImage(slot,LoadSprite(name,slot-first,false));
+	for (int slot=loadEnd;slot<end;slot++)
+		m_spriteArray.SetImage(slot,nullptr);
 }
 
 void CStageResource::AppendStagePatterns(const char* name)
 {
 	while (m_patternArray.NImage()<128) m_patternArray.AddImage(nullptr);
-	LoadPatterns(name,256);
+	LoadPatterns(name,256,true);
 #ifdef __EMSCRIPTEN__
 	RefreshSpriteAtlas();
 #endif
@@ -431,7 +486,11 @@ void CStageResource::ReleaseDialoguePatterns()
 
 void CStageResource::ClearStageSprites()
 {
-	m_spriteArray.UnloadRange(1);
+	// ReC98 th04/main/dialog/dialog.cpp:135-142 (\d): free CDG slots, keeping
+	// already-displayed portrait textures alive until overwritten or FinishScene().
+	while (m_spriteArray.NImage()>1) {
+		if (auto* image=m_spriteArray.TakeLastImage()) m_dialoguePatterns.push_back(image);
+	}
 #ifdef __EMSCRIPTEN__
 	RefreshSpriteAtlas();
 #endif
@@ -447,10 +506,95 @@ void CStageResource::LoadBossFaces(int extraSet)
 
 void CStageResource::ReloadBombBackdrop()
 {
-	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true));
+	// ReC98 libs/master.lib/palette_show.asm:93-113 discards low nibbles
+	// for every entry, not just the temporary pink in slot 14.
+	unsigned char palette[48];
+	for (int c=0;c<48;c++) palette[c]=Palette4To8(m_palette[c]>>4);
+	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true,palette));
 #ifdef __EMSCRIPTEN__
 	RefreshSpriteAtlas();
 #endif
+}
+
+void CStageResource::ApplyBombPaletteTone(int tone)
+{
+	if (tone<=100) return;
+	tone=std::min(tone,200);
+	// ReC98 libs/master.lib/palette_show.asm:58-113: for tone>100,
+	// output = 15 - floor((15 - (component >> 4)) * (200-tone) / 100).
+	// The screen starts with black reverse spaces in TRAM (th04_main.asm:683).
+	// Normal HUD gaiji replace those cells with transparent backgrounds;
+	// their foreground remains TRAM, unaffected by the graphics palette.
+	// A readback keeps the 4-bit operation identical in desktop GL and GLES2.
+	const int width=CGame::s_pCurGame->m_windowWidth;
+	const int height=CGame::s_pCurGame->m_windowHeight;
+	m_bombTonePixels.resize(width*height*4);
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+	web::graphics::Flush();
+#endif
+	glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,m_bombTonePixels.data());
+	unsigned char ramp[256];
+	for (int c=0;c<256;c++) ramp[c]=Palette4To8(15-(15-(c>>4))*(200-tone)/100);
+	const auto hudCell=[](int x,int row) {
+		// TRAM columns/rows and gaiji widths: th04_main.asm:4579-4678,
+		// 4324-4355,4407-4438,24664-24732; th04/main/scoreupd.asm:60-82.
+		// Empty HP cells: th04/main/hud/element_put.asm:56-69;
+		// power bar: th04/main/hud/bar_put.asm:32-35,71-78.
+		switch (row) {
+		case 3: return x>=60 && x<68;
+		case 4: case 6: case 9: case 22: return x>=56 && x<72;
+		case 5: case 8: return x>=61 && x<67;
+		case 11: case 13: return (x>=57 && x<61)||(x>=62 && x<72);
+		case 15: case 17: case 19: return (x>=58 && x<60)||(x>=62 && x<72);
+		case 21: return x>=62 && x<66;
+		case 23: return x>=57 && x<71;
+		default: return false;
+		}
+	};
+	for (int y=0;y<height;y++) for (int x=0;x<width;x++) {
+		auto* pixel=m_bombTonePixels.data()+(y*width+x)*4;
+		const int top=height-1-y;
+		const bool playfield=x>=m_pStage->m_playAreaUpperLeftX && x<m_pStage->m_playAreaUpperLeftX+384 &&
+			top>=m_pStage->m_playAreaUpperLeftY && top<m_pStage->m_playAreaUpperLeftY+368;
+		const int nativeY=top-(m_pStage->m_playAreaUpperLeftY-16);
+		const bool hud=nativeY>=0 && hudCell(x/8,nativeY/16);
+		if (playfield || (hud && !(pixel[0]|pixel[1]|pixel[2])))
+			for (int c=0;c<3;c++) pixel[c]=ramp[pixel[c]];
+		pixel[3]=255;
+	}
+	if (!m_bombToneTexture) glGenTextures(1,&m_bombToneTexture);
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	glEnable(GL_TEXTURE_2D);
+	glBindTexture(GL_TEXTURE_2D,m_bombToneTexture);
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,m_bombTonePixels.data());
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_POLYGON_STIPPLE);
+	glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+	glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	gluOrtho2D(0,width,0,height);
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glBegin(GL_QUADS);
+	glTexCoord2f(0,0); glVertex2f(0,0);
+	glTexCoord2f(1,0); glVertex2f(float(width),0);
+	glTexCoord2f(1,1); glVertex2f(float(width),float(height));
+	glTexCoord2f(0,1); glVertex2f(0,float(height));
+	glEnd();
+	glPopMatrix();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+	glPopAttrib();
 }
 
 bool CStageResource::PlayMusic(const char* stem)
@@ -480,19 +624,22 @@ void CStageResource::InitImages()
 	m_emptyImage->UploadToTexture();
 	m_patternArray.m_emptyImage=m_spriteArray.m_emptyImage=m_emptyImage;
 
-	LoadPatterns(Marisa()?"MARI.BFT":"MIKO.BFT",3);
+	// TH04 sub_AED0 loads the MPN after the initial BFNT set. Bake these
+	// indexed sprites with the final palette; later dialogue loads still apply theirs.
+	const bool useBfntPalette=(m_baseMpnTileCount==0);
+	LoadPatterns(Marisa()?"MARI.BFT":"MIKO.BFT",3,useBfntPalette);
 	while (m_patternArray.NImage()<3) m_patternArray.AddImage(nullptr);
-	LoadPatterns("MIKOD.BFT",4);
+	LoadPatterns("MIKOD.BFT",4,useBfntPalette);
 	while (m_patternArray.NImage()<4) m_patternArray.AddImage(nullptr);
-	LoadPatterns("MIKO32.BFT",28);
+	LoadPatterns("MIKO32.BFT",28,useBfntPalette);
 	while (m_patternArray.NImage()<28) m_patternArray.AddImage(nullptr);
-	LoadPatterns("MIKO16.BFT",128);
+	LoadPatterns("MIKO16.BFT",128,useBfntPalette);
 	while (m_patternArray.NImage()<128) m_patternArray.AddImage(nullptr);
 
 	char bft[]="ST00.BFT",bmt[]="ST00.BMT",backdrop[]="ST00BK.CDG";
 	bft[3]=bmt[3]=backdrop[3]='0'+StageIndex();
-	LoadPatterns(bft,256);
-	LoadPatterns(bmt,256);
+	LoadPatterns(bft,256,useBfntPalette);
+	LoadPatterns(bmt,256,useBfntPalette);
 
 	auto loadBackdropTransparent0=[this](const char* name) -> C2DImage* {
 		// Emulate PC-98 hardware palette[0] background fill: make palette[0] pixels transparent
@@ -526,8 +673,12 @@ void CStageResource::InitImages()
 	LoadBossFaces();
 	m_spriteArray.SetImage(16,loadBackdropTransparent0(StageIndex()==3 && !Marisa()?"ST03BK2.CDG":backdrop));
 	if (StageIndex()==5) m_spriteArray.SetImage(17,loadBackdropTransparent0("ST05BK2.CDG"));
-	m_spriteArray.SetImage(31,LoadSprite("EYE0.CDG",0,true));
-	m_pImgLogo=LoadSprite("EYE0.CDG",0,true);
+	// ReC98 th04/main/ems.cpp:64-73: TH04 selects EYE0.CDG..EYE4.CDG by difficulty (Extra -> 4).
+	const int eyeRank=(StageIndex()==6) ? 4 : std::clamp(int(CGame::GVar().m_playDifficulty),0,4);
+	char eyeName[]="EYE0.CDG";
+	eyeName[3]=static_cast<char>('0'+eyeRank);
+	m_spriteArray.SetImage(31,LoadSprite(eyeName,0,true));
+	m_pImgLogo=LoadSprite(eyeName,0,true);
 	if (!m_pImgLogo) {
 		m_pImgLogo=C2DImage::Create2DImage(1,1);
 		memset(m_pImgLogo->GetDataPointer(),0,4);
@@ -781,10 +932,179 @@ void CStageResource::DrawStageObjectImageColorScaled(C2DImage *pImage,float game
 							gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY,
 							colorR,colorG,colorB);
 }
+int CStageResource::ResolveMapTileVRAMOffset(unsigned short imageVO)
+{
+	if (m_baseMpnTileCount<=0) return 0;
+	const int xByte=imageVO%80;
+	const int yLine=imageVO/80;
+	if (xByte>=72 && ((xByte-72)&1)==0 && (yLine&15)==0) {
+		const int idx=((xByte-72)/2)*25+(yLine/16);
+		if (idx>=0 && idx<m_baseMpnTileCount) return idx;
+	}
+	const auto it=m_customMapTiles.find(imageVO);
+	if (it!=m_customMapTiles.end()) return it->second;
+	// Synthesize a 16x16 tile sampled from the 640x400 VRAM page where MPN
+	// tiles occupy x=576..639 (byte columns 72..79, 4x25 tiles).
+	auto* image=C2DImage::Create2DImage(16,16);
+	auto* out=image->GetDataPointer();
+	const int newIdx=m_mpnArray.NImage();
+	const size_t baseOffset=m_stage5TileIndices.size();
+	m_stage5TileIndices.resize(baseOffset+256,0);
+	const int srcBaseX=xByte*8;
+	for (int dy=0;dy<16;dy++) {
+		const int vy=(yLine+dy)%400;
+		const int ty=vy/16;
+		const int localY=vy%16;
+		const int glRow=15-dy;
+		for (int dx=0;dx<16;dx++) {
+			const int vx=(srcBaseX+dx)%640;
+			unsigned char cidx=0;
+			if (vx>=576 && vx<640) {
+				const int tx=(vx-576)/16;
+				const int tile=tx*25+ty;
+				if (tile>=0 && tile<m_baseMpnTileCount &&
+					size_t(tile*256+(15-localY)*16+(vx%16))<baseOffset)
+					cidx=m_stage5TileIndices[tile*256+(15-localY)*16+(vx%16)];
+			}
+			m_stage5TileIndices[baseOffset+glRow*16+dx]=cidx;
+			auto* dst=out+(glRow*16+dx)*4;
+			dst[0]=Palette4To8(m_palette[cidx*3+0]>>4);
+			dst[1]=Palette4To8(m_palette[cidx*3+1]>>4);
+			dst[2]=Palette4To8(m_palette[cidx*3+2]>>4);
+			dst[3]=255;
+		}
+	}
+	image->UploadToTexture();
+	m_mpnArray.AddImage(image);
+	m_customMapTiles[imageVO]=newIdx;
+	return newIdx;
+}
+
+void CStageResource::SetGlobalPalette0(unsigned char r,unsigned char g,unsigned char b)
+{
+	if (m_palette[0]==r && m_palette[1]==g && m_palette[2]==b) return;
+	m_palette[0]=r;
+	m_palette[1]=g;
+	m_palette[2]=b;
+	const int nTiles=m_mpnArray.NImage();
+	if (nTiles<=0 || int(m_stage5TileIndices.size())<nTiles*256) return;
+	unsigned char rgba[16*16*4];
+	for (int i=0;i<nTiles;i++) {
+		const unsigned char* idx=&m_stage5TileIndices[i*256];
+		bool hasZero=false;
+		for (int k=0;k<256;k++) if (idx[k]==0) { hasZero=true; break; }
+		if (!hasZero) continue;
+		auto* img=m_mpnArray.GetImagePtr(i);
+		if (!img || !img->GetTexID()) continue;
+		for (int k=0;k<256;k++) {
+			const int c=idx[k]*3;
+			rgba[k*4+0]=Palette4To8(m_palette[c+0]>>4);
+			rgba[k*4+1]=Palette4To8(m_palette[c+1]>>4);
+			rgba[k*4+2]=Palette4To8(m_palette[c+2]>>4);
+			rgba[k*4+3]=255;
+		}
+		glBindTexture(GL_TEXTURE_2D,img->GetTexID());
+		glTexSubImage2D(GL_TEXTURE_2D,0,0,0,16,16,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+	}
+}
+
 void CStageResource::DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
 {
 	pImage->DrawWhiteMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
 						  gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY);
+}
+void CStageResource::DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
+{
+	pImage->DrawRedPlaneMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
+							 gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY);
+}
+void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask)
+{
+	// ReC98 libs/master.lib/super_put_1plane.asm:54-91 (PLANE_PUT | GC_BI):
+	// ORs the selected PC-98 bitplanes onto underlying VRAM pixels wherever the sprite is opaque.
+	if (!pImage || !pImage->GetDataPointer() || pImage->m_width<=0 || pImage->m_height<=0) return;
+	const int winW=CGame::s_pCurGame->m_windowWidth;
+	const int winH=CGame::s_pCurGame->m_gameWindow.m_height;
+	const int drawX=(int)(gameCoordX/16.0f)-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX;
+	const int drawY=(int)(gameCoordY/16.0f)-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY;
+	const int x0=(std::max)(0,drawX);
+	const int y0=(std::max)(0,drawY);
+	const int x1=(std::min)(winW,drawX+pImage->m_width);
+	const int y1=(std::min)(winH,drawY+pImage->m_height);
+	const int rw=x1-x0, rh=y1-y0;
+	if (rw<=0 || rh<=0) return;
+	const int glY=winH-y1;
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+	web::graphics::Flush();
+#endif
+	m_planeOrPixels.resize(size_t(rw)*size_t(rh)*4);
+	glReadPixels(x0,glY,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
+	unsigned char pal[16][3];
+	for (int i=0;i<16;i++) {
+		pal[i][0]=Palette4To8(m_palette[i*3+0]>>4);
+		pal[i][1]=Palette4To8(m_palette[i*3+1]>>4);
+		pal[i][2]=Palette4To8(m_palette[i*3+2]>>4);
+	}
+	const unsigned char* src=pImage->GetDataPointer();
+	for (int py=0;py<rh;py++) {
+		// OpenGL readback & C2DImage data are both bottom-up.
+		const int screenTopY=(y1-1)-py;
+		const int imgTopY=screenTopY-drawY;
+		const int imgRow=pImage->m_height-1-imgTopY;
+		for (int px=0;px<rw;px++) {
+			const int imgCol=(x0+px)-drawX;
+			const unsigned char* sp=src+(imgRow*pImage->m_width+imgCol)*4;
+			unsigned char* dp=m_planeOrPixels.data()+(py*rw+px)*4;
+			if (sp[3]==0) {
+				dp[3]=0;
+				continue;
+			}
+			int bestIdx=0, bestDist=0x7fffffff;
+			for (int i=0;i<16;i++) {
+				const int dr=int(dp[0])-int(pal[i][0]);
+				const int dg=int(dp[1])-int(pal[i][1]);
+				const int db=int(dp[2])-int(pal[i][2]);
+				const int d=dr*dr+dg*dg+db*db;
+				if (d<bestDist) { bestDist=d; bestIdx=i; if (d==0) break; }
+			}
+			const int outIdx=(bestIdx | planeOrMask) & 15;
+			dp[0]=pal[outIdx][0];
+			dp[1]=pal[outIdx][1];
+			dp[2]=pal[outIdx][2];
+			dp[3]=255;
+		}
+	}
+	if (!m_planeOrTexture) glGenTextures(1,&m_planeOrTexture);
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	glEnable(GL_TEXTURE_2D);
+	glBindTexture(GL_TEXTURE_2D,m_planeOrTexture);
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,rw,rh,0,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+	glDisable(GL_DEPTH_TEST);
+	glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	gluOrtho2D(0,CGame::s_pCurGame->m_windowWidth,0,CGame::s_pCurGame->m_windowHeight);
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glBegin(GL_QUADS);
+	glTexCoord2f(0,0); glVertex2f(float(x0),float(glY));
+	glTexCoord2f(1,0); glVertex2f(float(x1),float(glY));
+	glTexCoord2f(1,1); glVertex2f(float(x1),float(glY+rh));
+	glTexCoord2f(0,1); glVertex2f(float(x0),float(glY+rh));
+	glEnd();
+	glPopMatrix();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+	glPopAttrib();
 }
 void CStageResource::ClearPlayArea(float colorR,float colorG,float colorB)
 {

@@ -48,12 +48,19 @@ bool CMPNFile::ExtractImageAndPalette(unsigned char *outImage, unsigned char *ou
 		}
 		ptr+=32;
 	}
+	// ReC98 libs/master.lib/palette_show.asm: PC-98 DAC uses the upper 4 bits.
+	const auto dac4 = [](unsigned char c) -> unsigned char {
+		const unsigned int v4 = c >> 4;
+		const unsigned int dac = (v4 << 2) | (v4 >> 2);
+		return static_cast<unsigned char>((dac << 2) | (dac >> 4));
+	};
 	for (int i=0;i<256;i++)
 	{
+		const int ci=outImage[i*4]*3;
 		outImage[i*4+3]=255;
-		outImage[i*4+2]=m_palette[outImage[i*4]*3+2];
-		outImage[i*4+1]=m_palette[outImage[i*4]*3+1];
-		outImage[i*4]=m_palette[outImage[i*4]*3];
+		outImage[i*4+2]=dac4(m_palette[ci+2]);
+		outImage[i*4+1]=dac4(m_palette[ci+1]);
+		outImage[i*4]=dac4(m_palette[ci]);
 
 	}
 

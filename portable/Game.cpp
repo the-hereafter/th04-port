@@ -34,10 +34,24 @@ bool CGame::Initialize(bool){
  m_globalVar.Initialize();
  if(!m_gameWindow.Create(false,640,480)){web::ReportError("OpenGL initialization failed");return false;}
  m_input.Initialize();
+ m_modDat.SetAllowLooseFallback(false);
  const char* dat1Name="\xe5\xb9\xbb\xe6\x83\xb3\xe9\x83\xb7" "ED.DAT";
  const char* dat2Name="\xe6\x9d\xb1\xe6\x96\xb9\xe5\xb9\xbb\xe6\x83\xb3.\xe9\x83\xb7";
- if(!m_th5Dat1.LoadFile(dat1Name)){web::ReportError("Failed to load TH04 ED/OP DAT (幻想郷ED.DAT)");return false;}
- if(!m_th5Dat2.LoadFile(dat2Name)){web::ReportError("Failed to load TH04 MAIN DAT (東方幻想.郷)");return false;}
+ if(!m_th5Dat1.LoadFile(dat1Name)){
+  std::string msg="Failed to load TH04 ED/OP DAT (幻想郷ED.DAT)";
+#ifndef __EMSCRIPTEN__
+  char tried[1024]{};
+  if(th04_desktop::OpenAssetPath(dat1Name,tried,sizeof(tried))) msg+=std::string(" [tried: ")+tried+"]";
+#endif
+  web::ReportError(msg.c_str());return false;
+ }
+ // ReC98 th03/core/initop.cpp vs initmain.cpp: OP/title/music/hiscore only require ED/OP DAT;
+ // load MAIN DAT opportunistically so title can still launch when only ED/OP DAT is present.
+ if(!m_th5Dat2.LoadFile(dat2Name)){
+#ifndef __EMSCRIPTEN__
+  std::cerr<<"[th04-port] Warning: TH04 MAIN DAT is missing at startup; stage gameplay will require it\n";
+#endif
+ }
  {
   Cth5DatFile* fontPack=&m_th5Dat2;
   int ftIdx=fontPack->GetChildFileIndex("GAMEFT.BFT");
@@ -75,7 +89,7 @@ bool CGame::Initialize(bool){
 void CGame::Run(){s_pCurGame=this;if(!Initialize())return;practice::Initialize(nullptr);CSchemeSwitcher::GetFirstScheme(&m_pCurScheme,&m_curSchemeID);}
 void CGame::OnDeactivate(){m_gameWindow.m_bActive=false;web::ClearKeys();CPMDPlayer::OnDeactivate();}
 void CGame::OnActivate(){m_gameWindow.m_bActive=true;CPMDPlayer::OnActivate();}
-void CGame::OnGameEnd(){delete m_pCurScheme;m_pCurScheme=nullptr;practice::Shutdown();m_globalVar.SaveConfig();m_globalVar.SaveHighScore();CPC98Font::FinalizeCache();CPMDPlayer::Finalize();m_gameWindow.Destroy();}
+void CGame::OnGameEnd(){delete m_pCurScheme;m_pCurScheme=nullptr;practice::Shutdown();if(!m_globalVar.m_bDebugSession){if(!m_globalVar.SaveConfig())web::ReportError("Failed to save th04_game.cfg");if(!m_globalVar.SaveHighScore())web::ReportError("Failed to save th04_score.dat");}CPC98Font::FinalizeCache();CPMDPlayer::Finalize();m_gameWindow.Destroy();}
 void CGame::OnPaintInactivate(){if(m_pCurScheme)m_pCurScheme->Draw();}
 }
 namespace {
@@ -84,8 +98,9 @@ int Guard(const std::function<void()>& operation){try{operation();return 1;}catc
 }
 extern "C" {
 EMSCRIPTEN_KEEPALIVE int th05_initialize(){if(game)return 0;failed=false;return Guard([]{game=std::make_unique<th5w::CGame>();game->Run();if(!game->m_pCurScheme)throw std::runtime_error("TH05 initialization failed");});}
-EMSCRIPTEN_KEEPALIVE int th05_tick(int render){if(!game||failed||!game->m_pCurScheme)return 0;return Guard([render]{using namespace th5w;if(render){web::graphics::BeginFrame();practice::BeginFrame();}original::BeginTimingFrame();lastStep=practice::AdvancedOpen()?0:game->m_pCurScheme->Step();if(render){game->m_pCurScheme->Draw();practice::DrawStatus();practice::EndFrame();++renderVersion;}original::RenderTiming(false);++ticks;
- if(lastStep){CScheme* next=nullptr;int id=0;if(CSchemeSwitcher::SwitchScheme(&next,&id,game->m_curSchemeID,lastStep)){delete game->m_pCurScheme;game->m_pCurScheme=next;game->m_curSchemeID=id;}}});}
+EMSCRIPTEN_KEEPALIVE int th05_tick(int render){if(!game||failed||!game->m_pCurScheme)return 0;return Guard([render]{using namespace th5w;if(render){web::graphics::BeginFrame();practice::BeginFrame();}original::BeginTimingFrame();lastStep=practice::AdvancedOpen()?0:game->m_pCurScheme->Step();if(render){game->m_pCurScheme->Draw();practice::DrawStatus();practice::EndFrame();++renderVersion;}else{game->m_pCurScheme->PostPresent();}original::RenderTiming(false);++ticks;
+ if(lastStep){game->m_pCurScheme->PostPresent();CScheme* next=nullptr;int id=0;if(CSchemeSwitcher::SwitchScheme(&next,&id,game->m_curSchemeID,lastStep)){delete game->m_pCurScheme;game->m_pCurScheme=next;game->m_curSchemeID=id;}}});}
+EMSCRIPTEN_KEEPALIVE void th05_post_present(){if(game&&!failed&&game->m_pCurScheme)game->m_pCurScheme->PostPresent();}
 EMSCRIPTEN_KEEPALIVE int th05_step(){return th05_tick(1);}
 EMSCRIPTEN_KEEPALIVE double th05_frame_seconds(){return game?double(th5w::original::FrameDelay())/std::max(1.f,game->m_fpsLimit):1./56;}
 EMSCRIPTEN_KEEPALIVE int th05_alive(){return game&&game->m_pCurScheme&&!failed;}
@@ -97,13 +112,13 @@ EMSCRIPTEN_KEEPALIVE void th05_focus(int active){if(game){if(active)game->OnActi
 EMSCRIPTEN_KEEPALIVE void th05_options(int alwaysHitbox,int focusHitbox){th5w::practice::Options().alwaysHitbox=alwaysHitbox!=0;th5w::practice::Options().showHitbox=focusHitbox!=0;}
 EMSCRIPTEN_KEEPALIVE void th05_mouse(double x,double y,int down){if(ImGui::GetCurrentContext()){auto& io=ImGui::GetIO();io.MousePos=ImVec2(x,y);if(down>=0)io.MouseDown[0]=down!=0;}}
 EMSCRIPTEN_KEEPALIVE void th05_shutdown(){if(game){Guard([]{th5w::original::CloseTraceDump();game->OnGameEnd();});game.reset();}}
-EMSCRIPTEN_KEEPALIVE void th05_save(){if(game){game->m_globalVar.SaveConfig();game->m_globalVar.SaveHighScore();}}
+EMSCRIPTEN_KEEPALIVE int th05_save(){if(!game)return 0;if(game->m_globalVar.m_bDebugSession)return 1;const bool a=game->m_globalVar.SaveConfig(),b=game->m_globalVar.SaveHighScore();return (a&&b)?1:0;}
 }
 
 extern "C" {
 EMSCRIPTEN_KEEPALIVE double th05_player_x(){if(game&&game->m_curSchemeID==4){auto* p=static_cast<th5w::CStage*>(game->m_pCurScheme)->BrowserPlayer();if(p)return 32+p->GetCurX()/16;}return 224;}
 EMSCRIPTEN_KEEPALIVE double th05_player_y(){if(game&&game->m_curSchemeID==4){auto* p=static_cast<th5w::CStage*>(game->m_pCurScheme)->BrowserPlayer();if(p)return 56+p->GetCurY()/16;}return 376;}
-EMSCRIPTEN_KEEPALIVE int th05_replay_open(const char* path,int stage){if(!game||stage<0||stage>6)return 0;return Guard([&]{using namespace th5w;delete game->m_pCurScheme;game->m_pCurScheme=nullptr;auto& g=CGame::GVar();g.m_replay.CloseStage();if(!g.m_replay.LoadFile(path)||!g.m_replay.m_stageFlag[stage])throw std::runtime_error("Invalid TH04 Replay");g.m_bReplayMode=true;g.m_playStage=stage;g.OnBeginGame();auto* next=new CStage;game->m_pCurScheme=next;game->m_curSchemeID=4;next->Initialize();});}
+EMSCRIPTEN_KEEPALIVE int th05_replay_open(const char* path,int stage){if(!game||stage<0||stage>6)return 0;return Guard([&]{using namespace th5w;CReplay candidate;if(!candidate.LoadFile(path)||!candidate.m_stageFlag[stage]||candidate.m_keyState[stage].empty())throw std::runtime_error("Invalid TH04 Replay");delete game->m_pCurScheme;game->m_pCurScheme=nullptr;auto& g=CGame::GVar();g.m_replay.CloseStage();g.m_replay=std::move(candidate);g.m_bReplayMode=true;g.m_playStage=stage;g.OnBeginGame();auto* next=new CStage;game->m_pCurScheme=next;game->m_curSchemeID=4;next->Initialize();});}
 EMSCRIPTEN_KEEPALIVE int th05_replay_frame(){return game?game->m_globalVar.m_replay.ReadFrame():0;}
 EMSCRIPTEN_KEEPALIVE int th05_replay_stage(){return game?game->m_globalVar.m_replay.ReadStage():-1;}
 }
@@ -116,12 +131,30 @@ extern "C" EMSCRIPTEN_KEEPALIVE void th05_language_configure(const char* game,co
 extern "C" EMSCRIPTEN_KEEPALIVE const char* th05_practice_label(){return th5w::locale::Text(u8"\u65e0\u654c");}
 
 extern "C" EMSCRIPTEN_KEEPALIVE void th05_present(){th5w::web::graphics::Present();if(!game)return;const double now=emscripten_get_now();if(!fpsStart)fpsStart=now;if(renderVersion!=presentVersion){++freshFrames;presentVersion=renderVersion;}if(now-fpsStart>=500){game->m_fps=freshFrames*1000./(now-fpsStart);freshFrames=0;fpsStart=now;}}
-extern "C" EMSCRIPTEN_KEEPALIVE int th05_replay_save(const char* path){if(!game||th5w::original::DemoActive()||th5w::original::TraceReplayActive())return 0;auto snapshot=game->m_globalVar.m_replay;snapshot.CloseStage(false);return snapshot.SaveFile(path);}
+extern "C" EMSCRIPTEN_KEEPALIVE int th05_replay_save(const char* path){
+ if(!game||th5w::original::DemoActive()||th5w::original::TraceReplayActive())return 0;
+ const auto& g=game->m_globalVar;
+ if(th5w::practice::LiveToolUsed()||g.m_bDebugWarped||!g.m_bCanSaveReplay){
+  th5w::web::ReportError("Cannot save replay: run used live assists or debug warp");
+  return 0;
+ }
+ auto snapshot=g.m_replay;
+ snapshot.CloseStage(false);
+ if(!snapshot.HasRecordedStage()){
+  th5w::web::ReportError("Cannot save replay: no stage input frames recorded");
+  return 0;
+ }
+ if(!snapshot.SaveFile(path)){
+  th5w::web::ReportError("Failed to write replay file");
+  return 0;
+ }
+ return 1;
+}
 
 extern "C" EMSCRIPTEN_KEEPALIVE int th05_codepage(){return game?game->m_globalVar.m_textCodePage:0;}
 
 extern "C" EMSCRIPTEN_KEEPALIVE int th05_replay_validate(const char* path){if(!game)return 0;th5w::CReplay parsed;return parsed.LoadFile(path);}
-extern "C" EMSCRIPTEN_KEEPALIVE int th05_draw(){if(!game||!game->m_pCurScheme)return 0;return Guard([]{th5w::web::graphics::BeginFrame();game->m_pCurScheme->Draw();});}
+extern "C" EMSCRIPTEN_KEEPALIVE int th05_draw(){if(!game||!game->m_pCurScheme)return 0;return Guard([]{th5w::web::graphics::BeginFrame();game->m_pCurScheme->Draw();++renderVersion;});}
 
 extern "C" EMSCRIPTEN_KEEPALIVE int th05_input_scene(){if(th5w::original::DemoActive())return 14;if(game&&game->m_curSchemeID==4){auto* stage=static_cast<th5w::CStage*>(game->m_pCurScheme);if(stage->BrowserMenu())return 0;if(stage->BrowserDialogue())return 13;}return game?game->m_curSchemeID:0;}
 
@@ -134,9 +167,10 @@ extern "C" int th04_launch_demo(int number,const char* rec){
  if(rec&&*rec){std::ifstream f(std::filesystem::u8path(rec),std::ios::binary);if(!f)throw std::runtime_error("Cannot open DEMO REC verification file");std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(f)),{});if(bytes!=original::Demo().data)throw std::runtime_error("DEMO REC does not exactly match retail archive");}
  auto* stage=new CStage;game->m_pCurScheme=stage;game->m_curSchemeID=4;stage->Initialize();});
 }
-extern "C" int th04_replay_trace(const char* path,int segment,int playperf,int turbo){
- if(!game)return 0;
- return Guard([&]{using namespace th5w;original::LoadTrace(path,segment,playperf,turbo);const auto& t=original::Trace();
+namespace {
+bool launchSeedKnown=false;uint32_t launchSeed=0;
+void ApplyLaunchSeed(){if(launchSeedKnown){auto& g=th5w::CGame::GVar();g.m_randomSeed[g.m_playStage]=launchSeed;g.m_replay.m_randSeed[g.m_playStage]=launchSeed;}}
+void StartTraceStage(){using namespace th5w;const auto& t=original::Trace();
  delete game->m_pCurScheme;game->m_pCurScheme=nullptr;original::StopDemo();
  auto& g=CGame::GVar();g.m_bReplayMode=g.m_bPracticeMode=false;g.m_playStage=t.stage;g.m_playDifficulty=t.difficulty;g.m_playChara=t.chara;g.m_playShotType=t.shot;
  g.m_nInitLife=t.creditLives;g.m_nInitBomb=t.creditBombs;g.m_turboMode=t.turbo!=0;g.OnBeginGame();
@@ -146,7 +180,37 @@ extern "C" int th04_replay_trace(const char* path,int segment,int playperf,int t
  // The snapshot is AFTER session initialization. No randring refill here.
  original::traceRngActive=true;original::RestoreTraceRng();
  if(t.demo){original::Demo().active=true;original::Demo().number=t.demo;}
- auto* stage=new CStage;game->m_pCurScheme=stage;game->m_curSchemeID=4;stage->Initialize();stage->ApplyTraceStart();});
+ auto* stage=new CStage;game->m_pCurScheme=stage;game->m_curSchemeID=4;stage->Initialize();stage->ApplyTraceStart();
+}
+}
+extern "C" void th04_set_seed(uint32_t seed){launchSeedKnown=true;launchSeed=seed;}
+extern "C" int th04_replay_trace(const char* path,int segment,int playperf,int turbo){
+ if(!game)return 0;
+ return Guard([&]{th5w::original::LoadTrace(path,segment,playperf,turbo);StartTraceStage();});
+}
+extern "C" int th04_live_init(const char* json){
+ if(!game||!json)return 0;
+ return Guard([&]{th5w::original::BeginLiveMirror(json);StartTraceStage();});
+}
+extern "C" void th04_live_idle(){
+ if(!game)return;
+ Guard([]{using namespace th5w;delete game->m_pCurScheme;game->m_pCurScheme=nullptr;original::StopDemo();original::EndLiveMirror();
+ auto* title=new CTitleScreen;game->m_pCurScheme=title;game->m_curSchemeID=1;title->Initialize(false);});
+}
+extern "C" int th04_live_frame(int frame,int key,int shift,int render){
+ if(!game||game->m_curSchemeID!=4||!th5w::original::LiveMirrorActive())return 0;
+ auto* stage=static_cast<th5w::CStage*>(game->m_pCurScheme);
+ if(frame!=stage->GetCurFrameCount()+1)return 0;
+ th5w::original::SetLiveMirrorInput(frame,static_cast<unsigned short>(key),static_cast<unsigned char>(shift));
+ if(!th05_tick(render))return 0;
+ return game->m_pCurScheme==stage&&stage->GetCurFrameCount()==frame;
+}
+// A dialogue may suspend a body after its counter advances; expose it only
+// after the body resumes and completes, not during the intermediate draw.
+extern "C" int th04_current_stage_frame(){
+ if(!game||game->m_curSchemeID!=4||!game->m_pCurScheme)return -1;
+ auto* stage=static_cast<th5w::CStage*>(game->m_pCurScheme);
+ return stage->BrowserDialogue()?-1:stage->GetCurFrameCount();
 }
 extern "C" int th04_trace_frame_count(){return int(th5w::original::Trace().inputs.size());}
 extern "C" int th04_trace_complete(){return game&&game->m_curSchemeID==4&&static_cast<th5w::CStage*>(game->m_pCurScheme)->GetCurFrameCount()+1>=th04_trace_frame_count();}
@@ -156,6 +220,8 @@ extern "C" int th04_launch_stage(int stage,int chara,int shot,int warpMode){
   using namespace th5w;
   delete game->m_pCurScheme;game->m_pCurScheme=nullptr;
   auto& g=CGame::GVar();
+  g.m_bDebugSession=true;
+  g.m_bDebugWarped=(warpMode>0);
   g.m_bReplayMode=false;
   g.m_bPracticeMode=false;
   g.m_playChara=(chara&1);
@@ -172,17 +238,12 @@ extern "C" int th04_launch_stage(int stage,int chara,int shot,int warpMode){
    original::Stats().stdFrames=36000;
    original::EndStage(g.m_playStage,g.m_curScore,true);
    if(warpMode==2){
-    g.OnClear();
-    g.SaveConfig();
+    // Preview session must never persist clear progress or high-score entries (WIN-02).
     auto* next=new CHighScoreScreen;
     game->m_pCurScheme=next;
     game->m_curSchemeID=7;
     next->Initialize(false,true);
     return;
-   }
-   if(warpMode==0){
-    g.OnClear();
-    g.SaveConfig();
    }
    auto* next=new CEnding;
    game->m_pCurScheme=next;
@@ -193,7 +254,9 @@ extern "C" int th04_launch_stage(int stage,int chara,int shot,int warpMode){
   g.m_playStage=stage;
   g.m_playDifficulty=(stage==6)?4:1;
   g.OnBeginGame();
+  if(warpMode>0) g.m_bCanSaveReplay=false;
   g.m_curPower=64;
+  ApplyLaunchSeed();
   auto* next=new CStage;
   game->m_pCurScheme=next;
   game->m_curSchemeID=4;
@@ -218,6 +281,7 @@ extern "C" int th04_launch_practice(int stage,int chara,int shot,int warp,int se
   p.warp=warp;
   p.section=section;
   if(!practice::StartSetup())throw std::runtime_error("Practice StartSetup failed");
+  ApplyLaunchSeed();
   auto* next=new CStage;
   game->m_pCurScheme=next;
   game->m_curSchemeID=4;

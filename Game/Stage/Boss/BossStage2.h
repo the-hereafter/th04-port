@@ -23,6 +23,7 @@ public:
 	void AddBig(int type, float x, float y);
 	void Step();
 	void Draw(CStageResource& res) const;
+	static void DrawMidboss(CStageResource& res, int frame, int pat, float x, float y, int baseAngle = 0);
 };
 }
 
@@ -33,7 +34,6 @@ class CBossStage2 : public CBoss
 		float x = 0, y = 0, endX = 0, endY = 0, vx = 0, vy = 0;
 	};
 	std::array<SpawnRay, 6> m_rays{};
-	ENEMY_SHOOT_INFO m_rayBurst{};
 	th04boss::Explosions m_explosions;
 	int m_pose = 0, m_orbitAngle = 192, m_turnParity = 0;
 	int m_rightAngle = 0, m_leftAngle = 0, m_stackCount = 0, m_stackSpeed = 0;

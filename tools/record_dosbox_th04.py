@@ -412,8 +412,112 @@ def snapshot_dgroup(handle: int, mem_base: int, dgroup_addr: int, include_ring: 
     return row
 
 
-DEFAULT_DOSBOX = Path(os.environ["TH04_DOSBOX"]) if os.environ.get("TH04_DOSBOX") else None
-DEFAULT_GENSO = Path(os.environ["TH04_GENSO"]) if os.environ.get("TH04_GENSO") else Path("GENSO")
+class LiveSampler:
+    """Reusable read-only boundary sampler using the recorder's exact primitives.
+
+    Call poll() frequently; it returns zero or more full v3-compatible rows.
+    Input evidence remains explicitly unverified (RPM is not a CPU input hook).
+    The caller owns the process handle and checks process lifetime.
+    """
+    def __init__(self, handle: int):
+        self.handle = handle
+        self.dgroup = self.mem_base = self.entry = 0
+        self.scan_after = 0.0
+        self.segment = 0
+        self.stage = -1
+        self.marker = self.origin = None
+        self.last = None
+        self.gate = None
+        self.observations = {}
+        self.by_counter = {}
+
+    def _idle(self, reason: str) -> list[dict]:
+        self.dgroup = 0
+        self.stage = -1
+        self.last = self.marker = self.origin = self.gate = None
+        self.observations.clear()
+        self.by_counter.clear()
+        return [dict(type="idle", reason=reason)]
+
+    def poll(self) -> list[dict]:
+        if not self.dgroup:
+            now = time.perf_counter()
+            if now < self.scan_after:
+                return []
+            self.scan_after = now + 0.25
+            found = find_main_entry(self.handle)
+            if not found:
+                return []
+            self.mem_base, self.entry = found
+            self.dgroup = self.entry + MAIN_DGROUP_PARAS * 16
+        if read_mem(self.handle, self.entry + 3, len(MAIN_ENTRY_TAIL)) != MAIN_ENTRY_TAIL:
+            return self._idle("entry_signature_replaced")
+        s1 = snapshot_dgroup(self.handle, self.mem_base, self.dgroup)
+        if s1 is None:
+            return self._idle("resident_or_memory_unavailable")
+        if s1["stage"] > 6 or not (0 < s1["px"] < 640 * 16 and 0 < s1["py"] < 480 * 16):
+            return []
+        label = (s1["stage"], s1["frame"])
+        pair = (s1["key_det"], s1["shift"])
+        samples = self.observations.setdefault(label, {})
+        samples[pair] = samples.get(pair, 0) + 1
+        counter_label = (*label, s1["total_frames"])
+        counter_samples = self.by_counter.setdefault(counter_label, {})
+        counter_samples[pair] = counter_samples.get(pair, 0) + 1
+        for pool, limit in ((self.observations, 8), (self.by_counter, 16)):
+            while len(pool) > limit:
+                del pool[next(iter(pool))]
+        new = s1["stage"] != self.stage or (self.last is not None and s1["frame"] < self.last["frame"])
+        phase = None
+        if new:
+            if self.gate is None or self.gate.stage != s1["stage"]:
+                self.gate = StageInitGate(s1, attaching=self.stage < 0)
+            phase = self.gate.phase(s1)
+            if phase is None:
+                return []
+        changed = self.marker is not None and s1["total_frames"] != self.marker
+        if not new:
+            if not changed:
+                return []
+            expected = (s1["total_frames"] - self.origin - 1) & 0xFFFF
+            if s1["frame"] != expected:
+                return []
+        micro_wait(0.0004)
+        s2 = snapshot_dgroup(self.handle, self.mem_base, self.dgroup, include_ring=new)
+        if s2 is None or not quiescent(s1, s2) or (new and self.gate.phase(s2) != phase):
+            return []
+        if new:
+            self.segment += 1
+            self.stage = s2["stage"]
+            self.marker = s2["total_frames"]
+            self.origin = self.gate.origin(s2, phase)
+            self.gate = None
+            self.last = s2
+            self.observations = {label: samples}
+            self.by_counter = {counter_label: counter_samples}
+            return [dict(s2, type="stage_init", segment=self.segment, schema_version=3,
+                         phase=phase, initial_frame_zero=s2["frame"] == 0,
+                         initialization_complete=phase == "initialized-stable")]
+        gap = (s2["total_frames"] - self.marker) & 0xFFFFFFFF
+        self.marker = s2["total_frames"]
+        observations = [[k, s, n] for (k, s), n in samples.items()]
+        active = self.by_counter.get((*label, (s2["total_frames"] - 1) & 0xFFFFFFFF), {})
+        pre = [[k, s, n] for (k, s), n in active.items()]
+        key, shift = select_candidate_input(s2, observations, pre)
+        row = dict(s2, type="frame", segment=self.segment, phase="post_actors",
+                   boundary_gap=gap, input_key_det=key, input_shift=shift,
+                   input_observations=observations, input_pre_boundary_observations=pre,
+                   input_source="pre-boundary-poll-unverified" if active else "idle-fallback-unverified")
+        if self.last is not None and self.last["frame"] == s2["frame"]:
+            row["duplicate_label"] = True
+        self.last = s2
+        self.observations = {label: samples}
+        self.by_counter = {k: v for k, v in self.by_counter.items() if k[:2] == label}
+        return [row]
+
+
+DEFAULT_DOSBOX = Path(r"D:\touhou\东方旧作整合\dosbox-x\dosbox-x.exe")
+DEFAULT_GENSO = Path(r"C:\Users\admin\Documents\touhou04解包\GENSO")
 CONFIG_NAME = "recorder_config.json"
 OUTPUT_DIR_NAME = "录像输出"
 GUIDE_GENSO = "请选择你的东方幻想乡 (GENSO) 游戏文件夹，需包含 MAIN.EXE"
@@ -430,6 +534,9 @@ def write_conf(
     fullscreen: bool = False,
     aspect: bool = False,
     maximize: bool = True,
+    *,
+    captures_dir: Path | None = None,
+    capture_format: str | None = None,
 ) -> None:
     # windowresolution=original is what makes the viewport track the live window;
     # a fixed WxH pins the GL viewport and maximize only adds black borders.
@@ -442,6 +549,16 @@ def write_conf(
         mount_target = rel_mount if rel_mount.isascii() else str(genso_dir)
     except ValueError:
         mount_target = str(genso_dir)
+    capture_options = ""
+    if captures_dir is not None:
+        try:
+            relative = captures_dir.resolve().relative_to(conf_path.resolve().parent).as_posix()
+            capture_target = relative if relative.isascii() else str(captures_dir)
+        except ValueError:
+            capture_target = str(captures_dir)
+        capture_options += f"captures={capture_target}\n"
+    if capture_format is not None:
+        capture_options += f"capture_format={capture_format}\n"
     launch_cmd = "game"
     try:
         if genso_dir.is_dir() and not (genso_dir / "GAME.BAT").is_file() and (genso_dir / "OP.EXE").is_file():
@@ -467,6 +584,7 @@ def write_conf(
         "machine=pc98\n"
         "memsize=32\n"
         "ime=false\n"
+        f"{capture_options}"
         "[dos]\n"
         "country=81,932\n"
         "[mixer]\n"
@@ -627,7 +745,7 @@ def find_dosbox_exe(config: dict, kit_root: Path) -> Path | None:
         if found:
             candidates.append(Path(found))
     candidates += [
-        *([] if DEFAULT_DOSBOX is None else [DEFAULT_DOSBOX]),
+        DEFAULT_DOSBOX,
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DOSBox-X" / "dosbox-x.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "DOSBox-X" / "dosbox-x.exe",
     ]
@@ -668,9 +786,9 @@ def main() -> int:
     kit_root = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser(description="Live PC-98 TH04 frame/input recorder for DOSBox-X")
     ap.add_argument("--dosbox", type=Path, default=None,
-                    help="DOSBox-X 可执行文件（默认自动查找，可通过 TH04_DOSBOX 指定）")
+                    help=f"DOSBox-X 可执行文件（默认自动查找，最后回退到 {DEFAULT_DOSBOX}）")
     ap.add_argument("--genso", type=Path, default=None,
-                    help="GENSO 文件夹（默认自动查找，可通过 TH04_GENSO 指定）")
+                    help=f"GENSO 文件夹（默认自动查找，最后回退到 {DEFAULT_GENSO}）")
     ap.add_argument("genso_folder", nargs="?", type=Path, default=None,
                     help="可选：把 GENSO 文件夹（或 MAIN.EXE）拖到 bat 上即可")
     ap.add_argument("--out", type=Path, default=None, help="Output JSONL path (defaults to traces/th04_live_<ts>.jsonl)")
@@ -757,7 +875,7 @@ def main() -> int:
         picked = pick_path("file", GUIDE_DOSBOX)
         dosbox = picked if picked and picked.is_file() else None
     if dosbox is None:
-        print(f"[错误] 找不到 dosbox-x.exe: {args.dosbox or DEFAULT_DOSBOX or '(未配置，请传入 --dosbox 或放到 dosbox-x/ 目录)'}", file=sys.stderr)
+        print(f"[错误] 找不到 dosbox-x.exe: {args.dosbox or DEFAULT_DOSBOX}", file=sys.stderr)
         if args.interactive:
             print("  小提示：下载 DOSBox-X 后把 dosbox-x.exe 放到本工具的 dosbox-x 文件夹里，"
                   "再双击 双击开始录制.bat 重新选择一次。", file=sys.stderr)
