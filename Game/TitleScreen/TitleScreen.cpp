@@ -7,14 +7,22 @@ namespace th5w {
 namespace {
 enum MainRow { MainGame, Extra, Practice, Replay, HighScore, MusicRoom, Option, About, Quit, MainCount };
 constexpr char SongCode[] = "BADAPPLE";
-enum OptionRow { PageTitle, Rank, Lives, Bombs, BGM, SE, Speed, Language, PlayerPoint,
+enum OptionRow { PageTitle, Rank, Lives, Bombs, BGM, SE, Speed, Language,
+#if defined(_WIN32)
+                 SaveStates,
+#endif
+                 PlayerPoint,
                  Hitboxes, Smooth, Effects, Aspect, StageIntro, BossInfo, MusicVolume, EffectVolume, Reset, LeaveOptions };
 struct OptionPage {
     const char* name;
     std::vector<OptionRow> rows;
 };
 const OptionPage Pages[] = {
-    {u8"\u5e38\u89c4", {PageTitle, Rank, Lives, Bombs, Speed, Language, Reset, LeaveOptions}},
+    {u8"\u5e38\u89c4", {PageTitle, Rank, Lives, Bombs, Speed, Language,
+#if defined(_WIN32)
+                 SaveStates,
+#endif
+                 Reset, LeaveOptions}},
     {u8"\u663e\u793a", {PageTitle, PlayerPoint, Hitboxes, Smooth, Effects,
 #ifdef __EMSCRIPTEN__
                  Aspect,
@@ -365,19 +373,21 @@ void CTitleScreen::DrawAbout()
     const auto line=[&](int y,const char* text,bool bright=false) {
         locale::Print(locale::Text(text),24,top+y,bright?1.f:.87f,bright?1.f:.79f,bright?1.f:.92f);
     };
-    locale::Print("ABOUT",24,top+32,1,1,0,2);
-    line(64,u8"\u8fd9\u662f\u4e1c\u65b9 Project \u7684\u975e\u5b98\u65b9\u4e8c\u6b21\u521b\u4f5c\u3002",true);
-    line(90,u8"\u539f\u4f5c\uff1aZUN",true);
-    line(108,u8"\u00a9 ZUN / \u4e0a\u6d77\u7231\u4e3d\u4e1d\u5e7b\u4e50\u56e2");
-    line(136,u8"\u8bf7\u4f7f\u7528\u5408\u6cd5\u53d6\u5f97\u7684\u539f\u4f5c\u3002");
-    line(154,u8"\u672a\u7ecf\u6388\u6743\uff0c\u8bf7\u52ff\u8f6c\u8f7d");
-    line(172,u8"\u6216\u518d\u5206\u53d1\u539f\u4f5c\u8d44\u6e90\u3002");
-    line(200,"the-hereafter",true);
-    line(218,u8"\u57fa\u4e8e ReC98 \u7684\u7814\u7a76\u5b9e\u73b0\u79fb\u690d");
-    line(244,"IxinorTyan",true);
-    line(262,u8"\u67e5\u9519\u53ca\u4f18\u5316");
-    line(292,u8"\u611f\u8c22\u6e38\u73a9\uff01",true);
-    line(310,u8"\u4e5f\u8c22\u8c22\u4f60\u770b\u5230\u8fd9\u91cc\u3002");
+    locale::Print("ABOUT",24,top+24,1,1,0,2);
+    line(52,u8"\u8fd9\u662f\u4e1c\u65b9 Project \u7684\u975e\u5b98\u65b9\u4e8c\u6b21\u521b\u4f5c\u3002",true);
+    line(76,u8"\u539f\u4f5c\uff1aZUN",true);
+    line(94,u8"\u00a9 ZUN / \u4e0a\u6d77\u7231\u4e3d\u4e1d\u5e7b\u4e50\u56e2");
+    line(118,u8"\u8bf7\u4f7f\u7528\u5408\u6cd5\u53d6\u5f97\u7684\u539f\u4f5c\u3002");
+    line(136,u8"\u672a\u7ecf\u6388\u6743\uff0c\u8bf7\u52ff\u8f6c\u8f7d");
+    line(154,u8"\u6216\u518d\u5206\u53d1\u539f\u4f5c\u8d44\u6e90\u3002");
+    line(178,"the-hereafter",true);
+    line(196,u8"\u57fa\u4e8e ReC98 \u7684\u7814\u7a76\u5b9e\u73b0\u79fb\u690d");
+    line(220,"IxinorTyan",true);
+    line(238,u8"\u67e5\u9519\u53ca\u4f18\u5316");
+    line(262,"Jashon",true);
+    line(280,u8"\u53c2\u4e0e\u591a\u8f6e\u8bd5\u73a9\u6d4b\u8bd5\uff0c\u63d0\u4f9b RPY \u5f55\u50cf");
+    line(306,u8"\u611f\u8c22\u6e38\u73a9\uff01",true);
+    line(324,u8"\u4e5f\u8c22\u8c22\u4f60\u770b\u5230\u8fd9\u91cc\u3002");
     line(352,u8"Esc\uff1a\u8fd4\u56de");
     if (CGame::GVar().m_allStagesUnlocked) {
         locale::Print(u8"♪ BAD APPLE!!",24,top+376,1.f,.81f,.27f,2);
@@ -413,6 +423,9 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
     case BGM: Cycle(g.m_bgmMode, delta, 0, CPMDPlayer::AkyuAvailable()?3:2); g.m_activeSeMode = g.m_seMode; op::PlayCue("OP"); break;
     case SE: Cycle(g.m_seMode, -delta, 0, 2); break;
     case Language: Cycle(o.language, delta, 0, ExtraOptions::LanguageCount - 1); locale::Select(o.language); break;
+#if defined(_WIN32)
+    case SaveStates: o.quickStates = !o.quickStates; break;
+#endif
     case PlayerPoint: o.playerPoint = !o.playerPoint; break;
     case Hitboxes: Cycle(o.hitboxes, delta, ExtraOptions::HitboxesOff, ExtraOptions::HitboxesAll); break;
     case StageIntro: o.stageIntro = !o.stageIntro; break;
@@ -433,6 +446,9 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
             g.m_nInitLife = 3;
             g.m_nInitBomb = 2;
             g.m_turboMode = true;
+#if defined(_WIN32)
+            o.quickStates = false;
+#endif
             o.language = ExtraOptions::Japanese;
             locale::Select(o.language);
             break;
@@ -511,6 +527,20 @@ void CTitleScreen::DrawOptionMenu()
             description=18+int(g.m_turboMode);
             break;
         case Language: setting("Language",languages[o.language]); break;
+#if defined(_WIN32)
+        case SaveStates:
+            setting(Text(u8"快照存档"),toggle(o.quickStates));
+            if(selected) {
+                const std::string hint=o.quickStates
+                    ? std::string(Text(u8"F2 存档   F4 读档   F6/F7 切换槽位"))+"    thprac  Ctrl+F1-F7"
+                    : "thprac  F1-F7";
+                // Leave the original credit at bottom left visible.
+                const int left=624-locale::Pixels(hint)*3/4;
+                locale::PrintSmall(hint,left+1,op::ScreenY(387),0,0,0);
+                locale::PrintSmall(hint,left,op::ScreenY(386),1,1,1);
+            }
+            break;
+#endif
         case PlayerPoint: setting(Text(u8"\u5224\u5b9a\u70b9"),toggle(o.playerPoint)); break;
         case Hitboxes: {
             const char* mode = o.hitboxes == ExtraOptions::HitboxesAll ? u8"\u5168\u90e8" :

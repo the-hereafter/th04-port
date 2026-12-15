@@ -4,6 +4,7 @@
 #include "../Game/Game.h"
 #include "../Game/MusicRoom/MusicTracks.h"
 #include "../Game/Practice/Practice.h"
+#include "../Game/Practice/QuickState.h"
 #include "../gameLib/CommonFunction/CommonFunctionSystem.h"
 #include "../gameLib/Misc/md5.h"
 #ifdef __EMSCRIPTEN__
@@ -16,10 +17,20 @@
 #include <sstream>
 #include <cmath>
 #include <map>
+#include <vector>
 #include <string>
 namespace {
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context=0;
+#endif
+#if defined(_WIN32)
+// While seeking, defer song changes so only the final track reaches the mixer.
+struct DeferredMusic {
+ std::vector<unsigned char> song;
+ std::string stem;
+ double volume=100;
+ int action=0;
+} deferredMusic;
 #endif
 bool physical[256]{};bool replayViewer=false;double touchX=0,touchY=0;bool touchUnlimited=false;
 }
@@ -76,6 +87,13 @@ bool CPMDPlayer::AkyuAvailable(){
 }
 bool CPMDPlayer::LoadPMDData(unsigned char* data,int size,const char* stem){
  if(!CGame::s_pCurGame||!data||size<=0)return false;
+#if defined(_WIN32)
+ if(QuickState::Restoring()){
+  deferredMusic.song.assign(data,data+size);
+  deferredMusic.stem=stem;
+  return true;
+ }
+#endif
  int album=0;
  if(CGame::GVar().m_bgmMode==3){
   for(int i=0;i<MusicTrackCount;++i)
@@ -106,6 +124,15 @@ bool CCommonFunctionSystem::GetFileMD5(unsigned char* result,const char* path){
 namespace web {
 void SetKey(int key,bool down){if(key<0||key>=256)return;bool repeated=down&&physical[key];physical[key]=down;
  if(ImGui::GetCurrentContext())ImGui::GetIO().KeysDown[key]=down;
+#if defined(_WIN32)
+ // Read the modifier at key-down, before the next UI sample. Keep physical keys
+ // available to the Music Room, which polls F4/F5 separately.
+ if(down && key>=VK_F1 && key<=VK_F7 && CGame::s_pCurGame && CGame::GVar().m_options.quickStates &&
+    !physical[VK_CONTROL] && !physical[VK_LCONTROL] && !physical[VK_RCONTROL]) {
+    if(!repeated && !replayViewer) QuickState::Key(key);
+    return;
+ }
+#endif
  practice::WindowMessage(nullptr,down?WM_KEYDOWN:WM_KEYUP,key,repeated?(1L<<30):0);
 }
 void TouchMotion(float& x,float& y,float speed){x=float(touchX);y=float(touchY);touchX=touchY=0;const float length=sqrtf(x*x+y*y);if(!touchUnlimited&&length>speed){x*=speed/length;y*=speed/length;}}
@@ -150,7 +177,27 @@ void MusicRoomTrack(const char* name,const char* label){
  (void)name;(void)label;
 #endif
 }
+#if defined(_WIN32)
+void FinishStateAudio(bool loaded){
+ auto music=std::move(deferredMusic);
+ deferredMusic={};
+ if(!loaded)return;
+ MusicAction(0);
+ if(!music.song.empty()&&CPMDPlayer::LoadPMDData(music.song.data(),int(music.song.size()),music.stem.c_str())){
+  MusicAction(5,music.volume);
+  if(music.action==1||music.action==3)MusicAction(1);
+ }
+}
+#endif
 void MusicAction(int action,double value){
+#if defined(_WIN32)
+ if(QuickState::Restoring()){
+  if(action==0)deferredMusic={};
+  else if(action==5)deferredMusic.volume=value;
+  else if(action!=8)deferredMusic.action=action;
+  return;
+ }
+#endif
  if(action==5)value*=CGame::GVar().m_options.musicVolume/100.;
 #ifdef __EMSCRIPTEN__
  EM_ASM({Module.eaglerAudio?.action($0,$1);},action,value);
@@ -168,6 +215,7 @@ void MusicAction(int action,double value){
 #endif
 }
 void PlaySound(int index){
+ if(QuickState::Restoring())return;
  if(CGame::s_pCurGame&&CGame::GVar().m_activeSeMode==0)return;
 #ifdef __EMSCRIPTEN__
  EM_ASM({Module.eaglerAudio?.sound($0);},index);

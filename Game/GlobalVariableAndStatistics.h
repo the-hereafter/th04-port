@@ -9,6 +9,8 @@
 
 namespace th5w{
 
+bool AtomicWriteBytes(const char* path, const unsigned char* data, size_t size);
+
 struct ExtraOptions {
 	enum Language { Japanese, English, SimplifiedChinese, TraditionalChinese, LanguageCount };
 	int language = Japanese;
@@ -22,6 +24,11 @@ struct ExtraOptions {
 	int aspect = 0;
 	bool bossInfo = false;
 	bool stageIntro = true;
+#if defined(_WIN32)
+	bool quickStates = false;
+#else
+	static constexpr bool quickStates = false;
+#endif
 	void ApplyAspect() const;
 };
 
@@ -138,6 +145,11 @@ public:
 	void DisableReplaySave() { m_replayEligible = false; }
 	bool CanSaveReplay() const;
 	bool m_bDebugSession = false; // CLI --stage / ending preview: never persist progress, scores or config.
+#if defined(_WIN32)
+	bool m_loadedState = false; // Remains set through later stages.
+#else
+	static constexpr bool m_loadedState = false;
+#endif
 	bool m_bDebugWarped = false;  // CLI --warp > 0: cannot be saved as a normal replay.
 
 //environment

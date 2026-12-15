@@ -17,6 +17,10 @@ void ResetRun();
 void RecordHit();
 unsigned int HitCount();
 bool Assisted();
+#if defined(_WIN32)
+unsigned int ToolMask();
+void RestoreTools(unsigned int mask,unsigned int hitCount);
+#endif
 bool InGameInfoOpen();
 void MarkAssisted();
 unsigned int TimeoutLockRevision();

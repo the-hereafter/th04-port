@@ -438,7 +438,7 @@ void CStage::ApplyTraceStart(){
 }
 
 void CStage::DumpTrace(bool initial) const {
- if(!original::TraceDumpActive()&&!original::LiveMirrorActive())return;
+ if(QuickState::Restoring() || (!original::TraceDumpActive()&&!original::LiveMirrorActive()))return;
  const auto& rng=original::Demo();const auto& stats=original::Stats();
  const bool replay=original::TraceReplayActive();const auto input=(!initial&&replay)?original::TraceFrameInput(m_curFrame):original::TraceInput();
  const int key=initial?0:(m_curGameKeyState&~64);
@@ -1211,7 +1211,10 @@ int CStage::StepFrame(unsigned short liveInput)
 
 	if (CGame::GVar().m_bReplayMode==false&&!original::DemoActive()&&!original::TraceReplayActive()){
   m_curGameKeyState=practice::FilterGameplayInput(m_curGameKeyState,false);
-		CGame::GVar().m_replay.PutNextdata(m_curGameKeyState);
+#if defined(_WIN32)
+        if(CGame::GVar().m_options.quickStates) m_stateHistory.Record(CGame::GVar().m_replay.ReadFrame());
+#endif
+        CGame::GVar().m_replay.PutNextdata(m_curGameKeyState);
  }
 
 	if (CGame::GVar().m_bReplayMode)
@@ -1354,7 +1357,7 @@ int CStage::FinishFrame()
 	m_pLaser->FinishFrame();
 	m_pTextOverlay->Step();
 	m_pFloatingText->Step();
- if(practice::Options().showKeys)practice::RecordKey(m_curGameKeyState);
+ if(practice::Options().showKeys && !QuickState::Restoring())practice::RecordKey(m_curGameKeyState);
  TickLockTimer();TickBossBar();
 	m_pBackground->Step(); // Native end-of-frame scroll, including frame 0.
 	// ReC98 th04_main.asm:403-432: defer snd_se_update until PostPresent (after Draw + swap).
@@ -1581,7 +1584,7 @@ void CStage::CommitContinueAccept()
 	// record "CONTINUE" high score if Turbo, reset power/dream/lives/bombs,
 	// increment continues_used, reset score AND score_extends_gained to 0.
 	auto& g=CGame::GVar();
-	if (g.m_runTurboMode && !g.m_bPracticeMode && !g.m_bReplayMode &&
+	if (g.m_runTurboMode && !(g.m_loadedState && practice::Assisted()) && !g.m_bPracticeMode && !g.m_bReplayMode &&
 		!original::DemoActive() && !original::TraceReplayActive())
 	{
 		const int ch=g.m_playChara & 1;
@@ -1615,6 +1618,10 @@ void CStage::CommitContinueAccept()
 	ResetDreamCountOnly();
 	m_nCurLife=m_nLifeOnContinue;
 	m_nCurBomb=m_nBombOnMiss;
+#if defined(_WIN32)
+    if (g.m_options.quickStates && !QuickState::Restoring())
+        m_stateHistory.continues.push_back({uint32_t(g.m_replay.ReadFrame()), original::Demo().seed});
+#endif
 	m_nContinueUsed++;
 	m_curScore=0;
 	m_drawScore=0;
@@ -1714,13 +1721,15 @@ void CStage::StepContinue(unsigned short liveInput)
 		// ReC98 th04_main.asm:3303-3372 (sub_E461): 36 frames (4 solid-black + 8x4 dissolve 0x3F..0x38).
 		if (m_continueScrTimer<36)
 			m_continueScrTimer++;
-		else
-		{
-			m_bContinueScr=false;
-			m_pChara->EnableDraw();
-		}
+		else FinishContinue();
 		break;
 	}
+}
+
+void CStage::FinishContinue()
+{
+    m_bContinueScr=false;
+    m_pChara->EnableDraw();
 }
 
 void CStage::DrawContinue()

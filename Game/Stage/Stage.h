@@ -12,6 +12,7 @@
 #include "../../gameLib/th5DatFile/mpn/MPNFile.h"
 #include "../../gameLib/th5DatFile/std/STDFile.h"
 #include "StageResource.h"
+#include "../Practice/QuickState.h"
 #include "PlayfieldShake.h"
 #include "../../portable/Graphics.hpp"
 #include <vector>
@@ -85,6 +86,10 @@ public:
 class CStage : public CScheme
 {
 friend struct PracticeTests;
+#if defined(_WIN32)
+    friend class QuickState;
+    StateHistory m_stateHistory;
+#endif
 	int StepFrame(unsigned short liveInput);
 	int FinishFrame();
 	bool m_resumeAfterBossDialogue=false;
@@ -244,6 +249,7 @@ protected:
 	bool m_continueInputReleased;
 	void EnableContinueScreen();
 	void CommitContinueAccept();
+	void FinishContinue();
 	void StepContinue(unsigned short liveInput);
 	void DrawContinue();
 

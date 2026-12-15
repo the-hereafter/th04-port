@@ -77,7 +77,7 @@ void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
             std::move_backward(entries + m_entryRow, entries + Rows - 1, entries + Rows);
             auto& entry = entries[m_entryRow];
             entry.score = g.m_curScore;
-            entry.stage = static_cast<unsigned char>(clearFlag ? 128 : g.m_playStage + 1);
+            entry.stage = static_cast<unsigned char>(clearFlag && !g.m_loadedState ? 128 : g.m_playStage + 1);
             std::fill_n(entry.name, 8, 0xc4); // Native entry starts with eight dots.
             entry.name[8] = entry.name[9] = 0;
         }
@@ -144,7 +144,7 @@ int CHighScoreScreen::Step()
             // TH04 MAINE:2437-2482 tests Easy even for ES_SCORE. This is
             // a score-file star, independent of practice and Extra unlocks.
             const int sequence = original::Stats().endSequence;
-            if (m_storeHighScore && (m_rank == 0 || sequence == 1 || sequence == 3)) {
+            if (m_storeHighScore && !CGame::GVar().m_loadedState && (m_rank == 0 || sequence == 1 || sequence == 3)) {
                 auto& g = CGame::GVar();
                 g.m_clearFlags[m_entryChara][m_rank] |= 1 << (g.m_playShotType & 1);
             }

@@ -30,6 +30,8 @@ complete.bin
 stage.bin
 th04_game.cfg
 th04_score.dat
+th04_slot[0-9].state
+th04_slot[0-9].state.tmp
 thprac-th04.ini
 practice-progress.dat
 APS.csv

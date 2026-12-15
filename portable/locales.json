@@ -1,5 +1,61 @@
 [
   [
+    "快照存档",
+    "Save states",
+    "ステートセーブ",
+    "快照存檔",
+    "win32"
+  ],
+  [
+    "F2 存档   F4 读档   F6/F7 切换槽位",
+    "F2 Save   F4 Load   F6/F7 Change slot",
+    "F2 保存   F4 読込   F6/F7 スロット切替",
+    "F2 存檔   F4 讀檔   F6/F7 切換欄位",
+    "win32"
+  ],
+  [
+    "已存档",
+    "Saved",
+    "保存しました",
+    "已存檔",
+    "win32"
+  ],
+  [
+    "已读档",
+    "Loaded",
+    "読み込みました",
+    "已讀檔",
+    "win32"
+  ],
+  [
+    "快照",
+    "State",
+    "ステート",
+    "快照",
+    "win32"
+  ],
+  [
+    "快照无效",
+    "Invalid state",
+    "読み込めません",
+    "快照無效",
+    "win32"
+  ],
+  [
+    "空槽位",
+    "Empty slot",
+    "空きスロット",
+    "空槽位",
+    "win32"
+  ],
+  [
+    "当前无法存档",
+    "Cannot save now",
+    "今は保存できません",
+    "目前無法存檔",
+    "win32"
+  ],
+  [
     "据说，About 里藏着一首曲子……",
     "They say a song is hidden in About...",
     "About に曲が隠されているらしい……",
@@ -76,6 +132,12 @@
     "Debugging and optimization",
     "不具合調査・最適化",
     "查錯及最佳化"
+  ],
+  [
+    "参与多轮试玩测试，提供 RPY 录像",
+    "Playtesting and sharing RPY files",
+    "テストプレイ・RPYファイル提供",
+    "參與多輪試玩測試，提供 RPY 錄影"
   ],
   [
     "感谢游玩！",
@@ -571,8 +633,8 @@
   ],
   [
     "将锁残修改为不疮",
-    "Protect last life (F2)",
-    "最後の残機を保護 (F2)",
+    "Protect last life",
+    "最後の残機を保護",
     "將鎖殘修改為不瘡"
   ],
   [
@@ -738,10 +800,10 @@
     "隱藏許可資訊"
   ],
   [
-    "F2 开启时正常扣残机，最后一命后不再进入 Game Over。",
-    "F2 consumes lives normally and prevents Game Over after the last life.",
-    "F2 は残機を通常通り消費し、最後の残機の後もゲームオーバーにしません。",
-    "F2 開啟時正常扣殘機，最後一命後不再進入 Game Over。"
+    "锁残开启时正常扣残机，最后一命后不再进入 Game Over。",
+    "With Infinite Lives on, you lose lives normally until the last one, which you keep.",
+    "残機固定中も残機を通常通り消費し、最後の残機の後もゲームオーバーにしません。",
+    "鎖殘開啟時正常扣殘機，最後一命後不再進入 Game Over。"
   ],
   [
     "TH05 原速为 56 fps；此项调整游戏运行速度，音乐保持原速。",
@@ -1482,10 +1544,10 @@
     "原速幀數"
   ],
   [
-    "秒数按原速 56 帧每秒换算。轮数模式下，固定计时的阶段显示秒数。F6 冻结剩余量和时间触发的狂暴，血量仍可触发狂暴。估算值带 ~。",
-    "Seconds use the original 56 fps. In rounds mode, timed phases display seconds. F6 freezes the countdown and timed rage triggers. HP triggers stay active. Estimates carry a ~.",
-    "秒数は原速 56 fps で換算。ラウンド表示でも時間制の段階は秒数を表示。F6 で残り時間と時間による発狂を固定し、HP による発狂は有効。推定値には ~ を表示。",
-    "秒數按原速 56 幀每秒換算。輪數模式下，固定計時的階段顯示秒數。F6 凍結剩余量和時間觸發的狂暴，血量仍可觸發狂暴。估算值帶 ~。"
+    "秒数按原速 56 帧每秒换算。轮数模式下，固定计时的阶段显示秒数。锁时冻结剩余量和时间触发的狂暴，血量仍可触发狂暴。估算值带 ~。",
+    "Seconds use the original 56 fps. In rounds mode, timed phases display seconds. Timer lock freezes the countdown and timed rage triggers. HP triggers stay active. Estimates carry a ~.",
+    "秒数は原速 56 fps で換算。ラウンド表示でも時間制の段階は秒数を表示。タイマー固定で残り時間と時間による発狂を固定し、HP による発狂は有効。推定値には ~ を表示。",
+    "秒數按原速 56 幀每秒換算。輪數模式下，固定計時的階段顯示秒數。鎖時凍結剩餘量和時間觸發的狂暴，血量仍可觸發狂暴。估算值帶 ~。"
   ],
   [
     "选择关卡",

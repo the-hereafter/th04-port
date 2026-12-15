@@ -36,7 +36,7 @@ bool UIReady(){return available&&initialized&&ImGui::GetCurrentContext()!=nullpt
 bool PracticeRun(){return CGame::s_pCurGame&&CGame::GVar().m_bPracticeMode&&!CGame::GVar().m_bReplayMode&&!original::DemoActive();}
 void Configure(bool value){available=value;if(!value){memset(tools,0,sizeof(tools));overlayOpen=infoOpen=assisted=false;if(initialized)SetAdvancedOpen(false);++timeoutLockRevision;}}
 void PreparingSection(bool value){preparingSection=value;}
-bool Enabled(Tool tool) { return available && tools[tool] && !Replay() && !preparingSection; }
+bool Enabled(Tool tool) { return available && tools[tool] && (!Replay() || QuickState::Restoring()) && !preparingSection; }
 static void UseLiveTool() {
  MarkAssisted();
  if (CGame::s_pCurGame) CGame::GVar().DisableReplaySave();
@@ -48,6 +48,18 @@ void Toggle(Tool tool) {
  if(tools[tool]) UseLiveTool();
 }
 bool Assisted() { return assisted; }
+#if defined(_WIN32)
+unsigned int ToolMask() {
+ unsigned int mask=0;
+ for(int i=0;i<ToolCount;++i) if(tools[i]) mask|=1u<<i;
+ return mask;
+}
+void RestoreTools(unsigned int mask,unsigned int hitCount) {
+ if(tools[LockTimeout]!=bool(mask&(1u<<LockTimeout))) ++timeoutLockRevision;
+ for(int i=0;i<ToolCount;++i) tools[i]=(mask&(1u<<i))!=0;
+ hits=hitCount;
+}
+#endif
 bool InGameInfoOpen(){return infoOpen;}
 void MarkAssisted() {
  if (Replay()) return;
@@ -223,6 +235,11 @@ void DrawTools(panel::Panel& box,bool compact){
  }else box.Heading(locale::Text(u8"\u7ec3\u4e60\u5de5\u5177"));
  for(int i=0;i<=ToolCount;++i){
   const bool info=i==ToolCount;
+  const char* shortcut=info?"Tab":keys[i];
+#if defined(_WIN32)
+  static constexpr const char* modified[]={"Ctrl+F1","Ctrl+F2","Ctrl+F3","Ctrl+F4","Ctrl+F5","Ctrl+F6","Ctrl+F7"};
+  if(CGame::GVar().m_options.quickStates && i<EnemyInvincible) shortcut=modified[i];
+#endif
   const char* name=CompactLabel(i);
   if(!compact){
    name=info?locale::Text(u8"\u66f4\u591a\u6e38\u620f\u4fe1\u606f"):labels[i];
@@ -239,13 +256,13 @@ void DrawTools(panel::Panel& box,bool compact){
   const bool on=info?infoOpen:Enabled(Tool(i));
   if(compact){
    char label[128];
-   sprintf_s(label,on?"[%s: %s]":" %s: %s",info?"Tab":keys[i],name);
+   sprintf_s(label,on?"[%s: %s]":" %s: %s",shortcut,name);
    box.Text(5,y,label,on?IM_COL32(102,255,136,255):hover?active:IM_COL32(255,255,255,208));
    continue;
   }
   if(hover)box.Rect(4,y-2,box.width-8,21,IM_COL32(0,51,68,255));
-  box.Text(10,y,info?"Tab":keys[i],on?cyan:gold);
-  box.Text(46,y,name,on?cyan:active);
+  box.Text(10,y,shortcut,on?cyan:gold);
+  box.Text(CGame::GVar().m_options.quickStates?86:46,y,name,on?cyan:active);
   box.Lamp(box.width-16,y+4,on);
  }
 }

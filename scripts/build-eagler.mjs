@@ -8,7 +8,7 @@ const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const common=resolve(process.env.EAGLER_COMMON_ROOT??resolve(root,'third_party/eagler-common'));
 const out=resolve(root,process.env.TH04_OUTPUT??'artifacts/runtime'), stage=resolve(root,'artifacts/source'),objects=resolve(root,'artifacts/objects');
 const walk=path=>readdirSync(path,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(resolve(path,e.name)):[resolve(path,e.name)]);
-const excluded=new Set(['Game/Game.cpp','gameLib/Window/GameWindow.cpp','gameLib/Graphic/GLContext.cpp','gameLib/Input/KeyInputDI.cpp','gameLib/PMDPlayer/PMDPlayer.cpp','gameLib/SE/SoundEffect.cpp','gameLib/Graphic/PC98Font.cpp','gameLib/CommonFunction/CommonFunctionSystem.cpp']);
+const excluded=new Set(['Game/Practice/QuickState.cpp','Game/Game.cpp','gameLib/Window/GameWindow.cpp','gameLib/Graphic/GLContext.cpp','gameLib/Input/KeyInputDI.cpp','gameLib/PMDPlayer/PMDPlayer.cpp','gameLib/SE/SoundEffect.cpp','gameLib/Graphic/PC98Font.cpp','gameLib/CommonFunction/CommonFunctionSystem.cpp']);
 const sources=['Game','gameLib','portable'].flatMap(p=>walk(resolve(root,p))).filter(p=>p.endsWith('.cpp')&&!excluded.has(relative(root,p).replaceAll('\\','/')));
 
 sources.push(...['imgui.cpp','imgui_draw.cpp','imgui_tables.cpp','imgui_widgets.cpp'].map(p=>resolve(root,'third_party/imgui',p)));

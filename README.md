@@ -6,7 +6,7 @@ A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web brow
 
 Choose **Practice** on the title screen to start at a specific difficulty and boss phase, or **Replay** to watch a recorded stage. Select **Language** on the first **Option** page for Japanese, English, Simplified Chinese or Traditional Chinese.
 
-This guide covers `main`. The [Classic branch](https://github.com/the-hereafter/th04-port/tree/classic) preserves the version before PR #1 for development and reference. To play that version, download the [Classic Windows x64 build](https://github.com/the-hereafter/th04-port/releases/tag/win64-29f4ecf).
+This guide covers `main`. The [Classic branch](https://github.com/the-hereafter/th04-port/tree/classic) aims to reproduce the original TH04 as closely as possible and serves as a reference for development. To play that version, download the [Classic Windows x64 build](https://github.com/the-hereafter/th04-port/releases/tag/win64-29f4ecf).
 
 ## Run
 
@@ -44,6 +44,26 @@ The About screen has a keyboard shortcut hinted at by the Stage 3 theme. It unlo
 3. The boss gauge shows phase boundaries and a countdown. Press `Tab` for inputs, timing and HP details, including individual bars for Marisa’s orbs in stage 4 and Yuuka’s crosses in stage 6.
 
 In Practice, **MISS counts hits**, even if a deathbomb saves the life. A successful deathbomb does not trigger automatic retry. Kurumi’s pre-dialogue shot follows the original difficulty and timing rules.
+
+### Save states (Windows only)
+
+On the title screen, open **Option → Main → Save states** and press Left or Right. This setting is off by default. Turning it on assigns the keys below and moves the thprac tools to `Ctrl + F1` through `Ctrl + F7`. Turning it off restores the original keys and keeps your saved states. The browser version always uses the original thprac keys.
+
+Save before a difficult pattern, then reload to try another route and compare scores. Saving works during story, Extra and Practice stages, including while paused.
+
+| Key | Action |
+|---|---|
+| `F2` | Save to the selected slot, replacing its previous state |
+| `F4` | Load from the title screen or during a stage and resume control |
+| `F6` / `F7` | Select the previous or next slot and show the stage, frame and score |
+
+There are ten slots (0–9). The game starts with slot 0 selected. Windows stores `th04_slot0.state` through `th04_slot9.state` alongside the configuration.
+
+You can load at any score. Loading displays `STATE` and restores your score and live assists. **Story and Extra runs can still enter the high score table after loading.** At the end of a run, a positive score that ties or beats tenth place for that character and difficulty qualifies. Story mode requires Turbo. Extra works at either speed. Practice runs and runs with live assists do not qualify.
+
+Saving alone does not affect eligibility. After loading, the run cannot register clears, unlock stages or save a replay. Disable assists and start a new run to record again.
+
+The game reconstructs progress from the stage's starting conditions and recorded inputs. Later saves can take longer to load. Music restarts at the beginning of the current track. Use the same build when possible, since gameplay changes can invalidate older states. Saving is unavailable during the stage logo, continue menu, demos and replay playback.
 
 ### Record and play back
 
@@ -87,7 +107,8 @@ FM26 and FM86 work without additional recordings. The repository does not includ
 | `F11` | Toggle fullscreen on Windows |
 | `Tab` during play | Toggle detailed stats and input display |
 | `Backspace` / `F12` | Toggle the upper-left assist panel / open advanced settings |
-| `F1` to `F7`, then `U` during play | Toggle invincibility, infinite lives, Dream lock, bomb lock, power lock, timer lock, auto-bomb and enemy invincibility, respectively |
+| `F2` / `F4` / `F6` / `F7` with save states enabled on Windows | Save, load, previous slot, next slot |
+| `F1` to `F7` (hold `Ctrl` when save states are on), then `U` during play | Toggle invincibility, infinite lives, Dream lock, bomb lock, power lock, timer lock, auto-bomb and enemy invincibility, respectively |
 | `F4` / `F5` in the Music Room | Preview or stop / switch source. Left and right also switch sources |
 
 ## Build

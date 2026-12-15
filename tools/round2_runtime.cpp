@@ -12,6 +12,7 @@
 #include <memory>
 #include <cstdio>
 #include "Game/TitleScreen/TitleScreen.h"
+#include "Game/HighScoreScreen/HighScoreScreen.h"
 #include "Game/SelectCharaScreen/SelectCharaScreen.h"
 #include "Game/Stage/Dialogue/Dialogue.h"
 #include "Game/SchemeSwitcher.h"
@@ -623,6 +624,52 @@ struct PracticeTests {
         v.m_replay.CloseStage();
     }
     puts("practice hit count: death, deathbomb, auto bomb and invincibility verified");
+    {
+        v.m_bPracticeMode=v.m_bReplayMode=v.m_bDebugSession=false;
+        v.m_playDifficulty=1;
+        v.m_playStage=0;
+        v.m_playChara=v.m_playShotType=0;
+        v.m_turboMode=true;
+        v.OnBeginGame();
+        v.m_loadedState=true;
+        v.m_practiceUnlocked[0][1]=0;
+        v.m_bClear[0][1]=false;
+        v.m_clearFlags[0][1]=0;
+        auto stage=std::make_unique<CStage>();
+        stage->Initialize();
+        assert(!practice::Assisted() && !v.CanSaveReplay());
+        assert(!v.m_practiceUnlocked[0][1]);
+        v.OnClear();
+        assert(!v.m_bClear[0][1] && !v.m_clearFlags[0][1]);
+        const int top=v.m_highScore[0][1][0];
+        stage->m_curScore=top+1000;
+        stage->CommitContinueAccept();
+        assert(v.m_highScore[0][1][0]==top+1000);
+        v.m_replay.CloseStage();
+        v.m_curScore=top+2000;
+        original::Stats().endSequence=3;
+        for(bool clear:{false,true}){
+            CHighScoreScreen scores;
+            scores.Initialize(false,clear);
+            assert(scores.m_storeHighScore && scores.m_entryRow==0);
+            scores.m_age=100;
+            scores.Step();
+            assert(!v.m_clearFlags[0][1]);
+            scores.SaveEntry();
+            v.m_highScore[0][1][0]=0;
+            v.LoadHighScore();
+            assert(v.m_highScore[0][1][0]==top+2000);
+            assert(v.m_highScoreFlag[0][1][0]==1 && !v.m_clearFlags[0][1]);
+        }
+        assert(!v.CanSaveReplay());
+        practice::MarkAssisted();
+        CHighScoreScreen blocked;
+        blocked.Initialize(false,false);
+        assert(!blocked.m_storeHighScore && blocked.m_entryRow==-1);
+        v.OnBeginGame();
+        assert(v.CanSaveReplay() && !practice::Assisted() && !v.m_loadedState);
+        puts("quick state: scores persisted, assists, unlocks, clears and replays isolated");
+    }
 
  }
 };

@@ -212,11 +212,13 @@ void CGlobalVariableAndStatistics::LoadConfig()
 		m_options.bossInfo = fgetc(fp)==1;
 		m_options.stageIntro = fgetc(fp)!=0; // Older files end before this setting.
 		m_allStagesUnlocked = fgetc(fp)==1;
+#if defined(_WIN32)
+		m_options.quickStates = fgetc(fp)==1; // EOF keeps the original thprac keys.
+#endif
 	}
 	fclose(fp);
 }
 
-namespace {
 bool AtomicWriteBytes(const char* path, const unsigned char* data, size_t size)
 {
 	if (!path || !*path || (!data && size > 0)) return false;
@@ -257,7 +259,6 @@ bool AtomicWriteBytes(const char* path, const unsigned char* data, size_t size)
 	}
 	return true;
 }
-}
 
 bool CGlobalVariableAndStatistics::SaveConfig()
 {
@@ -291,6 +292,9 @@ bool CGlobalVariableAndStatistics::SaveConfig()
 		o.stageIntro, m_allStagesUnlocked
 	};
 	append(options, sizeof(options));
+#if defined(_WIN32)
+	buf.push_back(o.quickStates);
+#endif
 	return AtomicWriteBytes(TH05_SAVE("th04_game.cfg"), buf.data(), buf.size());
 }
 
@@ -333,7 +337,7 @@ bool CGlobalVariableAndStatistics::SavePracticeProgress()
 void CGlobalVariableAndStatistics::OnStageEnter()
 {
  const int style = PlayStyleIndex();
- if(m_bDebugSession || original::DemoActive() || m_bReplayMode || m_bPracticeMode || practice::Assisted() || m_playDifficulty<0 || m_playDifficulty>=4 ||
+ if(m_loadedState || m_bDebugSession || original::DemoActive() || m_bReplayMode || m_bPracticeMode || practice::Assisted() || m_playDifficulty<0 || m_playDifficulty>=4 ||
   style<0 || style>=4 || m_playStage<0 || m_playStage>=6) return;
  for(int i=0;i<practice::ToolCount;i++) if(practice::Enabled(practice::Tool(i))) return;
  m_practiceUnlocked[style][m_playDifficulty]|=1<<m_playStage;
@@ -342,7 +346,7 @@ void CGlobalVariableAndStatistics::OnStageEnter()
 
 void CGlobalVariableAndStatistics::OnClear()
 {
-	if (m_bDebugSession || original::DemoActive() || m_bReplayMode || practice::Assisted() || m_bPracticeMode || m_nContinueUsed!=0) return;
+	if (m_loadedState || m_bDebugSession || original::DemoActive() || m_bReplayMode || practice::Assisted() || m_bPracticeMode || m_nContinueUsed!=0) return;
 	const int style = PlayStyleIndex();
 	m_bClear[style][m_playDifficulty]=true;
 	if (m_playDifficulty>=0 && m_playDifficulty<5)
@@ -526,7 +530,7 @@ bool CGlobalVariableAndStatistics::SaveHighScore()
 
 bool CGlobalVariableAndStatistics::CanSaveReplay() const
 {
-	return m_replayEligible && !m_bReplayMode && !m_bDebugWarped && m_nContinueUsed==0 &&
+	return !m_loadedState && m_replayEligible && !m_bReplayMode && !m_bDebugWarped && m_nContinueUsed==0 &&
 		!original::DemoActive() && !original::TraceReplayActive();
 }
 
@@ -534,6 +538,9 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 {
 	// A continue or a live assist invalidates the entire run, including earlier stages.
 	m_nContinueUsed=0;
+#if defined(_WIN32)
+	m_loadedState=false;
+#endif
 	m_replayEligible=!m_bReplayMode;
 	practice::ResetRun();
  m_extendsGained=0;

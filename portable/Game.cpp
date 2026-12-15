@@ -133,13 +133,20 @@ EMSCRIPTEN_KEEPALIVE int th05_tick(int render) {
     const auto begin = Clock::now();
     if (render) { web::graphics::BeginFrame(); practice::BeginFrame(); }
     original::BeginTimingFrame();
-    lastStep = practice::AdvancedOpen() ? 0 : game->m_pCurScheme->Step();
+    bool skipStep=practice::AdvancedOpen();
+#if defined(_WIN32)
+    if(!skipStep) skipStep=QuickState::BeforeStep(*game);
+#endif
+    lastStep = skipStep ? 0 : game->m_pCurScheme->Step();
     if (render) {
         const auto* stage=game->m_curSchemeID==4 ? static_cast<CStage*>(game->m_pCurScheme) : nullptr;
         web::graphics::BeginMotion(stage && !lastStep && CGame::GVar().m_options.smoothMotion &&
             !practice::AdvancedOpen() && stage->MotionAllowed());
         game->m_pCurScheme->Draw();
         practice::DrawStatus();
+#if defined(_WIN32)
+        QuickState::Draw();
+#endif
         practice::EndFrame();
         web::graphics::Flush();
         web::graphics::EndMotion();

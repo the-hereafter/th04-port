@@ -27,9 +27,10 @@ typedef struct strREPLAY_BRIEF_INFO{
 
 class CReplay
 {
+    friend class QuickState;
 public:
 	char m_playerName[8];
-	unsigned int m_saveTime;
+	unsigned int m_saveTime=0;
 public:
 	int m_nInitLife;
 	int m_nInitBomb;
@@ -86,7 +87,7 @@ public:
 protected:
 	int m_opIdx;
 	int m_opStage;
-	bool m_bOpRead;
+	bool m_bOpRead=false;
 
 public:
 	static bool GetRepFileInfo(REPLAY_BRIEF_INFO *pOut, const char *fileName);
