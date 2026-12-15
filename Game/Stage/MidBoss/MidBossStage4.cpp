@@ -266,7 +266,7 @@ void CMidBossStage4::Draw()
 	const int pat = m_curPhase == 0xfe ? m_curImage : 156 + (m_curX >= Sp(192) ? 4 : 0) + m_curImage;
 	auto& res = *m_pStage->m_pStageRes;
 	if (auto* image = res.m_patternArray.GetImagePtr(pat)) {
-		if (m_hit && m_curPhase < 0xfe) res.DrawStageObjectImageWhiteMask(image, drawX, drawY);
+		if (m_hit && m_curPhase < 0xfe) res.DrawEnemyHit(image, drawX, drawY);
 		else res.DrawStageObjectImage(image, drawX, drawY);
 	}
 }
@@ -276,7 +276,7 @@ void CMidBossStage4::DrawStatistics()
 	// ReC98 th04_main.asm:12344-12446: first encounter escape leaves positive HP on TRAM
 	// until the second encounter resets/starts at frame 5600; clean defeat has m_lastDrawnHP==0.
 	if (m_curPhase != 0xff || (!m_second && m_lastDrawnHP > 0))
-		DrawHPGaugeAndExtStrEnemy(FullHP);
+		m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CMidBossStage4::GetPhaseTimeout() const

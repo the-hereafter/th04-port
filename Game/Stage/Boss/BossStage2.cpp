@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #include "BossStage2.h"
 #include "../../Game.h"
 #include "../../Practice/Practice.h"
@@ -8,10 +9,10 @@
 namespace th5w{
 namespace {
 constexpr int P = 16;
-constexpr int HP = 4800;
+constexpr int HP = health::stage2[0];
 constexpr int OutlinedBlue = 55;
 constexpr int DirectionalBlue = 76;
-constexpr int FirstGate = 3300, SecondGate = 2050, ThirdGate = 550;
+constexpr int FirstGate = health::stage2[1], SecondGate = health::stage2[2], ThirdGate = health::stage2[3];
 constexpr int RingCycles = 11;
 
 bool Inside(float x, float y)
@@ -119,29 +120,9 @@ void DrawPattern(CStageResource& res, int pat, float x, float y, bool hit)
 		// offset must not depend on the cel size.
 		x += (image->m_width / 2 - 32) * P;
 		y += (image->m_height / 2 - 32) * P;
-		if (hit) res.DrawStageObjectImageWhiteMask(image, x, y);
+		if (hit) res.DrawEnemyHit(image, x, y);
 		else res.DrawStageObjectImage(image, x, y);
 	}
-}
-
-void DrawGauge(CStageResource& res, int hp, int fullHP, const int* gates, int gateCount)
-{
-	if (hp <= 0 || practice::Options().eosdBar || practice::Options().ringBar) return;
-	constexpr int x = 448, y = 184;
-	constexpr float colors[][3] = {{1, 0, 0}, {1, 0, 1}, {0, 1, 1}, {1, 1, 0}, {1, 1, 1}};
-	// m_lastDrawnHP is already in 0..128 bar units (ReC98 th04/main/hud/hp.cpp).
-	const int drawn = std::min(hp, 128);
-	const auto& c = colors[drawn / 32];
-	res.DrawGauge(drawn, 128, x, y, c[0], c[1], c[2]);
-	if (practice::Options().hpPhaseMarkers) {
-		for (int i = 0; i < gateCount; ++i) {
-			const int px = gates[i] * 128 / fullHP;
-			if (px < drawn)
-				CCommonFunctionGraphic::DrawRectangle(x + px, y + 4, x + px, y + 11, 0, 0, 0);
-		}
-	}
-	unsigned char enemy[] = {0xea, 0xeb, 0xec, 0};
-	CTh5ExtFont::DrawExtString(enemy, 100, 488, 168, 1, 1, 0);
 }
 
 void Explosions::DrawMidboss(CStageResource& res, int frame, int pat, float cx, float cy, int baseAngle)
@@ -613,8 +594,10 @@ void CBossStage2::DrawBoss()
 			image->Draw(x - 32 + m_pStage->m_playAreaUpperLeftX,
 			            y - 32 + m_pStage->m_playAreaUpperLeftY + image->m_height,
 			            1.0f, 2.0f, true);
-	} else
+	} else {
+		web::graphics::Motion body(this,m_curX,m_curY);
 		th04boss::DrawPattern(res, pat, float(x * P), float(y * P), m_bHitThisFrame);
+	}
 	if (!m_curPhase && m_curPhaseFrame > 128) {
 		const int radius = 2 * (320 - m_curPhaseFrame);
 		for (int i = 0; i < 3; ++i) {
@@ -655,9 +638,8 @@ void CBossStage2::DrawStatistics()
 {
 	// ReC98 th04_main.asm:19613-19701 & boss.cpp:224-246:
 	// Timeout defeat leaves positive HP on TRAM during big explosion (0xfe); clean defeat has m_lastDrawnHP==0.
-	constexpr int gates[] = {FirstGate, SecondGate, ThirdGate};
 	if (m_curPhase < 0xff || m_lastDrawnHP > 0)
-		th04boss::DrawGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, HP, gates, 3);
+		m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStage2::GetPhaseTimeout() const

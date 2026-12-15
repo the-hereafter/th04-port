@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #ifdef TH04_DETAIL_AUDIT
 #include "../DetailAudit.h"
 #endif
@@ -10,7 +11,7 @@
 namespace th5w {
 namespace {
 constexpr int px(int n) { return n*16; }
-constexpr int MugetsuHP=9400, GengetsuHP=18700;
+constexpr int MugetsuHP=health::mugetsu[0], GengetsuHP=health::gengetsu[0];
 constexpr int BlueBall=57, YellowBall=58, YellowCross=59, RedHeart=62, BlueDirectional=76;
 constexpr int WhiteOutline=52, BackCloud=3, ForwardCloud=2;
 constexpr int Ring=EST04_NWAY_ALLAROUND, AimedRing=EST05_NWAY_ALLAROUND_TO_CHARA;
@@ -100,7 +101,7 @@ void CBossStageEx::Initialize()
 	m_curY=m_lastY=px(80);
 	m_velX=m_velY=0;
 	m_curHP=MugetsuHP;
-	m_curPhaseEndHP=3700;
+	m_curPhaseEndHP=health::mugetsu[1];
 	m_curPhase=m_curMode=m_curPhaseFrame=m_nModeChange=m_lastDrawnHP=0;
 	m_curImage=128;
 	m_bossDmgAreaHalfWidth=px(24);
@@ -713,7 +714,7 @@ void CBossStageEx::StepGengetsu()
 		if (m_curPhaseFrame==0) m_bombGuard=0;
 		AdvanceDamage(); m_curHP=GengetsuHP;
 		if (m_curPhaseFrame>128) {
-			m_curPhaseEndHP=14700;
+			m_curPhaseEndHP=health::gengetsu[1];
 			++m_curPhase; m_curPhaseFrame=0;
 			m_pStage->m_bPlaySound[13]=true;
 		}
@@ -745,9 +746,8 @@ void CBossStageEx::StepGengetsu()
 		const bool hit=!timeout && AdvanceDamage();
 		if (hit || timeout) {
 			if (hit) ScoreBonus(100);
-			constexpr int nextHP[]={12700,8900,5500,3000};
 			const int explosion=(m_curPhase==2)?0:Horizontal;
-			EndPhase(nextHP[m_curPhase-2],explosion);
+			EndPhase(health::gengetsu[m_curPhase],explosion);
 			m_curMode=-1; m_targetX=px(192);
 		}
 		break;
@@ -888,7 +888,7 @@ void CBossStageEx::DrawCel(int pat,float left,float top,bool wave,bool flash,flo
 	auto* image=m_pStage->m_pStageRes->m_patternArray.LoadedImage(pat);
 	if (!image) return;
 	if (!wave) {
-		if (flash) image->DrawWhiteMask(left,top);
+		if (flash) m_pStage->m_pStageRes->DrawEnemyHitAt(image,left,top,true);
 		else if (scale==1) image->Draw(left,top);
 		else image->Draw(left,top+(scale-1)*image->m_height,1,scale);
 		return;
@@ -928,6 +928,7 @@ void CBossStageEx::DrawCel(int pat,float left,float top,bool wave,bool flash,flo
 
 void CBossStageEx::DrawBoss()
 {
+	web::graphics::Motion body(this,m_curX,m_curY);
 	if (!m_curImage || m_curPhase>=0xff) return;
 	const float x=m_pStage->m_playAreaUpperLeftX+(int(m_curX)>>4);
 	const float y=m_pStage->m_playAreaUpperLeftY+(int(m_curY)>>4)-48;
@@ -966,7 +967,7 @@ void CBossStageEx::DrawPostLaserForeground()
 	// before enemies/shots/player, using signed integer pixel X (x / 16).
 	if (!m_gengetsu || m_curPhase!=5 || m_curMode!=1 || m_curPhaseFrame<32 || m_curPhaseFrame>=96) return;
 	auto& res=*m_pStage->m_pStageRes;
-	const auto* rgb=res.m_palette+((m_pStage->GetCurFrameCount()&1)?9:15)*3;
+	const auto* rgb=res.m_palette+((CGame::GVar().m_options.reduceFlashes || (m_pStage->GetCurFrameCount()&1))?9:15)*3;
 	for (float x : m_columns)
 		res.DrawWarningColumn(int(x)/16,0,rgb);
 }
@@ -1000,7 +1001,7 @@ void CBossStageEx::DrawBackground()
 
 void CBossStageEx::DrawStatistics()
 {
-	DrawHPGaugeAndExtStrEnemy(m_gengetsu?GengetsuHP:MugetsuHP);
+	m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStageEx::GetPhaseTimeout() const

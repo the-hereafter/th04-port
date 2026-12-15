@@ -98,7 +98,6 @@ protected:
 	__forceinline void EnableDraw() {m_bDraw=true;}
 
 protected:
-	int m_collisionAreaAlpha;
 	void DrawCollisionArea();
 
 public:
@@ -111,6 +110,7 @@ public:
 	void SetCarriedOptionPos(float x,float y) { m_optionX=x; m_optionY=y; m_optionValid=true; }
 	bool HasValidOptionPos() const { return m_optionValid; }
 	virtual int GetBombDamage(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss);
+	static constexpr int BulletHitRadius = 4;
 	virtual bool TestCrash(float testX,float testY, float testHalfWidth,float testHalfHeight);
 	__forceinline float AngleToChara(float srcX,float srcY,bool originalAngle=false)
 	{

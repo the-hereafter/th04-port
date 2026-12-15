@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #include "BossStage4.h"
 #include "../../Game.h"
 #include "../../Practice/Practice.h"
@@ -11,14 +12,12 @@ namespace th5w {
 namespace {
 constexpr int Sp(int px) { return px * 16; }
 constexpr int Byte(int value) { return value & 255; }
-constexpr int ReimuHP = 9100, MarisaHP = 6000;
+constexpr int ReimuHP = health::reimu[0];
 constexpr int Pellet = 0, Star = 56, BlueBall = 57, RedBall = 61;
 constexpr int BlueNeedle = 76, YellowNeedle = 92;
 constexpr int CloudForward = 2, CloudBackward = 3;
 constexpr int Rest = -1, BigExplosion = 0xfe, Gone = 0xff;
 enum Explosion { None = -1, Circle, NW_SE, SW_NE, Horizontal, Vertical };
-constexpr int MarisaDrops[] = {4500, 2500, 1000};
-constexpr int ReimuGates[] = {7900, 6300, 4500, 2700, 900};
 constexpr int OrbCounts[] = {4, 6, 8, 12};
 constexpr int OrbIntervals[] = {16, 12, 8, 6};
 constexpr int WideWays[] = {23, 23, 24, 24};
@@ -209,9 +208,10 @@ void CBossStage4::StepOrbs()
 			if (orb.y >= Sp(368)) orb.active = false;
 		}
 		// Orbs intercept shots but have no HP. ReC98 th04_main.asm:26583,7235: shots_hittest scores damage.
-		const int orbHit = m_pStage->m_pCharaBullet->HittestAndClear(orb.x, orb.y, Sp(12), Sp(12), false);
+		const int orbHit = m_pStage->m_pCharaBullet->HittestAndClear(orb.x, orb.y, Sp(12), Sp(12), CCharaBullet::Target::BossPart);
 		m_pStage->AddScore(orbHit);
 		const float dx = player.GetCurX() - orb.x, dy = player.GetCurY() - orb.y;
+		m_pStage->m_collisionOverlay.Square(orb.x, orb.y, Sp(-12), Sp(12) - 1, &orb);
 		if (dx >= Sp(-12) && dx < Sp(12) && dy >= Sp(-12) && dy < Sp(12)) player.m_bMiss = true;
 	}
 }
@@ -465,19 +465,19 @@ void CBossStage4::StepReimu()
 
 	switch (phase) {
 	case 2:
-		ReimuNextPhase(6300, Circle, defeated);
+		ReimuNextPhase(health::reimu[2], Circle, defeated);
 		m_curImage = 129;
 		break;
 	case 4:
-		ReimuNextPhase(4500, NW_SE, defeated);
+		ReimuNextPhase(health::reimu[3], NW_SE, defeated);
 		m_velX = 0;
 		break;
 	case 6:
-		ReimuNextPhase(2700, SW_NE, defeated);
+		ReimuNextPhase(health::reimu[4], SW_NE, defeated);
 		m_curImage = 129;
 		break;
 	case 8:
-		ReimuNextPhase(900, Horizontal, defeated);
+		ReimuNextPhase(health::reimu[5], Horizontal, defeated);
 		m_velX = 0;
 		m_orbSpin = 3;
 		break;
@@ -518,7 +518,6 @@ int CBossStage4::MarisaCharge()
 
 void CBossStage4::SummonBits()
 {
-	constexpr int HP[] = {220, 400, 280, 450};
 	const int angle = original::Random() & 255;
 	for (int i = 0; i < int(m_bits.size()); ++i) {
 		auto& bit = m_bits[i];
@@ -527,7 +526,7 @@ void CBossStage4::SummonBits()
 		bit.angle = Byte(angle + i * 64);
 		bit.spin = m_bitSpin;
 		bit.pat = 136 + i;
-		bit.hp = HP[i];
+		bit.hp = BitHP[i];
 		bit.outward = Sp(2);
 	}
 	m_bitSpin = -m_bitSpin;
@@ -549,7 +548,7 @@ void CBossStage4::StepBits()
 		bit.y = m_curY + original::math::Y(bit.angle, bit.radius);
 		if (bit.radius >= Sp(64)) bit.outward = 0;
 		// ReC98 th04_main.asm:15083,7235: shots_hittest scores hit damage.
-		const int hit = m_pStage->m_pCharaBullet->HittestAndClear(bit.x, bit.y, Sp(12), Sp(12), false);
+		const int hit = m_pStage->m_pCharaBullet->HittestAndClear(bit.x, bit.y, Sp(12), Sp(12), CCharaBullet::Target::BossPart);
 		m_pStage->AddScore(hit);
 		const int damage = practice::Enabled(practice::EnemyInvincible) ? 0 : hit;
 		bit.hit = damage != 0;
@@ -562,6 +561,7 @@ void CBossStage4::StepBits()
 			continue;
 		}
 		const float dx = player.GetCurX() - bit.x, dy = player.GetCurY() - bit.y;
+		m_pStage->m_collisionOverlay.Square(bit.x, bit.y, Sp(-12), Sp(12) - 1, &bit);
 		if (dx >= Sp(-12) && dx < Sp(12) && dy >= Sp(-12) && dy < Sp(12)) player.m_bMiss = true;
 		if (bit.y < m_pStage->m_homingEnemyY) {
 			m_pStage->m_homingEnemyX = bit.x;
@@ -924,6 +924,7 @@ void CBossStage4::StepMarisa()
 	bool defeated = false;
 	if (!timeout) {
 		++m_curPhaseFrame;
+		m_acceptsDamage = true;
 		const int damage = Byte(GetDmgAndTestCrash(Sp(24), Sp(24), 4));
 		m_bHitThisFrame = damage != 0;
 		m_HPLostThisFrame = damage / (m_bitsAlive + 1);
@@ -1040,7 +1041,7 @@ void CBossStage4::Step()
 			m_velX = 0;
 			if (m_reimu) {
 				m_curPhaseEndHP = ReimuHP;
-				ReimuNextPhase(ReimuGates[0], None, false);
+				ReimuNextPhase(health::reimu[1], None, false);
 			} else {
 				m_curPhase = 2;
 				m_curPhaseFrame = m_nModeChange = 0;
@@ -1071,7 +1072,7 @@ void CBossStage4::DrawPattern(int pat, float x, float y, bool hit)
 {
 	auto& res = *m_pStage->m_pStageRes;
 	if (auto* image = res.m_patternArray.LoadedImage(pat)) {
-		if (hit) res.DrawStageObjectImageWhiteMask(image, x, y);
+		if (hit) res.DrawEnemyHit(image, x, y);
 		else res.DrawStageObjectImage(image, x, y);
 	}
 }
@@ -1091,12 +1092,17 @@ void CBossStage4::DrawBoss()
 					m_backdropIndices.empty() ? nullptr : m_backdropIndices.data());
 		}
 		const int pat = m_reimu && m_curImage == 136 ? 136 + (frame & 15) / 4 : m_curImage;
-		DrawPattern(pat, snap(m_curX), snap(m_curY), m_bHitThisFrame);
+		{
+			web::graphics::Motion body(this,m_curX,m_curY);
+			DrawPattern(pat, snap(m_curX), snap(m_curY), m_bHitThisFrame);
+		}
 		// MAIN:4063-4091,9869-9888. Clip orbs/bits before shifting.
 		if (m_reimu) {
 			for (int i = 0; i < int(m_orbs.size()); ++i) {
 				const auto& orb = m_orbs[i];
-				if (orb.active && orb.y > Sp(-16)) DrawPattern(m_orbBase + ((frame + i) & 7) / 2, snap(orb.x), snap(orb.y));
+				if (!orb.active || orb.y <= Sp(-16)) continue;
+				web::graphics::Motion path(&orb,orb.x,orb.y);
+				DrawPattern(m_orbBase + ((frame + i) & 7) / 2, snap(orb.x), snap(orb.y));
 			}
 		} else {
 			const auto* c = res.m_palette + 9 * 3;
@@ -1104,10 +1110,11 @@ void CBossStage4::DrawBoss()
 			// ReC98 th04_main.asm:4007-4055,15128-15144: arithmetic right-shift by 4 to integer pixels before grcg_line.
 			const auto connect = [&](const Bit& a, const Bit& b) {
 				res.DrawGrcgLine(int(a.x) >> 4, int(a.y) >> 4,
-				                 int(b.x) >> 4, int(b.y) >> 4, c);
+				                 int(b.x) >> 4, int(b.y) >> 4, c, &a, &b);
 			};
 			for (const auto& bit : m_bits) {
 				if (!bit.active) continue;
+				web::graphics::Track(&bit,bit.x,bit.y);
 				if (!first) first = &bit;
 				if (previous) connect(*previous, bit);
 				previous = &bit;
@@ -1115,6 +1122,7 @@ void CBossStage4::DrawBoss()
 			if (m_bitsAlive >= 3) connect(*previous, *first);
 			for (const auto& bit : m_bits) {
 				if (bit.x <= Sp(-16) || bit.x >= Sp(384) || bit.y <= Sp(-16) || bit.y >= Sp(368)) continue;
+				web::graphics::Motion path(&bit,bit.x,bit.y);
 				if (bit.active) DrawPattern(bit.pat, snap(bit.x), snap(bit.y), bit.hit);
 				// ReC98 th04_main.asm:4063-4091,15083-15099: lethal-hit frame still flashes white on kill cel 4.
 				else if (bit.killAge >= 0) DrawPattern(4 + bit.killAge / 4, snap(bit.x), snap(bit.y), bit.hit);
@@ -1207,24 +1215,7 @@ void CBossStage4::DrawStatistics()
 {
 	// ReC98 th04_main.asm:16783-16826,27800-27859: timeout defeat leaves positive HP on TRAM
 	// during BigExplosion; clean defeat converges m_lastDrawnHP to 0.
-	if (m_lastDrawnHP <= 0 || practice::Options().ringBar || practice::Options().eosdBar) return;
-	const int full = m_reimu ? ReimuHP : MarisaHP;
-	// m_lastDrawnHP is already in 0..128 bar units (ReC98 th04/main/hud/hp.cpp).
-	const int drawn = std::min(m_lastDrawnHP, 128);
-	constexpr int X = 0x38 * 8, Y = 0x9 * 16 + 40;
-	constexpr float Color[][3] = {{1,0,0}, {1,0,1}, {0,1,1}, {1,1,0}, {1,1,1}};
-	const auto* c = Color[drawn / 32];
-	m_pStage->m_pStageRes->DrawGauge(drawn, 128, X, Y, c[0], c[1], c[2]);
-	unsigned char enemy[] = {0xea, 0xeb, 0xec, 0};
-	CTh5ExtFont::DrawExtString(enemy, 100, 0x3d * 8, 0x8 * 16 + 40, 1, 1, 0);
-	if (practice::Options().hpPhaseMarkers) {
-		const int* gates = m_reimu ? ReimuGates : MarisaDrops;
-		const int count = m_reimu ? 5 : 3;
-		for (int i = 0; i < count; ++i) {
-			const int x = X + gates[i] * 128 / full;
-			if (x < X + drawn) CCommonFunctionGraphic::DrawRectangle(float(x), Y + 4.f, float(x), Y + 11.f, 0, 0, 0);
-		}
-	}
+	m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStage4::GetPhaseTimeout() const

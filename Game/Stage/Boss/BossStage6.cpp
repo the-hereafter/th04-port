@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #ifdef TH04_DETAIL_AUDIT
 #include "../DetailAudit.h"
 #endif
@@ -13,12 +14,11 @@
 namespace th5w {
 namespace {
 namespace vector = original::math;
-constexpr int P = 16, W = 384, H = 368, HP = 13300;
+constexpr int P = 16, W = 384, H = 368, HP = health::stage6[0];
 
 // MAIN:8073-8335 uses SAR 4 before adding the sprite offsets.
 float pixel(float v) { return float((int(v) >> 4) * P); }
 
-constexpr int Gates[] = {10600, 7600, 5400, 3400, 1200};
 constexpr int BlueBall = 57, YellowCross = 59, SmallRed = 60, RedBall = 61, Blue = 76, Yellow = 92;
 constexpr int NW_SE = 1, SW_NE = 2, Horizontal = 3, Vertical = 4;
 constexpr int FlyAngles[2][5] = {{0x60, 0, 0x70, -0x20, 0x80}, {0x20, 0x70, -0x70, -0x10, 0x10}};
@@ -454,7 +454,7 @@ void CBossStage6::AddCross()
 	const int angle = Random() & 255;
 	for (auto& cross : m_crosses) {
 		if (cross.hp > 0 || cross.deathFrame >= 0) continue;
-		cross = {100, 0, angle, -1, -1, m_curX, m_curY, false};
+		cross = {CrossHP, 0, angle, -1, -1, m_curX, m_curY, false};
 		break;
 	}
 }
@@ -474,6 +474,7 @@ void CBossStage6::StepCrosses()
 		    cross.y <= -16 * P || cross.y >= (H + 16) * P)
 			cross.hp = 0;
 		const float dx = player.GetCurX() - cross.x, dy = player.GetCurY() - cross.y;
+		m_pStage->m_collisionOverlay.Square(cross.x, cross.y, -12 * P, 12 * P - 1, &cross);
 		// ReC98 th04_main.asm:20815-20823: unconditionally set m_bMiss on overlap.
 		if (dx >= -12 * P && dx < 12 * P && dy >= -12 * P && dy < 12 * P)
 			player.m_bMiss = true;
@@ -481,7 +482,7 @@ void CBossStage6::StepCrosses()
 			const int diff = (vector::Angle(int(dy), int(dx)) - cross.angle) & 255;
 			cross.angle = (cross.angle + (diff < 128 ? 1 : -1)) & 255;
 		}
-		const int damage = m_pStage->m_pCharaBullet->GetDamage(cross.x, cross.y, 12 * P, 12 * P, false);
+		const int damage = m_pStage->m_pCharaBullet->HittestAndClear(cross.x, cross.y, 12 * P, 12 * P, CCharaBullet::Target::BossPart);
 		m_pStage->AddScore(damage);
 		cross.hit = damage != 0;
 		if (cross.hit) Sound(4);
@@ -605,7 +606,7 @@ void CBossStage6::Step()
 			m_curPhase = 2;
 			m_curPhaseFrame = 0;
 			m_curHP = HP;
-			m_curPhaseEndHP = Gates[0];
+			m_curPhaseEndHP = health::stage6[1];
 			m_flyPath = Random() & 1;
 		}
 		break;
@@ -613,10 +614,10 @@ void CBossStage6::Step()
 		if (m_curMode != -1) OpeningAttack();
 		else if (Fly()) {
 			m_curMode = m_nModeChange % 3;
-			if (practice::AllowTimeout(m_nModeChange >= 10)) { EndAttack(7600, false); break; }
+			if (practice::AllowTimeout(m_nModeChange >= 10)) { EndAttack(health::stage6[2], false); break; }
 		}
 		if (!m_curImage) ++m_curPhaseFrame;
-		else if (Hit()) EndAttack(7600, true);
+		else if (Hit()) EndAttack(health::stage6[2], true);
 		break;
 	case 3:
 		++m_curPhaseFrame;
@@ -637,7 +638,7 @@ void CBossStage6::Step()
 			if (!m_curImage || m_curMode == -1) ++m_curPhaseFrame;
 			else hit = Hit();
 		}
-		if (timeout || hit) { EndAttack(5400, hit); m_orb = true; }
+		if (timeout || hit) { EndAttack(health::stage6[3], hit); m_orb = true; }
 		break;
 	}
 	case 5: case 9:
@@ -679,7 +680,7 @@ void CBossStage6::Step()
 			if (m_curMode >= 0) {
 				Hit();
 				if (m_clone == 2) {
-					const int damage = m_pStage->m_pCharaBullet->GetDamage(m_cloneX, m_cloneY, 24 * P, 48 * P, false);
+					const int damage = m_pStage->m_pCharaBullet->HittestAndClear(m_cloneX, m_cloneY, 24 * P, 48 * P, CCharaBullet::Target::BossPart);
 					m_pStage->AddScore(damage);
 					m_cloneHit = damage != 0 && !practice::Enabled(practice::EnemyInvincible);
 					if (m_cloneHit) {
@@ -690,7 +691,7 @@ void CBossStage6::Step()
 			} else ++m_curPhaseFrame;
 		}
 		if (timeout || m_curHP <= m_curPhaseEndHP) {
-			EndAttack(m_curPhase == 8 ? 3400 : 1200, !timeout);
+			EndAttack(health::stage6[m_curPhase == 8 ? 4 : 5], !timeout);
 			m_orb = m_curPhase == 9;
 			m_clone = 0;
 		}
@@ -905,12 +906,14 @@ void CBossStage6::DrawBoss()
 		return;
 	}
 	const int sf = m_pStage->GetCurFrameCount();
+	web::graphics::Motion body(this,m_curX,m_curY);
 	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, pixel(m_curX) + 8 * P, pixel(m_curY) - 8 * P);
 	if (m_curImage) {
 		const auto draw = [&](float x, float y, bool flash) {
 			for (int i = 0; i < 2; ++i) {
 				const float left = x + (i ? 32 : -16) * P, top = y - 32 * P;
-				if (!flash) th04boss::PutPattern(res, m_curImage + i, left, top);
+				if (!flash || CGame::GVar().m_options.reduceFlashes)
+					th04boss::PutPattern(res, m_curImage + i, left, top, flash);
 				else if (auto* img = res.m_patternArray.LoadedImage(m_curImage + i))
 					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02);
 			}
@@ -928,6 +931,7 @@ void CBossStage6::DrawBoss()
 				m_cloneHitParity = !m_cloneHitParity;
 				m_cloneHit = false;
 			}
+			web::graphics::Motion clone(&m_cloneX,m_cloneX,m_cloneY);
 			draw(pixel(m_cloneX), pixel(m_cloneY), cloneFlash);
 		}
 	}
@@ -941,6 +945,7 @@ void CBossStage6::DrawPostLaserForeground()
 	if (m_curPhase >= 0xfe) return;
 	auto& res = *m_pStage->m_pStageRes;
 	for (const auto& cross : m_crosses) {
+		web::graphics::Motion path(&cross,cross.x,cross.y);
 		if (cross.deathCel >= 0) {
 			th04boss::PutPattern(res, cross.deathCel, pixel(cross.x) + 16 * P, pixel(cross.y));
 		} else if (cross.hp > 0)
@@ -951,10 +956,53 @@ void CBossStage6::DrawPostLaserForeground()
 		const auto* fill = res.m_palette + 2 * 3;
 		res.DrawCircle(c.x * P, c.y * P, c.radius * P, fill[0] / 255.f, fill[1] / 255.f, fill[2] / 255.f, true);
 		if (c.state == SafetyCircle::Shrink) {
-			const auto* rgb = res.m_palette + c.color * 3;
+			const auto* rgb = res.m_palette + (CGame::GVar().m_options.reduceFlashes ? 9 : c.color) * 3;
 			res.DrawCircle(c.x * P, c.y * P, (c.radius + c.ring) * P, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, false);
 		}
 	}
+}
+
+void CBossStage6::DrawCheckerGradient(const unsigned char* palette)
+{
+	constexpr int cell = 32, period = 2 * cell;
+	const int x = m_pStage->m_playAreaUpperLeftX, y = m_pStage->m_playAreaUpperLeftY;
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_BLEND);
+	const auto& game = *CGame::s_pCurGame;
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	gluOrtho2D(0, game.m_windowWidth, game.m_windowHeight, 0);
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glDisable(GL_DEPTH_TEST);
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(x, game.m_windowHeight - y - H, W, H);
+	// At the 60 -> 0 wrap the preceding position is four pixels below.
+	auto scroll = web::graphics::Track(&m_checkerDrawOffset, 0, -m_checkerDrawOffset * P, false);
+	if (scroll.y0 < -period / 2) scroll.y0 += period;
+	web::graphics::Motion layer(scroll);
+
+	// The pulse varies over time only. Use its full RGB values before DAC truncation.
+	glColor3f(palette[0] / 255.f, palette[1] / 255.f, palette[2] / 255.f);
+	glBegin(GL_QUADS);
+	for (int row = -1; row * cell - m_checkerDrawOffset < H; ++row) {
+		const int top = y + row * cell - m_checkerDrawOffset;
+		for (int col = (row + 1) & 1; col * cell < W; col += 2) {
+			const int left = x + col * cell;
+			glVertex2f(left, top);
+			glVertex2f(left + cell, top);
+			glVertex2f(left + cell, top + cell);
+			glVertex2f(left, top + cell);
+		}
+	}
+	glEnd();
+	glPopMatrix();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glPopAttrib();
 }
 
 void CBossStage6::DrawBackground()
@@ -968,7 +1016,9 @@ void CBossStage6::DrawBackground()
 	const auto* blue = palette + 3;
 	const bool checker = m_backgroundPhase >= 1 && m_backgroundPhase < 0xfe && (m_backgroundPhase != 1 || m_backgroundFrame >= 32);
 	res.ClearPlayArea(blue[0] / 255.f, blue[1] / 255.f, blue[2] / 255.f);
-	if (checker) {
+	if (checker && CGame::GVar().m_options.smoothMotion) {
+		DrawCheckerGradient(palette);
+	} else if (checker) {
 		for (int row = 0; row * 32 - m_checkerDrawOffset < H; ++row) {
 			const int y = std::max(0, row * 32 - m_checkerDrawOffset);
 			const int bottom = std::min(H, (row + 1) * 32 - m_checkerDrawOffset);
@@ -1013,7 +1063,7 @@ void CBossStage6::DrawBackground()
 
 void CBossStage6::DrawStatistics()
 {
-	th04boss::DrawGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, HP, Gates, 5);
+	m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStage6::GetPhaseTimeout() const

@@ -592,7 +592,12 @@ void CStageResource::ApplyBombPaletteTone(int tone)
 #endif
 	glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,m_bombTonePixels.data());
 	unsigned char ramp[256];
-	for (int c=0;c<256;c++) ramp[c]=Palette4To8(15-(15-(c>>4))*(200-tone)/100);
+	const bool reduced=CGame::GVar().m_options.reduceFlashes;
+	for (int c=0;c<256;c++) {
+		const int flashed=Palette4To8(15-(15-(c>>4))*(200-tone)/100);
+		// Blend after DAC quantization so the underlying art keeps its original colors.
+		ramp[c]=reduced ? (c+flashed+1)/2 : flashed;
+	}
 	const auto hudCell=[](int x,int row) {
 		// TRAM columns/rows and gaiji widths: th04_main.asm:4579-4678,
 		// 4324-4355,4407-4438,24664-24732; th04/main/scoreupd.asm:60-82.
@@ -782,43 +787,15 @@ void CStageResource::DrawGauge(int curValue,int fullValue,int drawX,int drawY,fl
 	CTh5ExtFont::DrawExtString(str,8,drawX,drawY,colorR,colorG,colorB);
 }
 
-// Native phase boundaries plus discrete HP-triggered changes; no time/cycle thresholds.
-void CStageResource::DrawHPPhaseMarkers(int curHP,int fullHP,int drawX,int drawY,bool midBoss)
+void CStageResource::DrawEnemyGauge(int drawn)
 {
- if(!practice::Options().hpPhaseMarkers||curHP<=0||fullHP<=0)return;
- const int* marks=NULL;int count=0;
- const auto use=[&](const int* values,int n){marks=values;count=n;};
- const int stage=CGame::GVar().m_playStage;
- if(midBoss){
-  return;
- }else{
-  static const int stage1[]={1950,700,450};
-  static const int stage2[]={3300,2050,550};
-  static const int stage3[]={4700,3300,2100,700};
-  static const int stage4Marisa[]={4500,2500,1000};
-  static const int stage4Reimu[]={7900,6300,4500,2700,900};
-  static const int stage5[]={7900,7100,6000,5200,4100,3300,2100,900};
-  static const int stage6[]={10600,7600,5400,3400,1200};
-  static const int extraMugetsu[]={3700};
-  static const int extraGengetsu[]={14700,12700,8900,5500,3000};
-  switch(stage){
-   case 0:use(stage1,3);break;
-   case 1:use(stage2,3);break;
-   case 2:use(stage3,4);break;
-   case 3:if(fullHP==9100)use(stage4Reimu,5);else use(stage4Marisa,3);break;
-   case 4:use(stage5,8);break;
-   case 5:use(stage6,5);break;
-   case 6:if(fullHP==18700)use(extraGengetsu,5);else use(extraMugetsu,1);break;
-  }
- }
- const int filled=(curHP<fullHP?curHP:fullHP)*128/fullHP;
- for(int i=0;i<count;i++){
-  const int pixel=marks[i]*128/fullHP;
-  if(pixel<=0||pixel>=filled)continue;
-  // ZUN.COM's gauge glyph occupies rows 4..11. Inclusive rectangle = one pixel wide.
-  const float x=float(drawX+pixel);
-  CCommonFunctionGraphic::DrawRectangle(x,float(drawY+4),x,float(drawY+11),0,0,0);
- }
+	if (drawn <= 0 || practice::Options().eosdBar || practice::Options().ringBar) return;
+	// All actors supply the animated TRAM width, already in 0..128 units.
+	constexpr float colors[][3] = {{1,0,0},{1,0,1},{0,1,1},{1,1,0},{1,1,1}};
+	const auto& color = colors[drawn / 32];
+	DrawGauge(drawn,128,448,184,color[0],color[1],color[2]);
+	const unsigned char enemy[] = {0xea,0xeb,0xec};
+	CTh5ExtFont::DrawExtString(enemy,3,488,168,1,1,0);
 }
 
 void CStageResource::DrawNumber(int numX,int numY,int number,int nDigit,bool leadingZero,bool rightAlign,float colorR,float colorG,float colorB)
@@ -928,7 +905,8 @@ void CStageResource::DrawWarningColumn(int x,int top,const unsigned char* rgb)
 
 // master.lib/cutline.asm clips x first, dividing toward zero relative to
 // the opposite endpoint. Clipping after rasterization changes the slope.
-void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned char* rgb)
+void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned char* rgb,
+                                  const void* from,const void* to)
 {
 	const auto clip=[](int& x, int& y, int otherX, int otherY) {
 		if (x<0 || x>383) {
@@ -952,6 +930,7 @@ void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned
 	// grcg_line.asm:130-195,250-289. Walk left to right, accumulate a
 	// truncated 16-bit fraction from 0x8000, and include both endpoints.
 	if (x0>x1) {
+		std::swap(from,to);
 		std::swap(x0,x1);
 		std::swap(y0,y1);
 	}
@@ -973,7 +952,12 @@ void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned
 	glDisable(GL_BLEND);
 	glColor3f(rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
 	glBegin(GL_QUADS);
+	const auto a=web::graphics::Follow(from), b=web::graphics::Follow(to);
 	for (int i=0;i<=length;++i) {
+		const float t=length ? float(i)/length : 0;
+		web::graphics::Motion link(web::graphics::Offset{
+			a.x0+(b.x0-a.x0)*t,a.y0+(b.y0-a.y0)*t,
+			a.x1+(b.x1-a.x1)*t,a.y1+(b.y1-a.y1)*t});
 		const int minor=(0x8000+i*step)>>16;
 		const float x=float(left+(dx>=dy ? i : minor));
 		const float y=float(bottom-sign*(dx>=dy ? minor : i));
@@ -987,7 +971,7 @@ void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned
 }
 
 void CStageResource::DrawLine(float gameCoordSrcX,float gameCoordSrcY,float gameCoordTarX,float gameCoordTarY,
-							  float colorR,float colorG,float colorB,float width)
+							  float colorR,float colorG,float colorB,float width,const void* tip)
 {
 	gameCoordSrcX=gameCoordSrcX/16.0f+m_pStage->m_playAreaUpperLeftX;
 	gameCoordSrcY=gameCoordSrcY/16.0f+m_pStage->m_playAreaUpperLeftY;
@@ -1022,8 +1006,13 @@ void CStageResource::DrawLine(float gameCoordSrcX,float gameCoordSrcY,float game
   const float length=sqrtf(dx*dx+dy*dy);
   if(length>0){const float nx=-dy/length*width*.5f,ny=dx/length*width*.5f;
    glBegin(GL_QUADS);
-   glVertex2f(gameCoordSrcX+nx,gameCoordSrcY+ny);glVertex2f(gameCoordTarX+nx,gameCoordTarY+ny);
-   glVertex2f(gameCoordTarX-nx,gameCoordTarY-ny);glVertex2f(gameCoordSrcX-nx,gameCoordSrcY-ny);
+   glVertex2f(gameCoordSrcX+nx,gameCoordSrcY+ny);
+   {
+    web::graphics::Motion end(web::graphics::Follow(tip));
+    glVertex2f(gameCoordTarX+nx,gameCoordTarY+ny);
+    glVertex2f(gameCoordTarX-nx,gameCoordTarY-ny);
+   }
+   glVertex2f(gameCoordSrcX-nx,gameCoordSrcY-ny);
    glEnd();
   }
  }else
@@ -1032,6 +1021,7 @@ void CStageResource::DrawLine(float gameCoordSrcX,float gameCoordSrcY,float game
 	glLineWidth(width);
     glBegin(GL_LINES);
 		glVertex2f(gameCoordSrcX,gameCoordSrcY);
+		web::graphics::Motion end(web::graphics::Follow(tip));
 		glVertex2f(gameCoordTarX,gameCoordTarY);
 	glEnd();
 	glLineWidth(1);
@@ -1083,6 +1073,7 @@ void CStageResource::DrawRectangle(float gameCoordX,float gameCoordY,float width
 void CStageResource::DrawPlayAreaMask(unsigned char *pMask,float colorR,float colorG,float colorB)
 {
 	if (!pMask) return;
+	const float opacity=CGame::GVar().m_options.reduceFlashes ? .5f : 1.f;
 	for (int i=0;i<23;i++)
 		for (int j=0;j<24;j++)
 			if ((pMask[i*4+j/8]&(1<<(7-j%8)))!=0)
@@ -1090,7 +1081,7 @@ void CStageResource::DrawPlayAreaMask(unsigned char *pMask,float colorR,float co
 				float x,y;
 				x=(float)(m_pStage->m_playAreaUpperLeftX+j*16);
 				y=(float)(m_pStage->m_playAreaUpperLeftY+i*16);
-				CCommonFunctionGraphic::DrawRectangle(x,y,x+15,y+15,colorR,colorG,colorB);
+				CCommonFunctionGraphic::DrawRectangle(x,y,x+15,y+15,colorR,colorG,colorB,opacity);
 			}
 }
 
@@ -1100,11 +1091,11 @@ void CStageResource::DrawStageObjectImage(C2DImage *pImage,float gameCoordX,floa
 				 gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY);
 }
 void CStageResource::DrawStageObjectImageColorScaled(C2DImage *pImage,float gameCoordX,float gameCoordY,
-												   float colorR,float colorG,float colorB)
+												   float colorR,float colorG,float colorB,float opacity)
 {
 	pImage->DrawColorScaled(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
 							gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY,
-							colorR,colorG,colorB);
+							colorR,colorG,colorB,true,opacity);
 }
 int CStageResource::ResolveMapTileVRAMOffset(unsigned short imageVO)
 {
@@ -1184,6 +1175,22 @@ void CStageResource::SetGlobalPalette0(unsigned char r,unsigned char g,unsigned 
 	}
 }
 
+void CStageResource::DrawEnemyHitAt(C2DImage *image,float left,float top,bool pureWhite)
+{
+	if (CGame::GVar().m_options.reduceFlashes)
+		image->DrawColorScaled(left,top,1.f,.82f,.82f);
+	else if (pureWhite)
+		image->DrawWhiteMask(left,top);
+	else
+		image->DrawColorMask(left,top,m_palette[45]/255.f,m_palette[46]/255.f,m_palette[47]/255.f);
+}
+
+void CStageResource::DrawEnemyHit(C2DImage *image,float gameCoordX,float gameCoordY)
+{
+	DrawEnemyHitAt(image,gameCoordX/16-image->m_width/2+m_pStage->m_playAreaUpperLeftX,
+	                     gameCoordY/16-image->m_height/2+m_pStage->m_playAreaUpperLeftY);
+}
+
 void CStageResource::DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
 {
 	pImage->DrawColorMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
@@ -1228,12 +1235,7 @@ void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoor
 	web::graphics::Flush();
 #endif
 	m_planeOrPixels.resize(size_t(rw)*size_t(rh)*4);
-#if defined(__EMSCRIPTEN__)
-	const int readY=glY-40; // 400-line framebuffer, 480-line virtual coordinates.
-#else
-	const int readY=glY;
-#endif
-	glReadPixels(x0,readY,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
+	glReadPixels(x0,glY,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
 	unsigned char pal[16][3];
 	for (int i=0;i<16;i++) {
 		pal[i][0]=Palette4To8(m_palette[i*3+0]>>4);

@@ -39,7 +39,8 @@ public:
 	bool m_bPracticeMode;
  bool m_turboMode;
  unsigned int m_combatRevision;
- static constexpr unsigned int CurrentPracticeVersion=4;
+ static constexpr unsigned int KurumiIntroVersion=5;
+ static constexpr unsigned int CurrentPracticeVersion=KurumiIntroVersion;
  unsigned int m_practiceVersion;
  practice::Config m_practiceConfig;
 
@@ -76,6 +77,8 @@ public:
  StageCarryState m_stageCarry[7];
  void TouchMotion(float& x,float& y,bool playback);
  bool HasRecordedStage() const;
+ bool HasStage(int stage) const;
+ bool LoadStage(const char* path,int stage);
  int ReadFrame() const {return m_opIdx;}
  int ReadStage() const {return m_opStage;}
 

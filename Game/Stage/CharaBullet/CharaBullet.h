@@ -27,6 +27,7 @@ typedef struct strCHARA_BULLET{
 	unsigned char damage;
 	float moveAngle;
 	bool inHitSnapshot;
+	signed char laserSide;
 }CHARA_BULLET;
 
 class CStage;
@@ -69,7 +70,8 @@ public:
 
 public:
 	int GetDamage(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss,bool bReflectAndAddScore=false);
-	int HittestAndClear(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss,bool reflect=false);
+	enum class Target { Enemy, Boss, BossPart };
+	int HittestAndClear(float ctrX,float ctrY,float halfWidth,float halfHeight,Target target,bool reflect=false);
 protected:
 	void ConvertToHitRecord(int bulletRecordIdx);
 

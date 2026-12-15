@@ -4,7 +4,8 @@ export class FrameClock {
     add(time){
         const elapsed=this.last===null?0:Math.max(0,time-this.last);
         this.last=time;
-        this.credit=Math.min(.07,this.credit+elapsed/1000);
+        // Limit a single stall, not the time saved toward a slow frame (14 fps = 71.4 ms).
+        this.credit+=Math.min(.07,elapsed/1000);
         this.steps=0;
         return elapsed;
     }
@@ -14,6 +15,7 @@ export class FrameClock {
         if(!this.due(period))return false;
         this.credit-=period;
         this.steps++;
+        if(this.steps===4 && this.credit>=period)this.credit%=period;
         return true;
     }
 }
@@ -47,15 +49,19 @@ export function startClock(m,onScene,onError,onQuit) {
         try {
             if(!paused) {
                 clock.add(now);
+                let smooth=false;
                 // Draw every tick into the FBO. Only the final one is visible per rAF.
                 while(clock.consume(m._th05_frame_seconds())) {
+                    smooth=m._th05_motion(clock.credit/m._th05_frame_seconds(),0);
                     if(!m._th05_tick(1))throw Error('游戏已停止，请刷新页面重新启动');
                     m._th05_post_present();
                     const scene=m._th05_scene();
                     if(!scene && !m._th05_alive()){onQuit().catch(onError);return;}
                     if(last!==scene){last=scene;onScene(scene);}
                 }
-                if(display.fresh(now,true,clock.steps,m._th05_frame_seconds()))m._th05_present();
+                const period=m._th05_frame_seconds();
+                const extra=!clock.steps && m._th05_motion(clock.credit/period,1);
+                if(extra || display.fresh(now,!smooth,clock.steps,period))m._th05_present();
             }
             requestAnimationFrame(frame);
         } catch(e){onError(e);}

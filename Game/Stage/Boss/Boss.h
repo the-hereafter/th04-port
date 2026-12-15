@@ -61,6 +61,7 @@ protected:
 	int m_imgGoRight;
 
 	bool m_bHitThisFrame;
+	bool m_acceptsDamage = false;
 	int m_HPLostThisFrame;
 
 	float m_deathExplodeCenterX,m_deathExplodeCenterY;
@@ -77,7 +78,6 @@ public:
 protected:
 	int m_lastDrawnHP;
 	void StepHPGauge(int curHP,int fullHP);
-	void DrawHPGaugeAndExtStrEnemy(int fullHP);
 	void GetDmgOffAndCrashChara();
 	int GetDmgOnAndCrashChara();
 	int GetDmgAndTestCrash(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx);

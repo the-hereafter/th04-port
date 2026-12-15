@@ -9,6 +9,22 @@
 
 namespace th5w{
 
+struct ExtraOptions {
+	enum Language { Japanese, English, SimplifiedChinese, TraditionalChinese, LanguageCount };
+	int language = Japanese;
+	bool playerPoint = false;
+	enum HitboxMode { HitboxesOff, HitboxesSelf, HitboxesAll };
+	int hitboxes = HitboxesOff;
+	bool smoothMotion = false;
+	bool reduceFlashes = false;
+	int musicVolume = 100;
+	int effectVolume = 100;
+	int aspect = 0;
+	bool bossInfo = false;
+	bool stageIntro = true;
+	void ApplyAspect() const;
+};
+
 class CGlobalVariableAndStatistics
 {
 public:
@@ -30,6 +46,7 @@ public:
 	//loaded from config
 	bool m_bClear[4][5];
 	bool m_bExtraPlayable[4];
+	bool m_allStagesUnlocked = false;
 	unsigned char m_defaultHighScoreName[10];
 	char m_defaultReplayName[10];
 
@@ -37,7 +54,8 @@ public:
 	int m_nInitLife;
 	int m_nInitBomb;
 	int m_initDifficulty;
-	int m_bgmMode; // 0=off, 1=FM26 (.M26), 2=FM86 (.M86)
+	ExtraOptions m_options;
+	int m_bgmMode; // 0=off, 1=FM26 (.M26), 2=FM86 (.M86), 3=Akyu Vol. 1
 	int m_seMode;  // 0=off, 1=FM (MIKO.EFC), 2=beep
 	int m_activeSeMode=1; // Runtime SE mode (ReC98 TH04 Options OC_SE does not immediately reload).
  bool m_turboMode; // Saved option: true = Turbo, false = native bullet-dependent Slow.
@@ -49,6 +67,7 @@ public:
 	int DreamScoreUnit() const;
 
 	void LoadConfig();
+	void BeginReplay(CReplay&& replay,int stage);
 	void LoadProgramConfig();
 	bool SaveConfig();
 	void OnClear();
@@ -113,7 +132,11 @@ public:
 	unsigned int m_titleRandSeed = 0; // ReC98 resident->rand incremented per title loop iteration.
 	bool m_scoreSegmentValid[2][5] = {};
 
-	bool m_bCanSaveReplay;
+private:
+	bool m_replayEligible = false;
+public:
+	void DisableReplaySave() { m_replayEligible = false; }
+	bool CanSaveReplay() const;
 	bool m_bDebugSession = false; // CLI --stage / ending preview: never persist progress, scores or config.
 	bool m_bDebugWarped = false;  // CLI --warp > 0: cannot be saved as a normal replay.
 

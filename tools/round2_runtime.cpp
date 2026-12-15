@@ -4,6 +4,8 @@
 #include "portable/Platform.hpp"
 #include "Game/Game.h"
 #include "Game/Stage/Stage.h"
+#include "Game/Stage/Chara/Chara.h"
+#include "Game/Practice/Practice.h"
 #include "gameLib/th5DatFile/CD2CDG/CD2CDGFile.h"
 #include "Game/Original/OriginalFeatures.h"
 #include <cassert>
@@ -18,6 +20,8 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/Enemy/Enemy.h"
 #include "Game/Stage/PopupNumber/PopupNumber.h"
 #include "Game/Stage/CharaBullet/CharaBullet.h"
+#include "Game/Stage/SparkEffect/SparkEffect.h"
+#include "Game/Stage/Boss/BossStage1.h"
 #include "Game/Stage/Boss/BossStage3.h"
 #include "Game/Stage/FloatingText/FloatingText.h"
 #include "Game/Stage/Boss/BossStage4.h"
@@ -161,6 +165,124 @@ struct PracticeTests {
         puts("stage 4 pellet template and five fixed-speed amulet stacks verified");
     }
     auto& res=*real.m_pStageRes;
+    {
+        const bool saved=v.m_options.reduceFlashes;
+        const auto sample=[&](int tone,bool reduced){
+            v.m_options.reduceFlashes=reduced;
+            web::graphics::BeginFrame();
+            glClearColor(0,.4f,1,1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            res.ApplyBombPaletteTone(tone);
+            web::graphics::Flush();
+            std::array<unsigned char,4> rgba{};
+            glReadPixels(100,200,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+            return rgba;
+        };
+        const auto base=sample(100,false);
+        assert(sample(100,true)==base);
+        for(int tone:{150,196,200}){
+            const auto normal=sample(tone,false),reduced=sample(tone,true);
+            for(int i=0;i<3;++i){
+                if(tone==200)assert(normal[i]==255);
+                assert(std::abs(2*reduced[i]-normal[i]-base[i])<=1);
+            }
+        }
+        v.m_options.reduceFlashes=saved;
+        puts("white flash blends with the original playfield at half opacity");
+    }
+    {
+        auto& sparks=*real.m_pSparkEffect;
+        auto& shots=*real.m_pCharaBullet;
+        const auto saved=v.m_options.reduceFlashes;
+        res.m_palette[36]=255;
+        res.m_palette[37]=res.m_palette[38]=0;
+        sparks.AddEffect(40*16,80*16,32,1,false);
+        sparks.AddEffect(80*16,80*16,64,1,false);
+        sparks.AddEffect(160*16,80*16,128,1,true);
+        shots.m_originalHitCounter=0;
+        auto* shot=shots.Allocate(120*16,80*16,28,8);
+        shot->inHitSnapshot=true;
+        assert(shots.GetDamage(120*16,80*16,128,128,true)==8);
+        const auto check=[&](int x,bool translucent){
+            unsigned char pixels[8*8*4];
+            glReadPixels(real.m_playAreaUpperLeftX+x-4,480-real.m_playAreaUpperLeftY-84,8,8,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+            int count=0;
+            for(int i=0;i<8*8*4;i+=4)if(pixels[i]){
+                ++count;
+                assert(std::abs(int(pixels[i])-(translucent?128:255))<=1);
+                assert(std::abs(int(pixels[i+2])-(translucent?128:0))<=1);
+            }
+            assert(count>0);
+        };
+        for(bool reduced:{false,true}){
+            v.m_options.reduceFlashes=reduced;
+            web::graphics::BeginFrame();
+            glClearColor(0,0,1,1);glClear(GL_COLOR_BUFFER_BIT);
+            sparks.Draw();
+            web::graphics::Flush();
+            check(40,reduced);
+            check(80,reduced);
+            check(120,reduced);
+            check(160,reduced);
+        }
+        const auto render=[&](bool reduced,auto draw){
+            v.m_options.reduceFlashes=reduced;
+            web::graphics::BeginFrame();
+            glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+            draw();
+            web::graphics::Flush();
+            std::array<unsigned char,32*32*4> pixels{};
+            glReadPixels(real.m_playAreaUpperLeftX+104,480-real.m_playAreaUpperLeftY-96,
+                         32,32,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            return pixels;
+        };
+        const auto empty=render(false,[]{});
+        const auto impact=[&]{shots.DrawBullets();};
+        const auto hit=render(false,impact);
+        assert(hit!=empty && hit==render(true,impact));
+        auto& player=*real.m_pChara;
+        const auto oldX=player.m_curX,oldY=player.m_curY;
+        const int oldFrame=real.m_curFrame,oldInv=player.m_invulnerableTimeLeft;
+        player.m_curX=120*16;player.m_curY=80*16;
+        player.m_invulnerableTimeLeft=30;
+        const auto drawPlayer=[&]{player.Draw();};
+        real.m_curFrame=4;
+        const auto white=render(false,drawPlayer);
+        assert(white!=empty && white==render(true,drawPlayer));
+        real.m_curFrame=5;
+        const auto normal=render(false,drawPlayer);
+        assert(normal!=empty && normal!=white && normal==render(true,drawPlayer));
+        player.m_curX=oldX;player.m_curY=oldY;
+        player.m_invulnerableTimeLeft=oldInv;real.m_curFrame=oldFrame;
+        v.m_options.reduceFlashes=saved;
+        puts("all sparks blend at 50%; impact and invulnerability frames unchanged");
+    }
+    {
+        CBossStage1 orange;
+        const int stage=v.m_playStage;
+        const bool logo=real.m_bLogo;
+        auto* originalBoss=real.m_pBoss;
+        real.m_bLogo=false;v.m_playStage=0;
+        real.m_pBoss=&orange;orange.m_pStage=&real;
+        orange.m_curPhase=3;orange.m_curHP=1350;orange.m_lastDrawnHP=56;
+        const auto bar=real.GetBossBarData();
+        assert(bar.present && bar.index==1 && bar.count==3 && bar.end==450);
+        for(bool detailed:{false,true}){
+            web::graphics::BeginFrame();
+            glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+            real.DrawEnemyInfo(bar,detailed);
+            web::graphics::Flush();
+            const int width=detailed?160:128;
+            unsigned char row[160*4];
+            glReadPixels(detailed?432:448,479-(detailed?150:168)-29,width,1,GL_RGBA,GL_UNSIGNED_BYTE,row);
+            for(int i=0;i<width;++i){
+                const bool tick=i==450*width/3050 || i==1950*width/3050;
+                assert((row[i*4] || row[i*4+1] || row[i*4+2])==tick);
+            }
+        }
+        real.m_pBoss=originalBoss;real.m_bLogo=logo;v.m_playStage=stage;
+        puts("stage 1 HUD and Tab show only the two phase boundaries");
+    }
     auto sprite=res.m_patternArray.LoadedImage(128);
     assert(sprite && !sprite->GetDataPointer() && !sprite->m_planeBits.empty());
     web::graphics::BeginFrame();
@@ -395,6 +517,112 @@ struct PracticeTests {
         assert(scene->BrowserDialogue());
         puts("stage 2 Kurumi stable across pause and dialogue redraws");
     }
+    {
+        v.m_replay.CloseStage();
+        v.m_bPracticeMode=v.m_bReplayMode=false;
+        v.m_playStage=0;
+        v.OnBeginGame();
+        auto scene=std::make_unique<CStage>();
+        scene->Initialize();
+        scene->m_bLogo=false;
+        const auto key=[&](int input){scene->StepFrame(input);scene->StepFrame(0);};
+        key(0x1000);
+        key(1);
+        assert(scene->m_pauseCursorPos==3);
+        key(1);
+        key(32);
+        assert(scene->m_bPaused && !scene->m_bQuit);
+        key(16);
+        assert(!scene->m_bPaused && !scene->m_bInCharaBomb);
+        scene->StepFrame(0);
+        const auto frames=v.m_replay.m_keyState[0].size();
+        key(0x1000);
+        key(2);key(2);
+        key(0x2000);
+        assert(scene->StepFrame(0)==STAGE_END_SAVE_EXIT);
+        assert(v.m_replay.HasRecordedStage() && v.m_replay.m_keyState[0].size()==frames);
+        assert(v.CanSaveReplay() && v.m_replay.SaveFile("eligible.rpy"));
+        CReplay recorded;
+        assert(recorded.LoadFile("eligible.rpy"));
+        scene->CommitContinueAccept();
+        assert(!scene->CanSavePausedRun() && !v.m_replay.SaveFile("eligible.rpy"));
+        assert(recorded.LoadFile("eligible.rpy"));
+        std::remove("eligible.rpy");
+        puts("pause wrap, empty replay, cancel and partial recording verified");
+    }
+    {
+        v.OnBeginGame();
+        assert(v.CanSaveReplay());
+        practice::Toggle(practice::Invincible);
+        assert(!v.CanSaveReplay());
+        v.OnBeginGame();
+        assert(!v.CanSaveReplay());
+        practice::Toggle(practice::Invincible);
+        assert(!v.CanSaveReplay());
+        v.OnBeginGame();
+        assert(v.CanSaveReplay());
+        puts("continue and cheats disable replay saving until a clean restart");
+    }
+    {
+        v.m_playStage=1;
+        for(bool practiceRun:{false,true}){
+            v.m_bPracticeMode=practiceRun;
+            v.m_bReplayMode=false;
+            v.OnBeginGame();
+            v.m_curDream=5; // Previous stage's final value or a practice preset.
+            const int expected=practiceRun?5:0;
+            {
+                auto stage=std::make_unique<CStage>();
+                stage->Initialize();
+                assert(stage->GetDream()==expected && stage->GetDreamScore()==(practiceRun?800:0));
+                assert(v.m_replay.m_curDream[1]==expected);
+                v.m_replay.PutNextdata(0);
+                v.m_replay.CloseStage();
+            }
+            // Older recordings captured Dream before the stage reset.
+            v.m_replay.m_curDream[1]=5;
+            v.m_bReplayMode=true;
+            v.OnBeginGame();
+            auto replay=std::make_unique<CStage>();
+            replay->Initialize();
+            assert(!replay->m_bQuit && replay->GetDream()==expected);
+            assert(replay->GetDreamScore()==(practiceRun?800:0));
+            v.m_replay.CloseStage();
+        }
+        v.m_bReplayMode=false;
+        v.m_playStage=0;
+        puts("stage 2 story and legacy replay reset Dream; practice preserves its preset");
+    }
+    for(int mode=0;mode<4;++mode){
+        v.m_bPracticeMode=true;
+        v.OnBeginGame();
+        auto scene=std::make_unique<CStage>();
+        scene->Initialize();
+        auto& player=*scene->m_pChara;
+        const int lives=scene->m_nCurLife;
+        assert(practice::HitCount()==0);
+        if(mode==2)practice::Toggle(practice::AutoBomb);
+        if(mode==3)practice::Toggle(practice::Invincible);
+        player.m_invulnerableTimeLeft=2;
+        player.m_bMiss=true;
+        player.Step();
+        assert(practice::HitCount()==0);
+        player.m_bMiss=true;
+        player.Step();
+        assert(practice::HitCount()==1 && original::Stats().misses==0);
+        if(mode==1)scene->m_curGameKeyState=16;
+        player.m_bMiss=true;
+        player.Step();
+        scene->m_curGameKeyState=0;
+        for(int i=0;i<40;++i)player.Step();
+        assert(practice::HitCount()==1 && original::Stats().misses==(mode==0));
+        assert(scene->m_nCurLife==lives-(mode==0));
+        assert(original::Stats().bombs==(mode==1||mode==2));
+        if(mode==2)practice::Toggle(practice::AutoBomb);
+        if(mode==3)practice::Toggle(practice::Invincible);
+        v.m_replay.CloseStage();
+    }
+    puts("practice hit count: death, deathbomb, auto bomb and invincibility verified");
 
  }
 };

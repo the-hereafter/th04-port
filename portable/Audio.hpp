@@ -5,7 +5,8 @@ namespace th5w {
 class CPMDPlayer {
 public:
  static bool Initialize(HWND){return true;}
- static bool LoadPMDData(unsigned char*,int);
+ static bool LoadPMDData(unsigned char*,int,const char* stem);
+ static bool AkyuAvailable();
  static bool UnloadPMDData(){web::MusicAction(0);return true;}
  static std::array<int,8> PianoNotes(){
   std::array<int,8> notes; notes.fill(255);
@@ -28,6 +29,7 @@ public:
  static void SetFrequency(int hz){web::MusicAction(4,hz/44100.);}
  static void SetVolume(float volume){web::MusicAction(5,volume/100.);}
  static void FadeOut(int speed){web::MusicAction(6,double(speed));}
+ static void SetEffectVolume(int percent){web::MusicAction(8,percent/100.);}
  static void OnDeactivate(){
 #ifdef __EMSCRIPTEN__
   EM_ASM({Module.eaglerAudio?.focus(false);});

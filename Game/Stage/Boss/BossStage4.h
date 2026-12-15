@@ -1,4 +1,5 @@
 #pragma once
+#include "BossHealth.h"
 #include "BossStage2.h"
 #include <array>
 #include <vector>
@@ -27,7 +28,10 @@ class CBossStage4 : public CBoss
 		int vx = 0, vy = 0, angle = 0, spin = 0, remainingSpin = 0, radius = 0;
 		bool active = false;
 	};
-	std::array<Bit, 4> m_bits{};
+	static constexpr std::array<int, 4> BitHP{220, 400, 280, 450};
+	static constexpr int MarisaHP = health::marisaHP;
+	static constexpr int MarisaDrops[] = {4500, 2500, 1000};
+	std::array<Bit, BitHP.size()> m_bits{};
 	std::array<Orb, 32> m_orbs{};
 	th04boss::Explosions m_smallExplosions;
 	C2DImage* m_backdropIndexZero = nullptr;

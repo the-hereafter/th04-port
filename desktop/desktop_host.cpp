@@ -19,6 +19,7 @@
 #include <cwchar>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <map>
@@ -32,10 +33,12 @@ int th05_tick(int render);
 void th05_present();
 void th05_post_present();
 double th05_frame_seconds();
+int th05_motion(double fraction,int redraw);
 int th05_alive();
 int th05_scene();
 int th04_current_stage_frame();
 void th05_key(int key, int down);
+void th04_about_letter(int letter);
 void th05_clear();
 void th05_focus(int active);
 void th05_mouse(double x, double y, int down);
@@ -71,6 +74,27 @@ int g_win_rect[4] = {0,0,0,0};
 th04::PmdSynth g_synth(th04::AudioDriver::kSampleRate);
 th04::AudioDriver g_audio;
 bool g_audio_ready = false;
+struct AlbumPlayer {
+    std::vector<std::int16_t> pcm;
+    std::size_t position=0;
+    float volume=1;
+    bool playing=false;
+    int fadeLeft=0,fadeFrames=0;
+
+    void mix(std::int16_t* out,std::size_t frames) {
+        if(!playing || pcm.empty())return;
+        for(std::size_t i=0;i<frames;++i){
+            const float gain=.70f*volume*(fadeFrames?float(fadeLeft)/fadeFrames:1.f);
+            for(int channel=0;channel<2;++channel){
+                *out=static_cast<std::int16_t>(std::clamp(int(*out)+int(pcm[position++]*gain),-32768,32767));
+                ++out;
+            }
+            if(position==pcm.size())position=0;
+            if(fadeLeft && --fadeLeft==0){playing=false;break;}
+        }
+    }
+};
+AlbumPlayer g_album;
 
 std::filesystem::path g_asset_dir;
 bool g_explicit_asset_dir = false;
@@ -340,6 +364,7 @@ bool InitAudio() {
     if (g_audio_ready) return true;
     g_audio_ready = g_audio.init([](std::int16_t* out, std::size_t frames) {
         g_synth.render_stereo_i16(out, frames);
+        g_album.mix(out,frames);
     });
     if (!g_audio_ready) {
         std::cerr << "[th04-port] Audio device initialization failed: " << SDL_GetError() << "\n";
@@ -368,37 +393,58 @@ bool LoadEfcBank(const unsigned char* data, int size) {
     return true; // prepared destroys the old bank outside the audio lock.
 }
 
-bool LoadPmdSong(const unsigned char* data, int size) {
+bool AkyuAvailable() {
+    return std::filesystem::is_regular_file(resolve_asset_fs_path("akyu/01.pcm"));
+}
+
+bool LoadPmdSong(const unsigned char* data, int size, int album, float gain) {
     th04::PmdSynth prepared(th04::AudioDriver::kSampleRate);
     std::string error;
     if (!prepared.load_pmd(data, size > 0 ? static_cast<std::size_t>(size) : 0, &error)) {
         std::cerr << "[th04-port] load_pmd failed (" << size << " bytes): " << error << "\n";
         return false;
     }
+    AlbumPlayer next;
+    next.volume=gain;
+    if(album){
+        char file[32];
+        std::snprintf(file,sizeof(file),"akyu/%02d.pcm",album);
+        std::ifstream stream(resolve_asset_fs_path(file),std::ios::binary|std::ios::ate);
+        const auto bytes=stream.tellg();
+        if(bytes<=0 || std::streamoff(bytes)%4!=0)return false;
+        next.pcm.resize(std::size_t(bytes)/sizeof(std::int16_t));
+        stream.seekg(0);
+        if(!stream.read(reinterpret_cast<char*>(next.pcm.data()),bytes))return false;
+    }
     {
         std::lock_guard<std::mutex> lock(g_audio.mutex());
+        std::swap(next,g_album);
         g_synth.adopt_bgm(prepared);
+        g_synth.set_bgm_volume(album?0.f:gain);
     }
     return true;
 }
 
 void AudioPlay() noexcept {
     std::lock_guard<std::mutex> lock(g_audio.mutex());
+    g_album.playing=true;
     g_synth.set_paused(false);
 }
 
 void AudioPause() noexcept {
     std::lock_guard<std::mutex> lock(g_audio.mutex());
+    g_album.playing=false;
     g_synth.set_paused(true);
 }
 
 void AudioResume() noexcept {
-    std::lock_guard<std::mutex> lock(g_audio.mutex());
-    g_synth.set_paused(false);
+    AudioPlay();
 }
 
 void AudioStop() noexcept {
     std::lock_guard<std::mutex> lock(g_audio.mutex());
+    g_album.playing=false;
+    g_album.pcm.clear();
     g_synth.stop_bgm();
 }
 
@@ -410,13 +456,20 @@ int AudioMeasure() noexcept {
 
 void AudioSetVolume(float vol_0_1) noexcept {
     std::lock_guard<std::mutex> lock(g_audio.mutex());
-    g_synth.set_bgm_volume(std::clamp(vol_0_1, 0.0f, 1.0f));
+    g_album.volume=std::clamp(vol_0_1,0.f,1.f);
+    g_synth.set_bgm_volume(g_album.pcm.empty()?g_album.volume:0.f);
 }
 
 void AudioFadeOut(int speed) noexcept {
     if (speed <= 0 || speed > 255) return;
     std::lock_guard<std::mutex> lock(g_audio.mutex());
     g_synth.start_fadeout(4.7f / static_cast<float>(speed));
+    g_album.fadeFrames=g_album.fadeLeft=int(4.7f*th04::AudioDriver::kSampleRate/speed);
+}
+
+void AudioSetEffectVolume(float volume) noexcept {
+    std::lock_guard<std::mutex> lock(g_audio.mutex());
+    g_synth.set_se_volume(volume);
 }
 
 void AudioPlaySe(int id) noexcept {
@@ -425,9 +478,9 @@ void AudioPlaySe(int id) noexcept {
     g_synth.play_se_id(id);
 }
 
-void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_rgba_bottom_up, int width) {
-    if (!out_rgba_bottom_up || width <= 0) return;
-    std::memset(out_rgba_bottom_up, 0, static_cast<std::size_t>(width) * 16U * 4U);
+void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_rgba, int width, bool chinese, bool ui, int fontSize) {
+    if (!out_rgba || width <= 0) return;
+    std::memset(out_rgba, 0, static_cast<std::size_t>(width) * 16U * 4U);
 #ifdef _WIN32
     const std::wstring wtext = decode_to_wide(ptr, size, codepage);
     if (wtext.empty()) return;
@@ -452,10 +505,11 @@ void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_
     }
 
     HGDIOBJ old_bmp = SelectObject(hdc, bmp);
-    const wchar_t* face = (codepage == 936) ? L"SimSun" : L"MS Gothic";
+    if (ui && wtext.front() < 128) chinese = false;
+    const wchar_t* face = chinese ? L"SimSun" : L"MS Gothic";
     HFONT font = CreateFontW(
-        -15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-        (codepage == 936) ? GB2312_CHARSET : SHIFTJIS_CHARSET,
+        -fontSize, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        chinese ? GB2312_CHARSET : SHIFTJIS_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY,
         FIXED_PITCH | FF_DONTCARE, face
     );
@@ -468,23 +522,23 @@ void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_
     int pen_x = 0;
     for (std::size_t i = 0; i < wtext.size() && pen_x < width; ++i) {
         const wchar_t ch = wtext[i];
-        const int adv = (ch < 0x80) ? 8 : 16;
-        TextOutW(hdc, pen_x, 0, &ch, 1);
+        const int adv = (ch < 0x80 || (ch >= 0xff61 && ch <= 0xff9f)) ? fontSize/2 : fontSize;
+        TextOutW(hdc, pen_x, (16-fontSize)/2, &ch, 1);
         pen_x += adv;
     }
 
     const auto* src = static_cast<const unsigned char*>(bits);
     for (int y = 0; y < 16; ++y) {
-        const int dst_y = 15 - y; // OpenGL bottom-up
+        const int dst_y = ui ? y : 15 - y;
         for (int x = 0; x < width; ++x) {
             const std::size_t si = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4U;
             const std::size_t di = (static_cast<std::size_t>(dst_y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4U;
             const unsigned char v = src[si + 1];
-            if (v >= 64) {
-                out_rgba_bottom_up[di + 0] = 255;
-                out_rgba_bottom_up[di + 1] = 255;
-                out_rgba_bottom_up[di + 2] = 255;
-                out_rgba_bottom_up[di + 3] = 255;
+            if (v >= 96) {
+                out_rgba[di + 0] = 255;
+                out_rgba[di + 1] = 255;
+                out_rgba[di + 2] = 255;
+                out_rgba[di + 3] = 255;
             }
         }
     }
@@ -1024,6 +1078,8 @@ int run_desktop(const RunOptions& opt) {
                     continue;
                 }
                 const SDL_Scancode sc = ev.key.scancode;
+                if (down && !ev.key.repeat && sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z)
+                    th04_about_letter('A' + sc - SDL_SCANCODE_A);
                 if (sc >= 0 && sc < SDL_SCANCODE_COUNT) g_scancode_down[sc] = down;
                 const int vk = sdl_scancode_to_vk(sc);
                 if (vk != 0) {
@@ -1088,16 +1144,17 @@ int run_desktop(const RunOptions& opt) {
                 // Sample the free-running TRAM clock even after long pauses.
                 // The simulation accumulator and replay inputs are independent.
                 th5w::original::SampleDisplayTime(now_ms);
+                th05_motion((accumulator_s-step_s)/step_s,0);
                 th05_tick(1);
                 if(dump_frames&&!frames.completed_stage_body(dump_segment)){th05_shutdown();return 1;}
             }
             accumulator_s -= step_s;
             ++steps;
         }
-        if (steps > 0) {
+        if (steps > 0 || (!opt.watch && th05_motion(accumulator_s/step_s,1))) {
             th05_present();
             th04_desktop::SwapWindowBuffers();
-            th05_post_present();
+            if (steps > 0) th05_post_present();
         }
         SDL_Delay(1);
     }

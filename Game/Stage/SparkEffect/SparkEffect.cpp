@@ -1,5 +1,6 @@
 #include ".\sparkeffect.h"
 #include "../Stage.h"
+#include "../../Game.h"
 #include <string.h>
 
 namespace th5w{
@@ -32,6 +33,7 @@ void CSparkEffect::AddEffect(float origX,float origY,float baseSpeed,int nTrail,
 		auto& p=m_spark[m_nativeRingOffset];
 		m_nativeRingOffset=(m_nativeRingOffset+1)%96;
 		if (p.flag) continue;
+		web::graphics::Forget(&p);
 		p.flag=1;p.age=0;p.curX=origX;p.curY=origY;
 		const int angle=isExplode?((nTrail-i)*256/nTrail)&255:int(p.angle);
 		const int speed=int(baseSpeed)+(isExplode?0:(original::Random()&31));
@@ -68,6 +70,7 @@ void CSparkEffect::Step()
 
 void CSparkEffect::Draw()
 {
+	const float opacity=CGame::GVar().m_options.reduceFlashes ? .5f : 1.f;
 	float color[3];
 	color[0]=m_pStage->m_pStageRes->m_palette[12*3]/255.0f;
 	color[1]=m_pStage->m_pStageRes->m_palette[12*3+1]/255.0f;
@@ -76,10 +79,11 @@ void CSparkEffect::Draw()
 		if (m_spark[i].flag==1)
 		{
 			// ReC98 th04/main/sparks.asm:62-70: integer pixel coordinates via arithmetic right shift.
+			web::graphics::Motion spark(&m_spark[i],m_spark[i].curX,m_spark[i].curY);
 			const float drawX = float(((int)m_spark[i].curX >> 4) * 16);
 			const float drawY = float(((int)m_spark[i].curY >> 4) * 16);
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgSpark[m_spark[i].age%8],
-													  drawX,drawY,color[0],color[1],color[2]);
+				drawX,drawY,color[0],color[1],color[2],opacity);
 		}
 }
 

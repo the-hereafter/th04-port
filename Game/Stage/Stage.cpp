@@ -2,8 +2,11 @@
 #include "DetailAudit.h"
 #endif
 #include <cstdlib>
+#include "Boss/BossHealth.h"
 #include ".\stage.h"
 #include "../Game.h"
+#include "../../portable/PracticeMobile.hpp"
+#include "../../portable/GameText.hpp"
 #include "../Practice/Practice.h"
 #include "../Practice/KeyMonitor.h"
 #include <stdexcept>
@@ -86,7 +89,7 @@ CStage::CStage(void) : m_bPlaySound(this)
 	m_bPaused=false;
 	m_pauseOwner=PauseOwnerNone;
 	m_vPausePhase=VPauseInitialRelease;
-	m_vPauseQuitPending=false;
+	m_pauseExitCode=0;
 	m_pauseCursorPos=0;
 	m_curMenuKeyState=0;
 	m_lastMenuKeyState=0;
@@ -183,9 +186,7 @@ void CStage::DownloadVarFromGlobal()
 	m_nCurLife=CGame::GVar().m_nCurLife;
 	m_nCurBomb=CGame::GVar().m_nCurBomb;
 	m_powerOverflowLevel=CGame::GVar().m_powerOverflowLevel;
-	// ReC98 th04_main.asm:319-325,934-945: normal stage entry resets Dream count and bonus cache to 0.
-	m_curDream=(CGame::GVar().m_bPracticeMode || CGame::GVar().m_bReplayMode)
-		? std::clamp(CGame::GVar().m_curDream,0,7) : 0;
+	m_curDream=g.m_curDream;
 	m_dreamScore=kDreamScoreTable[m_curDream];
 	m_curScore=CGame::GVar().m_curScore;
 	m_highScore=CGame::GVar().m_curHighScore;
@@ -256,6 +257,11 @@ void CStage::InitChara()
 
 void CStage::Initialize()
 {
+	// Normalize before OpenStage snapshots the run. Older story replays stored
+	// the previous stage's Dream count; only practice starts carry a preset.
+	auto& g=CGame::GVar();
+	g.m_curDream=g.m_bPracticeMode ? std::clamp(g.m_curDream,0,7) : 0;
+	m_collisionOverlay.Begin(false);
 	bool replayOpenFailed = false;
 	if (original::DemoActive()) {}
 	else if (CGame::GVar().m_bReplayMode==false)
@@ -277,7 +283,7 @@ void CStage::Initialize()
 	m_bPaused=false;
 	m_pauseOwner=PauseOwnerNone;
 	m_vPausePhase=VPauseInitialRelease;
-	m_vPauseQuitPending=false;
+	m_pauseExitCode=0;
 	m_pauseCursorPos=0;
 	m_curMenuKeyState=0;
 	m_lastMenuKeyState=0;
@@ -371,10 +377,11 @@ void CStage::Initialize()
 	m_lastGameKeyState=0;
 	m_curGameKeyState=0;
 	ApplyPracticeWarp();
- if(practice::TakeQuickIntro()&&!CGame::GVar().m_bReplayMode){
-  if(m_bLogo){char bgm[16];if(CGame::GVar().m_playStage==0)strcpy(bgm,CGame::GVar().m_playChara==1?"ST10":"ST00");else sprintf(bgm,"ST0%d",CGame::GVar().m_playStage);CPMDPlayer::UnloadPMDData();CCommonFunctionMusicSE::LoadMusicToPMDFromDat(&CGame::s_pCurGame->m_th5Dat2,bgm);CPMDPlayer::SetVolume(100);CPMDPlayer::Play();}
-  m_bLogo=false;
- }
+	const bool quickRetry=practice::TakeQuickIntro() && !CGame::GVar().m_bReplayMode;
+	if(m_bLogo && !original::DemoActive() && (quickRetry || !CGame::GVar().m_options.stageIntro)){
+		m_bLogo=false;
+		m_pStageRes->StartStageMusic();
+	}
  GetPhaseTimeout();
  CGame::GVar().OnStageEnter();
  TickBossBar();
@@ -665,7 +672,7 @@ void CStage::DebugWarp(int warpMode)
 {
 	// RPY-02: Debug-warped runs cannot be saved as normal replays.
 	CGame::GVar().m_bDebugWarped = true;
-	CGame::GVar().m_bCanSaveReplay = false;
+	CGame::GVar().DisableReplaySave();
 	// warpMode:
 	//   1 = midboss, 2 = boss, 3 = boss + full-power invulnerable (defeat test)
 	//   4 = boss + full-power invulnerable + continueUsed=1 (bad-ending branch test)
@@ -741,10 +748,14 @@ void CStage::ApplyPracticeWarp()
  const auto& p=CGame::GVar().m_practiceConfig;
  if(!CGame::GVar().m_bPracticeMode||!p.mode||!p.warp||((p.stage==4||p.stage==5)&&p.warp==1))return;
  const int midFrames[]={3100,2600,1600,2800,300000,300000,5400};
- const int target=p.warp==1?midFrames[CGame::GVar().m_playStage]:p.warp==3?p.frame:60000;
+ // ST01.STD spawns Kurumi as its last enemy before the dialogue gate.
+ const auto& game=CGame::GVar();
+ m_kurumiIntro=p.stage==1 && p.warp==2 && (!p.section || (p.HasDialogue() && p.dialogue))
+     && (!game.m_bReplayMode || game.m_replay.m_practiceVersion>=CReplay::KurumiIntroVersion);
+ const int target=m_kurumiIntro?6830:p.warp==1?midFrames[game.m_playStage]:p.warp==3?p.frame:60000;
  // Do not run combat, collect items, change resources or record fake inputs.
  // Advance the original background scroll.
- for(int frame=1;frame<target;frame++){
+ for(int frame=m_kurumiIntro?0:1;frame<target;frame++){
   m_curFrame=frame;
   if(m_pBackground->GetCurScrollSpeed()!=0)m_pBackground->Step();
   if(p.warp==2&&m_pBackground->GetCurScrollSpeed()==0){m_curFrame=frame-1;break;}
@@ -761,6 +772,11 @@ void CStage::ApplyPracticeWarp()
  else
   sprintf(bgm, "ST0%d", CGame::GVar().m_playStage);
  CPMDPlayer::UnloadPMDData();CCommonFunctionMusicSE::LoadMusicToPMDFromDat(&CGame::s_pCurGame->m_th5Dat2,bgm);CPMDPlayer::SetVolume(100);CPMDPlayer::Play();
+ if(m_kurumiIntro){
+  m_practiceDialoguePending=p.section!=0;
+  ResetSound();
+  return;
+ }
  if(p.warp==2){
   // Execute the original dialogue VM so boss graphics, palettes and music are
   // loaded in the original order. Holding Ctrl skips only its visible text.
@@ -801,7 +817,15 @@ void CStage::ApplyPracticeSection()
  const auto ready=[&](){return actualReady()||branchDialogue();};
  const auto step=[&](){
   ++m_curFrame;
-  if(m_pDialogue->IsRunning()){m_curGameKeyState=128;m_pDialogue->Step();m_curGameKeyState=0;return;}
+  if(m_pDialogue->IsRunning()){
+   m_curGameKeyState=128;
+   const bool finished=m_pDialogue->Step()!=0;
+   m_curGameKeyState=0;
+   // Seeking skips StepFrame's resume after Mugetsu's defeat dialogue.
+   if(finished && p.stage==6 && p.warp==2 && targetVariant==1 && variant()==0 && m_pBoss->GetCurPhase()==0xff)
+    static_cast<CBossStageEx*>(m_pBoss)->FinishDefeatDialogue();
+   return;
+  }
   if(p.warp==1){if(!m_pMidBoss||m_pMidBoss->Step())throw std::runtime_error("Practice midboss phase ended before destination");}
   else {if(!m_pBoss)throw std::runtime_error("Practice boss is missing");m_pBoss->Step();}
  };
@@ -821,6 +845,13 @@ void CStage::ApplyPracticeSection()
   if(p.warp==1)m_pMidBoss->m_curHP=hp;
   else {
    m_pBoss->m_curHP=hp;m_pBoss->m_curPhaseEndHP=selected->endHP;
+   if(p.stage==2){
+    auto& elly=*static_cast<CBossStage3*>(m_pBoss);
+    int tier=0;
+    while(tier<4 && hp<=health::stage3[tier+1])++tier;
+    elly.m_tier=tier;
+    elly.m_nModeChange=tier*8;
+   }
   }
  }
  m_practiceSeekDamage=0;m_curFrame=stageFrame;
@@ -950,9 +981,14 @@ void CStage::CheckBoss(int stageFrame)
 			// std_update enters the blocking dialog on EVEN stage frames. There
 			// is no fixed pre-dialog delay, nor a wait for stage enemies to die.
 			if (m_pChara->BombScrollFrozen() ||
-				(!CGame::GVar().m_bPracticeMode && (stageFrame&1))) return;
+				((!CGame::GVar().m_bPracticeMode || m_kurumiIntro) && (stageFrame&1))) return;
 			m_bInBossBattle=true;
 			m_pDialogue->Run();
+			if (m_kurumiIntro) {
+				m_kurumiIntro=false;
+				if (!CGame::GVar().m_practiceConfig.dialogue)
+					while (m_pDialogue->IsRunning()) m_pDialogue->StepWithInput(128);
+			}
 		}
 		// dialog_animate returns to std_update, which activates the boss in
 		// this same body, before the stage VM and all actor updates.
@@ -1046,9 +1082,6 @@ int CStage::StepFrame(unsigned short liveInput)
 			CPMDPlayer::Pause();
 			CPMDPlayer::SetVolume(100);
 		}
-		if (m_quitCode==STAGE_END_CLEAR && CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
-			!practice::LiveToolUsed() && !CGame::GVar().m_bDebugWarped)
-            CGame::GVar().m_bCanSaveReplay=true;
 		// ReC98 th04_main.asm:3720-3747 (GameExecl -> sub_E7DE):
 		// Transitions into MAINE.EXE copy the already-rolled _score (m_drawScore)
 		// to resident->score_last without committing unrolled _score_delta remainder.
@@ -1217,6 +1250,7 @@ int CStage::StepFrame(unsigned short liveInput)
 	detail_audit::palette(1,int(m_curScrFade),m_pStageRes->m_palette);
 #endif
 
+	m_collisionOverlay.Begin(CGame::GVar().m_options.hitboxes == ExtraOptions::HitboxesAll);
 	m_pEnemy->StepEnemyTable();
 
 	m_pBackground->SnapshotPreActor();
@@ -1252,6 +1286,7 @@ int CStage::StepFrame(unsigned short liveInput)
 		const bool stepBeams = m_pBoss->GetCurPhase() < 0xfe &&
 			(stage == 4 || stage == 5 ||
 			 (stage == 6 && static_cast<CBossStageEx*>(m_pBoss)->m_gengetsu));
+		m_pBoss->m_acceptsDamage = false;
 		m_pBoss->Step();
 #ifdef TH04_DETAIL_AUDIT
 	detail_audit::palette(3,int(m_curScrFade),m_pStageRes->m_palette);
@@ -1319,7 +1354,7 @@ int CStage::FinishFrame()
 	m_pLaser->FinishFrame();
 	m_pTextOverlay->Step();
 	m_pFloatingText->Step();
- if(practice::Options().showKeys)practice::RecordKey(5,m_curGameKeyState);
+ if(practice::Options().showKeys)practice::RecordKey(m_curGameKeyState);
  TickLockTimer();TickBossBar();
 	m_pBackground->Step(); // Native end-of-frame scroll, including frame 0.
 	// ReC98 th04_main.asm:403-432: defer snd_se_update until PostPresent (after Draw + swap).
@@ -1352,6 +1387,12 @@ void CStage::TickLockTimer(){
  else if(kind!=m_lockKind||phase!=m_lockPhase)m_lockTimer=1;
  else ++m_lockTimer;
  m_lockKind=kind;m_lockPhase=phase;
+}
+
+bool CStage::MotionAllowed() const
+{
+	return !m_bLogo && !BrowserMenu() && !BrowserDialogue() && !m_bQuit &&
+	       !m_pSummary->m_bRunning && (!m_pBoss || m_pBoss->GetCurPhase()<0xff);
 }
 
 void CStage::Draw()
@@ -1401,8 +1442,10 @@ void CStage::Draw()
 #ifdef TH04_DETAIL_AUDIT
 	detail_audit::layer=6;
 #endif
-	if (m_pMidBoss)
+	if (m_pMidBoss) {
+		web::graphics::Motion mid(m_pMidBoss,m_pMidBoss->m_curX,m_pMidBoss->m_curY);
 		m_pMidBoss->Draw();
+	}
 	m_pEnemy->Draw();
 
  // Keep health rings above large boss sprites (including Shinki wings),
@@ -1432,7 +1475,9 @@ void CStage::Draw()
 #endif
 	m_pEnemyBullet->Draw();
 	m_pCircle->Draw();
-	m_pChara->DrawCollisionArea();
+	if (!BrowserDialogue() && !m_bContinueScr && !m_pSummary->m_bRunning && !m_bQuit &&
+	    (!m_pBoss || m_pBoss->GetCurPhase() != 0xff))
+		m_pChara->DrawCollisionArea();
 	m_pTextOverlay->Draw();
 	// TH04 boss.cpp:248-312, dialog/shared.cpp:168-174,378-385.
 	// After the last explosion flip, dialog_pre writes to the FRONT page
@@ -1457,7 +1502,9 @@ void CStage::Draw()
 		const int phase = m_curFrame;
 		const int dx = shake ? ((phase & 1) ? shake : -shake) : 0;
 		const int dy = (shake ? ((phase & 3) <= 1 ? -shake : shake) : 0) + dialogueShakeY;
-		m_playfieldShake.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, dx, dy);
+		web::graphics::FramebufferEffect([this,dx,dy] {
+			m_playfieldShake.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, dx, dy);
+		});
 	}
 	// The unshaken TRAM border masks the shifted graphics. Keep the hidden
 	// tile rows until after the EGC copy so no black seams enter the field.
@@ -1468,7 +1515,8 @@ void CStage::Draw()
 	// Boss explosions use the same global GVRAM palette as bombs.
 	const int displayTone=allClearFront ? 60 : dialogFront ? 100 : int(m_curScrFade);
 	const int bombTone=std::max(100,displayTone);
-	if (bombTone<=100) PlayAreaFade(float(displayTone));
+	if (displayTone<100)
+		web::graphics::FramebufferEffect([this,displayTone] { PlayAreaFade(float(displayTone)); });
 	// TRAM is not affected by the hardware palette (ReC98 th04_main.asm:420-423).
 	if (bombTone<=100) {
 		m_pTextOverlay->DrawDemoPlay();
@@ -1479,7 +1527,7 @@ void CStage::Draw()
 
 	// ReC98 th04_main.asm:420-423 applies PaletteTone to all GVRAM, HUD too.
 	if (bombTone>100) {
-		m_pStageRes->ApplyBombPaletteTone(bombTone);
+		web::graphics::FramebufferEffect([this,bombTone] { m_pStageRes->ApplyBombPaletteTone(bombTone); });
 		m_pTextOverlay->DrawDemoPlay();
 		m_pDialogue->DrawText();
 	}
@@ -1573,7 +1621,7 @@ void CStage::CommitContinueAccept()
 	m_drawScoreDelta=0;
 	m_extendsGained=0;
 	m_hiscorePopupShown=false;
-	CGame::GVar().m_bCanSaveReplay=false;
+	CGame::GVar().DisableReplaySave();
 }
 
 void CStage::StepContinue(unsigned short liveInput)
@@ -1772,11 +1820,12 @@ void CStage::DrawLogo()
 	DrawStatistics();
 }
 
-void CStage::QuitPause()
+bool CStage::CanSavePausedRun() const
 {
- SetQuit(CGame::GVar().m_bReplayMode?STAGE_END_REPLAY_END:STAGE_END_PLAYER_QUIT);
- m_nQuitFrameLeft=0; // Pause quit has no fifty-frame palette/music fade.
- PracticeResume();
+ const auto& g=CGame::GVar();
+ // The current stage is only flagged as recorded by CloseStage().
+ return g.CanSaveReplay() &&
+        (!g.m_replay.m_keyState[g.m_playStage].empty() || g.m_replay.HasRecordedStage());
 }
 
 void CStage::StepPause(unsigned short liveInput)
@@ -1788,10 +1837,13 @@ void CStage::StepPause(unsigned short liveInput)
   m_pauseOwner=PauseOwnerVanilla;
   m_pauseCursorPos=0;
   m_vPausePhase=VPauseInitialRelease;
-  m_vPauseQuitPending=false;
+  m_pauseExitCode=0;
  }
  if(m_pauseOwner!=PauseOwnerVanilla)return;
- const unsigned short sensed=liveInput&0x703f;
+ const bool replay=CGame::GVar().m_bReplayMode;
+ const int count=replay?2:4;
+ const bool restart=!replay && CGame::s_pCurGame->m_input.GetKeyState(DIK_R);
+ const bool sensed=(liveInput&0x703f)||restart;
  switch(m_vPausePhase){
  case VPauseInitialRelease:
  case VPauseMenuRelease:
@@ -1799,21 +1851,30 @@ void CStage::StepPause(unsigned short liveInput)
   break;
  case VPauseMenuPress:
   if(!sensed)break;
-  if(sensed&3)m_pauseCursorPos=1-m_pauseCursorPos;
-  if(sensed&0x4000){QuitPause();return;}
-  if(sensed&0x1000){
-   m_vPauseQuitPending=false;
-   m_vPausePhase=VPauseExitRelease;
-  }else if(sensed&0x2020){
-   m_vPauseQuitPending=m_pauseCursorPos==1;
-   m_vPausePhase=VPauseExitRelease;
-  }else m_vPausePhase=VPauseMenuRelease;
+  m_vPausePhase=VPauseMenuRelease;
+  if(liveInput&0x1010)m_pauseExitCode=0;
+  else if(restart)m_pauseExitCode=STAGE_END_RESTART;
+  else if(liveInput&0x4000)m_pauseExitCode=replay?STAGE_END_REPLAY_END:STAGE_END_PLAYER_QUIT;
+  else if(liveInput&0x2020){
+   if(replay)m_pauseExitCode=m_pauseCursorPos?STAGE_END_REPLAY_END:0;
+   else {
+    static constexpr int actions[]={0,STAGE_END_RESTART,STAGE_END_SAVE_EXIT,STAGE_END_PLAYER_QUIT};
+    if(actions[m_pauseCursorPos]==STAGE_END_SAVE_EXIT&&!CanSavePausedRun())break;
+    m_pauseExitCode=actions[m_pauseCursorPos];
+   }
+  }else{
+   if(liveInput&3)m_pauseCursorPos=(m_pauseCursorPos+((liveInput&1)?count-1:1))%count;
+   break;
+  }
+  m_vPausePhase=VPauseExitRelease;
   break;
  case VPauseExitRelease:
   if(!sensed){
-   const bool quit=m_vPauseQuitPending;
+   if(m_pauseExitCode){
+    SetQuit(m_pauseExitCode);
+    m_nQuitFrameLeft=0;
+   }
    PracticeResume();
-   if(quit)QuitPause();
   }
   break;
  }
@@ -1829,6 +1890,22 @@ void CStage::DrawPause()
  const unsigned char extExit[]={0xf4,0xf5,0};
  const int x=m_playAreaUpperLeftX+0x1a*8-32;
  const int y=m_playAreaUpperLeftY-16;
+ if(!CGame::GVar().m_bReplayMode){
+  const char* labels[]={
+   locale::Text(u8"\u7ee7\u7eed\u6e38\u620f"),locale::Text(u8"\u91cd\u65b0\u5f00\u59cb"),
+   locale::Text(u8"\u4fdd\u5b58\u5f55\u50cf\u5e76\u9000\u51fa"),locale::Text(u8"\u4e0d\u4fdd\u5b58\u5e76\u9000\u51fa")
+  };
+  CTh5ExtFont::DrawExtString(extPause,100,x,y+160,1,1,0);
+  for(int i=0;i<4;++i){
+   const int width=locale::Pixels(labels[i]),left=x+16-width/2,top=y+192+i*20;
+   const bool selected=i==m_pauseCursorPos,disabled=i==2&&!CanSavePausedRun();
+   const float bright=disabled?.45f:1.f;
+   locale::Print(labels[i],left+1,top+1,0,0,0);
+   locale::Print(labels[i],left,top,bright,bright,selected||disabled?bright:0);
+   if(selected)CCommonFunctionGraphic::DrawRectangle(left,top+16,left+width-1,top+16,bright,bright,bright);
+  }
+  return;
+ }
  CTh5ExtFont::DrawExtString(extPause,100,x,y+0xc*16,1,1,0);
  CTh5ExtFont::DrawExtString(extResume,100,x,y+0xe*16,1,1,m_pauseCursorPos==0);
  CTh5ExtFont::DrawExtString(extExit,100,x,y+0xf*16,1,1,m_pauseCursorPos==1);
@@ -1846,7 +1923,7 @@ bool CStage::Pause()
  else{
   m_pauseCursorPos=0;
   m_vPausePhase=VPauseInitialRelease;
-  m_vPauseQuitPending=false;
+  m_pauseExitCode=0;
  }
  return true;
 }
@@ -1859,7 +1936,7 @@ void CStage::PlayAreaFade(float fadeScale)
 }
 
 
-practice::PhaseTimeout CStage::GetPhaseTimeout() const {
+practice::PhaseTimeout CStage::GetPhaseTimeout(bool nativeUnits) const {
  practice::PhaseTimeout timer;
  const int kind=m_pBoss?2:m_pMidBoss?1:0;
  const void* owner=m_pBoss?static_cast<const void*>(m_pBoss):static_cast<const void*>(m_pMidBoss);
@@ -1868,14 +1945,17 @@ practice::PhaseTimeout CStage::GetPhaseTimeout() const {
   if(m_pBoss)timer=m_pBoss->GetPhaseTimeout();
   else if(m_pMidBoss)timer=m_pMidBoss->GetPhaseTimeout();
  }
- if(!practice::Enabled(practice::LockTimeout)||timer.unit==practice::PhaseTimeout::None){m_timeoutOwner=nullptr;return timer.ForDisplay(practice::Options().phaseTimeoutAsTime,practice::Options().phaseTimeoutAsFrames);}
+ const auto project=[nativeUnits](practice::PhaseTimeout t){
+  return nativeUnits?t:t.ForDisplay(practice::Options().phaseTimeoutAsTime,practice::Options().phaseTimeoutAsFrames);
+ };
+ if(!practice::Enabled(practice::LockTimeout)||timer.unit==practice::PhaseTimeout::None){m_timeoutOwner=nullptr;return project(timer);}
  // Lock the complete display projection, not the actor's attack frame/RNG.
  // Each new stage, actor, phase or F6 activation gets its own snapshot.
  const unsigned int revision=practice::TimeoutLockRevision();
  if(owner!=m_timeoutOwner||kind!=m_timeoutKind||phase!=m_timeoutPhase||revision!=m_timeoutRevision){
   m_timeoutOwner=owner;m_timeoutKind=kind;m_timeoutPhase=phase;m_timeoutRevision=revision;m_timeoutSnapshot=timer;
  }
- return m_timeoutSnapshot.ForDisplay(practice::Options().phaseTimeoutAsTime,practice::Options().phaseTimeoutAsFrames);
+ return project(m_timeoutSnapshot);
 }
 
 void CStage::DrawStatistics()
@@ -1898,32 +1978,25 @@ void CStage::DrawStatistics()
    if(turns){const unsigned char turn[]={0xbd,0xbe,0xbb,0xb7,0};CTh5ExtFont::DrawExtString(turn,4,right-64,y,1,tint,tint);}
   }
  }
-	//draw score and highscore
-	unsigned char extHiScore[]={0xd6,0xd7,0xd8,0xd9,0};
-	CTh5ExtFont::DrawExtString(extHiScore,100,0x3c*8,3*16+40,1,1,0);
-	unsigned char extScore[]={0xd7,0xd8,0xd9,0};
-	CTh5ExtFont::DrawExtString(extScore,100,0x3d*8,5*16+40,1,1,0);
+	const bool details=mobile::Show(mobile::Information,practice::InGameInfoOpen());
+	if (!original::DemoActive() && !practice::AdvancedOpen() && (details || practice::Options().showKeys))
+		practice::DrawKeys(m_curGameKeyState);
+	if (details && !original::DemoActive()) {
+		DrawPracticeInfo();
+		return;
+	}
+	const bool reimu=CGame::GVar().m_playChara==0;
+	const auto label=[](int center,int row,int first,int cells) {
+		for(int i=0;i<cells;++i)
+			CTh5ExtFont::DrawExtChar(first+i,center-cells*8+i*16,row*16+40,1,1,0);
+	};
+	label(512,3,0xd6,4);
+	label(512,5,0xd7,3);
 	m_pStageRes->DrawNumber(0x38*8,4*16+40,m_drawHighScore*10,8,true,false,1,1,1);
 	m_pStageRes->DrawNumber(0x38*8,6*16+40,m_drawScore*10+m_nContinueUsed,8,true,false,1,1,1);
-
-	if (CGame::GVar().m_playChara==0)
-	{
-		unsigned char extReigeki[]={0xda,0xdb,0};
-		CTh5ExtFont::DrawExtString(extReigeki,100,0x39*8,0xb*16+40,1,1,0);
-		unsigned char extReimu[]={0xdc,0xdd,0};
-		CTh5ExtFont::DrawExtString(extReimu,100,0x39*8,0xd*16+40,1,1,0);
-		unsigned char extReiryoku[]={0xde,0xdf,0};
-		CTh5ExtFont::DrawExtString(extReiryoku,100,(practice::Options().numericPower?0x39:0x3e)*8,0x15*16+40,1,1,0);
-	}
-	else
-	{
-		unsigned char extBomb[]={0xe0,0xe1,0};
-		CTh5ExtFont::DrawExtString(extBomb,100,0x39*8,0xb*16+40,1,1,0);
-		unsigned char extPlayer[]={0xe2,0xe3,0};
-		CTh5ExtFont::DrawExtString(extPlayer,100,0x39*8,0xd*16+40,1,1,0);
-		unsigned char extPower[]={0xe4,0xe5,0};
-		CTh5ExtFont::DrawExtString(extPower,100,(practice::Options().numericPower?0x39:0x3e)*8,0x15*16+40,1,1,0);
-	}
+	label(472,11,reimu?0xda:0xe0,2);
+	label(472,13,reimu?0xdc:0xe2,2);
+	label(practice::Options().numericPower?472:512,21,reimu?0xde:0xe4,2);
 
 	//draw bomb row
 	if (m_nCurBomb>5)
@@ -1950,11 +2023,11 @@ void CStage::DrawStatistics()
 	}
 
 	// TH04 HUD: Point items (58,15)/(62,15), Dream numeric (58,17)/(62,17), Graze (58,19)/(62,19), Power bar (56,22)
-	CTh5ExtFont::DrawExtChar(0xe6,0x3a*8,15*16+40,1,1,0);
+	label(472,15,0xe6,1);
 	m_pStageRes->DrawNumber(0x3e*8,15*16+40,m_curNPointItem,5,false,true,1,1,1);
-	CTh5ExtFont::DrawExtChar(0xe7,0x3a*8,17*16+40,1,1,0);
+	label(472,17,0xe7,1);
 	m_pStageRes->DrawNumber(0x3e*8,17*16+40,m_dreamScore*10,5,false,true,1,1,1);
-	CTh5ExtFont::DrawExtChar(0xe8,0x3a*8,19*16+40,1,1,0);
+	label(472,19,0xe8,1);
 	m_pStageRes->DrawNumber(0x3e*8,19*16+40,m_curNGraze,5,false,true,1,1,1);
 
 	// TH04 power gauge color ramp by shot level 0..9: red/red/red/magenta/magenta/blue/green/cyan/yellow/white
@@ -1975,12 +2048,14 @@ void CStage::DrawStatistics()
 										 {0xae,0xc1,0xbd,0xbb,0xaa,2,2,0}};			//"EXTRA"
 	float color[][3]={{0,1,0},{0,1,1},{1,0,1},{1,0,0},{1,0,0}};
 	int dif=CGame::GVar().m_playDifficulty;
-	if(!practice::InGameInfoOpen())CTh5ExtFont::DrawExtString(difficultyExtStr[dif],100,0x39*8,0x17*16+40,color[dif][0],color[dif][1],color[dif][2]);
+	CTh5ExtFont::DrawExtString(difficultyExtStr[dif],100,0x39*8,0x17*16+40,color[dif][0],color[dif][1],color[dif][2]);
 
 	if (m_pMidBoss)
 		m_pMidBoss->DrawStatistics();
 	if (m_pBoss)
 		m_pBoss->DrawStatistics();
+	if (CGame::GVar().m_options.bossInfo && !practice::Options().eosdBar && !practice::Options().ringBar && !original::DemoActive())
+		DrawEnemyInfo(GetBossBarData(),false);
 
 	//draw fps
 	char str[20];

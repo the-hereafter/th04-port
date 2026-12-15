@@ -42,7 +42,7 @@ CGlobalVariableAndStatistics::CGlobalVariableAndStatistics(void)
 	memset(m_clearFlags,0,sizeof(m_clearFlags));
  m_turboMode=m_runTurboMode=true;
 	m_bReplayMode=false;
-	m_bCanSaveReplay=false;
+	DisableReplaySave();
 	memset(m_practiceUnlocked,0,sizeof(m_practiceUnlocked));
 }
 
@@ -109,6 +109,7 @@ void CGlobalVariableAndStatistics::LoadProgramConfig()
 
 bool CGlobalVariableAndStatistics::ExtraUnlocked(int chara, int shot) const
 {
+	if (m_allStagesUnlocked) return true;
 	const int c = chara & 1;
 	const int bit = 1 << (shot & 1);
 	for (int d = 1; d <= 3; d++) // Normal, Hard, Lunatic (Easy does NOT unlock Extra in TH04)
@@ -127,8 +128,19 @@ int CGlobalVariableAndStatistics::DreamScoreUnit() const
 	return kDreamTable[d];
 }
 
+void CGlobalVariableAndStatistics::BeginReplay(CReplay&& replay,int stage)
+{
+	m_replay.CloseStage();
+	m_replay=std::move(replay);
+	m_bReplayMode=true;
+	m_playStage=stage;
+	OnBeginGame();
+}
+
 void CGlobalVariableAndStatistics::LoadConfig()
 {
+	m_options = {};
+	m_allStagesUnlocked = false;
 	m_nInitLife=3;
 	m_nInitBomb=2;
 	m_initDifficulty=1;
@@ -189,7 +201,18 @@ void CGlobalVariableAndStatistics::LoadConfig()
  unsigned char speed[9];fseek(fp,92,SEEK_SET);
  if(fread(speed,1,9,fp)==9&&!memcmp(speed,"TH4SPD1",8)&&speed[8]<=1)m_turboMode=speed[8]!=0;
  unsigned char aud[10];
- if(fread(aud,1,10,fp)==10&&!memcmp(aud,"TH4AUD1",8)&&aud[8]<=2&&aud[9]<=2){m_bgmMode=aud[8];m_seMode=aud[9];m_activeSeMode=m_seMode;}
+ if(fread(aud,1,10,fp)==10&&!memcmp(aud,"TH4AUD1",8)&&aud[8]<=3&&aud[9]<=2){m_bgmMode=aud[8];m_seMode=aud[9];m_activeSeMode=m_seMode;}
+	unsigned char options[15];
+	if (fread(options,1,sizeof(options),fp)==sizeof(options) && !memcmp(options,"TH4OPT1",8) &&
+	    options[8]<ExtraOptions::LanguageCount && options[13]<=100 && options[14]<=100) {
+		m_options = {options[8], options[9]!=0, options[10], options[11]!=0,
+		             options[12]!=0, options[13], options[14]};
+		const int aspect = fgetc(fp);
+		if (aspect >= 0 && aspect < 4) m_options.aspect = aspect;
+		m_options.bossInfo = fgetc(fp)==1;
+		m_options.stageIntro = fgetc(fp)!=0; // Older files end before this setting.
+		m_allStagesUnlocked = fgetc(fp)==1;
+	}
 	fclose(fp);
 }
 
@@ -260,11 +283,20 @@ bool CGlobalVariableAndStatistics::SaveConfig()
 	append("TH4AUD1", 8);
 	const unsigned char aud[2] = {(unsigned char)m_bgmMode, (unsigned char)m_seMode};
 	append(aud, 2);
+	append("TH4OPT1", 8);
+	const auto& o = m_options;
+	const unsigned char options[] = {
+		static_cast<unsigned char>(o.language), o.playerPoint, static_cast<unsigned char>(o.hitboxes), o.smoothMotion, o.reduceFlashes,
+		static_cast<unsigned char>(o.musicVolume), static_cast<unsigned char>(o.effectVolume), static_cast<unsigned char>(o.aspect), o.bossInfo,
+		o.stageIntro, m_allStagesUnlocked
+	};
+	append(options, sizeof(options));
 	return AtomicWriteBytes(TH05_SAVE("th04_game.cfg"), buf.data(), buf.size());
 }
 
 bool CGlobalVariableAndStatistics::PracticeStageUnlocked(int stage) const
 {
+ if(m_allStagesUnlocked) return stage>=0 && stage<=6;
  const int style = PlayStyleIndex();
  return stage>=0 && stage<6 && style>=0 && style<4 &&
   m_playDifficulty>=0 && m_playDifficulty<4 &&
@@ -344,12 +376,11 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 		for (int j=0;j<5;j++)
 			for (int k=0;k<10;k++)
 			{
-				// ReC98 th04/formats/scoredat/recreate.cpp:63-69: gs_DOT (0xC4) names and 5,5,4,4,3,3,2,2,1,1 stages for all ranks.
 				memset(m_highScoreName[i][j][k], 0xC4, 8);
 				m_highScoreName[i][j][k][8]=0;
 				m_highScoreName[i][j][k][9]=0;
 				m_highScore[i][j][k]=(10-k)*10000;
-				m_highScoreFlag[i][j][k]=(unsigned char)(5 - (k / 2));
+				m_highScoreFlag[i][j][k]=static_cast<unsigned char>(5-k/2);
 			}
 
 	// Decode native TH04 GENSOU.SCR (1960 bytes = 2 chars x 5 ranks x 196 bytes)
@@ -493,8 +524,17 @@ bool CGlobalVariableAndStatistics::SaveHighScore()
 	return AtomicWriteBytes(TH05_SAVE("th04_score.dat"), buf.data(), buf.size());
 }
 
+bool CGlobalVariableAndStatistics::CanSaveReplay() const
+{
+	return m_replayEligible && !m_bReplayMode && !m_bDebugWarped && m_nContinueUsed==0 &&
+		!original::DemoActive() && !original::TraceReplayActive();
+}
+
 void CGlobalVariableAndStatistics::OnBeginGame()
 {
+	// A continue or a live assist invalidates the entire run, including earlier stages.
+	m_nContinueUsed=0;
+	m_replayEligible=!m_bReplayMode;
 	practice::ResetRun();
  m_extendsGained=0;
  m_itemMissRankProgress=0;
@@ -522,7 +562,6 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 		m_playDifficulty=m_replay.m_playDifficulty;
 		m_playChara=m_replay.m_playChara & 1;
 		m_playShotType=m_replay.m_playShotType & 1;
-		m_bCanSaveReplay=false;
 		m_nContinueLimit=0;				//although not required, we set it here to avoid bug in replay.
 										//which may cause game over in unexpected places
 	}
@@ -576,7 +615,6 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 		if (m_bPracticeMode)
 		{
 			m_curPower=128;
-			m_curDream=7;
 			m_nCurLife=9; // Eight spare lives; the native HUD displays life - 1.
 			m_nCurBomb=8;
 			m_nBombOnMiss=8;
@@ -584,7 +622,6 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 			m_replay.m_nInitBomb=8;
 			m_nContinueLimit=0;
 		}
-		m_bCanSaveReplay=true;
 	}
 
 	m_curNGraze=0;
@@ -607,7 +644,6 @@ void CGlobalVariableAndStatistics::OnBeginGame()
   if(m_practiceConfig.lockRank)m_playerPerformanceLowerBound=m_playerPerformanceUpperBound=m_practiceConfig.rank;
  }
 	m_curHighScore=m_highScore[m_playChara & 1][m_playDifficulty][0];
-	m_nContinueUsed=0;
  original::BeginRun();
 
 	int pScore[]={5120,5120,5120,5120,5120};

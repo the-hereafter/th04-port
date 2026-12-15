@@ -130,12 +130,14 @@ private:
 
 public:
 	void DrawGauge(int curValue,int fullValue,int drawX,int drawY,float colorR,float colorG,float colorB);
-	void DrawHPPhaseMarkers(int curHP,int fullHP,int drawX,int drawY,bool midBoss);
+	void DrawEnemyGauge(int drawn);
 	void DrawNumber(int numX,int numY,int number,int nDigit,bool leadingZero,bool rightAlign,
 					float colorR,float colorG,float colorB);
 	void DrawStageObjectImage(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawStageObjectImageColorScaled(C2DImage *pImage,float gameCoordX,float gameCoordY,
-										 float colorR,float colorG,float colorB);
+										 float colorR,float colorG,float colorB,float opacity=1.f);
+	void DrawEnemyHitAt(C2DImage *image,float left,float top,bool pureWhite=false);
+	void DrawEnemyHit(C2DImage *image,float gameCoordX,float gameCoordY);
 	void DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawDialogueFace(C2DImage* image,int x,int y);
@@ -145,9 +147,10 @@ public:
 	void DrawCircle(float gameCoordX,float gameCoordY,float radius,
 					float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);
 	void DrawWarningColumn(int x,int top,const unsigned char* rgb);
-	void DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned char* rgb);
+	void DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned char* rgb,
+	                  const void* from=nullptr,const void* to=nullptr);
 	void DrawLine(float gameCoordSrcX,float gameCoordSrcY,float gameCoordTarX,float gameCoordTarY,
-				  float colorR,float colorG,float colorB,float width);
+				  float colorR,float colorG,float colorB,float width,const void* tip=nullptr);
 	void DrawRectangle(float gameCoordX,float gameCoordY,float width,float height,
 					   float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);
 	void DrawPoint(float gameCoordX,float gameCoordY,float colorR,float colorG,float colorB);

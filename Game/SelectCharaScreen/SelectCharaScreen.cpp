@@ -204,8 +204,8 @@ void CSelectCharaScreen::DrawCharacters()
         DrawPortrait(i, 48 + i * 288 - (raised ? 8 : 0), raised ? 44 : 52, raised);
         const int x = 80 + i * 288;
         TitleBox(x, 312, 193, 65, m_palette);
-        op::BoldText(names[i], x + 8, 320, m_palette, raised ? Selected : Inactive);
-        op::BoldText(roles[i], x + 8, 352, m_palette, raised ? Selected : Inactive);
+        op::CenteredText(names[i], x + 96, 320, m_palette, raised ? Selected : Inactive);
+        op::CenteredText(roles[i], x + 96, 352, m_palette, raised ? Selected : Inactive);
     }
 }
 
@@ -217,6 +217,12 @@ void CSelectCharaScreen::DrawShots()
         {"\x83\x43\x83\x8a\x83\x85\x81\x5b\x83\x57\x83\x87\x83\x93\x83\x8c\x81\x5b\x83\x55\x81\x5b",
          "\x20\x20\x20\x83\x89\x83\x73\x83\x62\x83\x68\x83\x56\x83\x87\x83\x62\x83\x67\x20\x20\x20"},
     };
+    if (m_practiceSetup) {
+        DrawPortrait(m_chara, 12, 48, true);
+        TitleBox(40, 308, 193, 32, m_palette);
+        op::CenteredText(shots[m_chara][m_shot], 136, 316, m_palette, Selected);
+        return;
+    }
     DrawPortrait(m_chara, 184, 44, true);
     // The two shot shadows are one pixel narrower than their foregrounds.
     RoundedBox(328, 320, 192, 24, m_palette, Shadow);
@@ -225,12 +231,12 @@ void CSelectCharaScreen::DrawShots()
     RoundedBox(320, 312, 193, 24, m_palette, BoxColor);
     RoundedBox(320, 336, 193, 24, m_palette, BoxColor);
     RoundedBox(128, 312, 192, 24, m_palette, BoxColor);
-    op::BoldText("\x83\x54\x83\x75\x83\x45\x83\x46\x83\x7c\x83\x93\x82\xcc\x91\x49\x91\xf0", 152, 316, m_palette, Inactive);
+    op::CenteredText("\x83\x54\x83\x75\x83\x45\x83\x46\x83\x7c\x83\x93\x82\xcc\x91\x49\x91\xf0", 224, 316, m_palette, Inactive);
     for (int i = 0; i < 2; ++i) {
         const int y = 312 + 24 * i;
         const auto& g = CGame::GVar();
         const auto clear = g.m_clearFlags[m_chara][g.m_playDifficulty] & (1 << i);
-        op::BoldText(shots[m_chara][i], 328, y + 4, m_palette, i == m_shot ? Selected : Inactive);
+        op::CenteredText(shots[m_chara][i], 416, y + 4, m_palette, i == m_shot ? Selected : Inactive);
         // Native normal-weight fullwidth star straddles the box edge at x=312.
         if (clear) op::Text("\x81\x99", 312, y + 4, m_palette, Selected);
     }

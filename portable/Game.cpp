@@ -32,8 +32,17 @@ void CGame::SetVSYNC(bool){}
 void CGame::UpdateFPS(){}
 Cth5DatFile* CGame::FindResource(const char* name){for(auto* pack:{&m_modDat,&m_th5Dat1,&m_th5Dat2})if(pack->GetChildFileIndex(name)>=0)return pack;return nullptr;}
 void CGame::LoadModConfig(){int id=m_modDat.GetChildFileIndex("mod.ini");if(id<0)return;char line[1024];while(m_modDat.Childfgets(line,sizeof(line),id)){unsigned value;if(sscanf(line," TEXT_CODEPAGE = %u",&value)==1)GVar().m_textCodePage=value;if(sscanf(line," USE_SYSTEM_FONT = %u",&value)==1)GVar().m_bUseSystemFont=value!=0;}}
+void ExtraOptions::ApplyAspect() const {
+#ifdef __EMSCRIPTEN__
+ EM_ASM({ Module.canvas.dataset.aspect = 'native classic wide fill'.split(' ')[$0]; }, aspect);
+#endif
+}
 bool CGame::Initialize(bool){
  m_globalVar.Initialize();
+ if(m_globalVar.m_bgmMode==3 && !CPMDPlayer::AkyuAvailable())m_globalVar.m_bgmMode=2;
+ if(locale::LaunchLanguage()>=0)m_globalVar.m_options.language=locale::LaunchLanguage();
+ locale::Select(m_globalVar.m_options.language);
+ m_globalVar.m_options.ApplyAspect();
  if(!m_gameWindow.Create(false,640,480)){web::ReportError("OpenGL initialization failed");return false;}
  m_input.Initialize();
  m_modDat.SetAllowLooseFallback(false);
@@ -95,10 +104,10 @@ bool CGame::Initialize(bool){
   }
  }
 #endif
+ CPMDPlayer::SetEffectVolume(GVar().m_options.effectVolume);
  if(GVar().m_bUseMod){if(!m_modDat.LoadFile(GVar().m_modFileName))return false;LoadModConfig();}
  GVar().m_bUseSystemFont=true;
 #ifndef __EMSCRIPTEN__
- // Optional user-supplied PC-98 font. No atlas is packaged with the port.
  if(const char* path=std::getenv("TH04_PC98_FONT");path && *path && GVar().m_textCodePage==932)
   GVar().m_bUseSystemFont=!CPC98Font::LoadAnex86BMP(path,false);
 #endif
@@ -126,10 +135,14 @@ EMSCRIPTEN_KEEPALIVE int th05_tick(int render) {
     original::BeginTimingFrame();
     lastStep = practice::AdvancedOpen() ? 0 : game->m_pCurScheme->Step();
     if (render) {
+        const auto* stage=game->m_curSchemeID==4 ? static_cast<CStage*>(game->m_pCurScheme) : nullptr;
+        web::graphics::BeginMotion(stage && !lastStep && CGame::GVar().m_options.smoothMotion &&
+            !practice::AdvancedOpen() && stage->MotionAllowed());
         game->m_pCurScheme->Draw();
         practice::DrawStatus();
         practice::EndFrame();
         web::graphics::Flush();
+        web::graphics::EndMotion();
         ++renderVersion;
     } else {
         // Headless trace playback has no swap callback.
@@ -151,15 +164,30 @@ EMSCRIPTEN_KEEPALIVE int th05_tick(int render) {
  });
 }
 EMSCRIPTEN_KEEPALIVE void th05_post_present(){if(game&&!failed&&game->m_pCurScheme)game->m_pCurScheme->PostPresent();}
+EMSCRIPTEN_KEEPALIVE int th05_motion(double fraction,int redraw){
+ const bool rendered=th5w::web::graphics::MotionPhase(int(std::clamp(fraction,0.,1.)*256+.5),redraw!=0);
+ if(!redraw)return game && game->m_curSchemeID==4 && game->m_globalVar.m_options.smoothMotion;
+ if(!rendered)return 0;
+ ++renderVersion;
+ return 1;
+}
 EMSCRIPTEN_KEEPALIVE int th05_step(){return th05_tick(1);}
-EMSCRIPTEN_KEEPALIVE double th05_frame_seconds(){return game?double(th5w::original::FrameDelay())/std::max(1.f,game->m_fpsLimit):1./56;}
+EMSCRIPTEN_KEEPALIVE double th05_frame_seconds(){
+ if(!game)return 1./56;
+ if(th5w::practice::AdvancedOpen())return 1./60;
+ return double(th5w::original::FrameDelay())/std::max(1.f,game->m_fpsLimit);
+}
 EMSCRIPTEN_KEEPALIVE int th05_alive(){return game&&game->m_pCurScheme&&!failed;}
 EMSCRIPTEN_KEEPALIVE int th05_scene(){return game?game->m_curSchemeID:0;}
 EMSCRIPTEN_KEEPALIVE int th05_ticks(){return int(ticks);}
+EMSCRIPTEN_KEEPALIVE void th04_about_letter(int letter){
+ if(game && game->m_curSchemeID==2)
+  static_cast<th5w::CTitleScreen*>(game->m_pCurScheme)->AboutLetter(char(letter));
+}
 EMSCRIPTEN_KEEPALIVE void th05_key(int key,int down){th5w::web::SetKey(key,down!=0);}
 EMSCRIPTEN_KEEPALIVE void th05_clear(){th5w::web::ClearKeys();}
 EMSCRIPTEN_KEEPALIVE void th05_focus(int active){if(game){if(active)game->OnActivate();else game->OnDeactivate();}}
-EMSCRIPTEN_KEEPALIVE void th05_options(int alwaysHitbox,int focusHitbox){th5w::practice::Options().alwaysHitbox=alwaysHitbox!=0;th5w::practice::Options().showHitbox=focusHitbox!=0;}
+EMSCRIPTEN_KEEPALIVE void th05_options(int alwaysHitbox,int focusHitbox){th5w::practice::Options().alwaysHitbox=alwaysHitbox!=0;th5w::CGame::GVar().m_options.playerPoint=focusHitbox!=0;}
 EMSCRIPTEN_KEEPALIVE void th05_mouse(double x,double y,int down){if(ImGui::GetCurrentContext()){auto& io=ImGui::GetIO();io.MousePos=ImVec2(x,y);if(down>=0)io.MouseDown[0]=down!=0;}}
 EMSCRIPTEN_KEEPALIVE void th05_shutdown(){if(game){Guard([]{th5w::original::CloseTraceDump();game->OnGameEnd();});game.reset();}}
 EMSCRIPTEN_KEEPALIVE int th05_save(){if(!game)return 0;if(game->m_globalVar.m_bDebugSession)return 1;const bool a=game->m_globalVar.SaveConfig(),b=game->m_globalVar.SaveHighScore();return (a&&b)?1:0;}
@@ -168,7 +196,21 @@ EMSCRIPTEN_KEEPALIVE int th05_save(){if(!game)return 0;if(game->m_globalVar.m_bD
 extern "C" {
 EMSCRIPTEN_KEEPALIVE double th05_player_x(){if(game&&game->m_curSchemeID==4){auto* p=static_cast<th5w::CStage*>(game->m_pCurScheme)->BrowserPlayer();if(p)return 32+p->GetCurX()/16;}return 224;}
 EMSCRIPTEN_KEEPALIVE double th05_player_y(){if(game&&game->m_curSchemeID==4){auto* p=static_cast<th5w::CStage*>(game->m_pCurScheme)->BrowserPlayer();if(p)return 56+p->GetCurY()/16;}return 376;}
-EMSCRIPTEN_KEEPALIVE int th05_replay_open(const char* path,int stage){if(!game||stage<0||stage>6)return 0;return Guard([&]{using namespace th5w;CReplay candidate;if(!candidate.LoadFile(path)||!candidate.m_stageFlag[stage]||candidate.m_keyState[stage].empty())throw std::runtime_error("Invalid TH04 Replay");delete game->m_pCurScheme;game->m_pCurScheme=nullptr;auto& g=CGame::GVar();g.m_replay.CloseStage();g.m_replay=std::move(candidate);g.m_bReplayMode=true;g.m_playStage=stage;g.OnBeginGame();auto* next=new CStage;game->m_pCurScheme=next;game->m_curSchemeID=4;next->Initialize();});}
+EMSCRIPTEN_KEEPALIVE int th05_replay_open(const char* path,int stage){
+ if(!game||stage<0||stage>6)return 0;
+ return Guard([&]{
+  using namespace th5w;
+  CReplay candidate;
+  if(!candidate.LoadStage(path,stage))throw std::runtime_error("Invalid TH04 Replay");
+  delete game->m_pCurScheme;
+  game->m_pCurScheme=nullptr;
+  CGame::GVar().BeginReplay(std::move(candidate),stage);
+  auto* next=new CStage;
+  game->m_pCurScheme=next;
+  game->m_curSchemeID=4;
+  next->Initialize();
+ });
+}
 EMSCRIPTEN_KEEPALIVE int th05_replay_frame(){return game?game->m_globalVar.m_replay.ReadFrame():0;}
 EMSCRIPTEN_KEEPALIVE int th05_replay_stage(){return game?game->m_globalVar.m_replay.ReadStage():-1;}
 }
@@ -177,15 +219,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE void th05_practice_configure(int enabled){th5w::
 extern "C" EMSCRIPTEN_KEEPALIVE int th05_practice_enabled(){return th5w::practice::Available();}
 extern "C" EMSCRIPTEN_KEEPALIVE int th05_practice_tool(int tool){return tool>=0&&tool<th5w::practice::ToolCount?th5w::practice::Enabled(th5w::practice::Tool(tool)):0;}
 
-extern "C" EMSCRIPTEN_KEEPALIVE void th05_language_configure(const char* game,const char* practice){th5w::locale::Configure(game,practice);}
+extern "C" EMSCRIPTEN_KEEPALIVE void th05_language_configure(const char* language,const char* practice){
+ const int index=th5w::locale::LanguageIndex(language);
+ th5w::locale::LaunchLanguage()=index;
+ if(game)game->m_globalVar.m_options.language=index;
+ th5w::locale::Configure(language,practice);
+}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* th05_practice_label(){return th5w::locale::Text(u8"\u65e0\u654c");}
 
 extern "C" EMSCRIPTEN_KEEPALIVE void th05_present(){th5w::web::graphics::Present();if(!game)return;const double now=emscripten_get_now();if(!fpsStart)fpsStart=now;if(renderVersion!=presentVersion){++freshFrames;presentVersion=renderVersion;}if(now-fpsStart>=500){game->m_fps=freshFrames*1000./(now-fpsStart);freshFrames=0;fpsStart=now;}}
 extern "C" EMSCRIPTEN_KEEPALIVE int th05_replay_save(const char* path){
  if(!game||th5w::original::DemoActive()||th5w::original::TraceReplayActive())return 0;
  const auto& g=game->m_globalVar;
- if(th5w::practice::LiveToolUsed()||g.m_bDebugWarped||!g.m_bCanSaveReplay){
-  th5w::web::ReportError("Cannot save replay: run used live assists or debug warp");
+ if(!g.CanSaveReplay()){
+  th5w::web::ReportError("Cannot save replay: this run is not eligible for recording");
   return 0;
  }
  auto snapshot=g.m_replay;
@@ -225,7 +272,7 @@ void StartTraceStage(){using namespace th5w;const auto& t=original::Trace();
  auto& g=CGame::GVar();g.m_bReplayMode=g.m_bPracticeMode=false;g.m_playStage=t.stage;g.m_playDifficulty=t.difficulty;g.m_playChara=t.chara;g.m_playShotType=t.shot;
  g.m_nInitLife=t.creditLives;g.m_nInitBomb=t.creditBombs;g.m_turboMode=t.turbo!=0;g.OnBeginGame();
  g.m_nCurLife=t.lives;g.m_nCurBomb=t.bombs;g.m_nLifeOnContinue=t.creditLives;g.m_nBombOnMiss=t.creditBombs;g.m_playerPerformance=t.playperf;g.m_runTurboMode=t.turbo!=0;
- g.m_curPower=t.power;g.m_curScore=t.score/10+t.pendingScore;g.m_nContinueUsed=t.continues;g.m_bCanSaveReplay=false;
+ g.m_curPower=t.power;g.m_curScore=t.score/10+t.pendingScore;g.m_nContinueUsed=t.continues;g.DisableReplaySave();
  original::Stats().misses=static_cast<unsigned char>(t.misses);original::Stats().bombs=static_cast<unsigned char>(t.bombsUsed);
  // The snapshot is AFTER session initialization. No randring refill here.
  original::traceRngActive=true;original::RestoreTraceRng();
@@ -281,7 +328,7 @@ extern "C" int th04_launch_stage(int stage,int chara,int shot,int warpMode){
    g.m_playDifficulty=(warpMode==2)?4:1;
    g.m_nContinueUsed=(warpMode==1)?1:0;
    g.m_curScore=(warpMode==2)?9000000:(warpMode==0?8500000:500000);
-   g.m_bCanSaveReplay=false;
+   g.DisableReplaySave();
    g.m_runTurboMode=true;
    original::BeginRun();
    original::Stats().frames=36000;
@@ -304,7 +351,7 @@ extern "C" int th04_launch_stage(int stage,int chara,int shot,int warpMode){
   g.m_playStage=stage;
   g.m_playDifficulty=(stage==6)?4:1;
   g.OnBeginGame();
-  if(warpMode>0) g.m_bCanSaveReplay=false;
+  if(warpMode>0) g.DisableReplaySave();
   g.m_curPower=64;
   ApplyLaunchSeed();
   auto* next=new CStage;
@@ -365,7 +412,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int th04_replay_mask(const char* path) {
  if (!replay.LoadFile(path)) return 0;
  int mask=0;
  for (int i=0;i<7;++i)
-  if (replay.m_stageFlag[i] && !replay.m_keyState[i].empty()) mask |= 1<<i;
+  if (replay.HasStage(i)) mask |= 1<<i;
  return mask;
 }
 #endif

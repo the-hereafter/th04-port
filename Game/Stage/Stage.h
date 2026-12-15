@@ -13,6 +13,8 @@
 #include "../../gameLib/th5DatFile/std/STDFile.h"
 #include "StageResource.h"
 #include "PlayfieldShake.h"
+#include "../../portable/Graphics.hpp"
+#include <vector>
 
 #include <math.h>
 
@@ -95,6 +97,7 @@ friend struct PracticeTests;
 		m_shakeUntilFrame = m_curFrame + frames;
 	}
  bool m_practiceDialoguePending=false;
+ bool m_kurumiIntro=false;
  int m_practiceSeekDamage=0;
  void ApplyPracticeSection();
  int m_lockTimer,m_lockPhase,m_lockKind,m_fastRetryCountdown;
@@ -166,6 +169,28 @@ protected:
 	CLaser *m_pLaser;
 	CSummary *m_pSummary;
 
+	// Display-only snapshot, refreshed on simulation steps (not paused redraws).
+	struct CollisionOverlay {
+		struct Point { int x, y; const void* slot; };
+		struct Box { int left, top, right, bottom; const void* slot; };
+		std::vector<Point> bullets;
+		std::vector<Box> hazards;
+		bool enabled = false;
+
+		void Begin(bool all) {
+			enabled = all;
+			bullets.clear();
+			hazards.clear();
+		}
+		// Inclusive Q12.4 bounds of the player center that would make contact.
+		void Bounds(int left, int top, int right, int bottom, const void* slot=nullptr) {
+			if (enabled) hazards.push_back({left >> 4, top >> 4, right >> 4, bottom >> 4, slot});
+		}
+		void Square(int x, int y, int low, int high, const void* slot=nullptr) {
+			Bounds(x + low, y + low, x + high, y + high, slot);
+		}
+	} m_collisionOverlay;
+
 //component that are created when needed
 protected:
 	CMidBoss *m_pMidBoss;
@@ -202,10 +227,10 @@ protected:
 	bool m_bPaused;
 	PauseOwner m_pauseOwner;
 	enum VanillaPausePhase { VPauseInitialRelease, VPauseMenuRelease, VPauseMenuPress, VPauseExitRelease } m_vPausePhase;
-	bool m_vPauseQuitPending;
+	int m_pauseExitCode;
 	int m_pauseCursorPos;
 	bool Pause();
-	void QuitPause();
+	bool CanSavePausedRun() const;
 	void StepPause(unsigned short liveInput);
 	void DrawPause();
 
@@ -281,7 +306,8 @@ public:
 	__forceinline unsigned short GetLastKeyState() {return m_lastGameKeyState;}
 
 public:
-	practice::PhaseTimeout GetPhaseTimeout() const;
+	practice::PhaseTimeout GetPhaseTimeout(bool nativeUnits=false) const;
+	int DrawEnemyInfo(const practice::BossBarData& bar, bool detailed);
  void DrawPracticeInfo();
  int LockTimerFrames() const {return m_lockTimer;}
  void RequestFastRetry();
@@ -293,6 +319,7 @@ public:
  void ApplyTraceStart();
  void DumpTrace(bool initial=false) const;
  CChara* BrowserPlayer() const {return m_pChara;}
+ bool MotionAllowed() const;
  bool BrowserMenu() const {return m_bPaused||m_bContinueScr;}
  bool BrowserDialogue() const;
 protected:

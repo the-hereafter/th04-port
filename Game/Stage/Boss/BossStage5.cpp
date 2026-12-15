@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #include "BossStage5.h"
 #include "../Stage.h"
 #include "../../Game.h"
@@ -6,9 +7,8 @@
 
 namespace th5w {
 namespace {
-constexpr int P = 16, HP = 9000;
+constexpr int P = 16, HP = health::stage5[0];
 constexpr int BlueOutline = 55, BlueBall = 57, YellowCross = 59, Blue = 76;
-constexpr int Gates[] = {7900, 7100, 6000, 5200, 4100, 3300, 2100, 900};
 constexpr int Circle = 0, NW_SE = 1, SW_NE = 2, Vertical = 4;
 constexpr int SpecialWithoutMotion = 0xff; // TH04 BSM_NONE via bullets_add_special
 }
@@ -21,7 +21,7 @@ void PutPattern(CStageResource& res, int pat, float x, float y, bool hit)
 		// DrawStageObjectImage already adds the playfield origin (32,16).
 		x += (img->m_width / 2 - 32) * P;
 		y += (img->m_height / 2 - 16) * P;
-		if (hit) res.DrawStageObjectImageWhiteMask(img, x, y);
+		if (hit) res.DrawEnemyHit(img, x, y);
 		else res.DrawStageObjectImage(img, x, y);
 	}
 }
@@ -332,7 +332,7 @@ void CBossStage5::AttackLoop(bool late)
 	}
 	const bool timeout = practice::AllowTimeout(m_nModeChange >= 4);
 	const bool hit = !timeout && (++m_curPhaseFrame, GetDmgOnAndCrashChara());
-	if (timeout || hit) EndAttack(m_curPhaseEndHP - (late ? 0 : 800), Circle, hit, false);
+	if (timeout || hit) EndAttack(late ? m_curPhaseEndHP : health::stage5[m_curPhase == 2 ? 2 : m_curPhase == 5 ? 4 : 6], Circle, hit, false);
 }
 
 void CBossStage5::Defeat()
@@ -379,7 +379,7 @@ void CBossStage5::Step()
 			m_curPhase = 2;
 			m_curPhaseFrame = 0;
 			m_curHP = HP;
-			m_curPhaseEndHP = Gates[0];
+			m_curPhaseEndHP = health::stage5[1];
 			m_curY -= 16 * P;
 		}
 		break;
@@ -400,7 +400,7 @@ void CBossStage5::Step()
 		BouncingCrosses();
 		const bool timeout = practice::AllowTimeout(m_curPhaseFrame >= 500);
 		const bool hit = !timeout && (++m_curPhaseFrame, GetDmgOnAndCrashChara());
-		if (timeout || hit) EndAttack(m_curPhaseEndHP - (m_curPhase == 10 ? 1200 : 1100), NW_SE, hit, true);
+		if (timeout || hit) EndAttack(health::stage5[m_curPhase == 4 ? 3 : m_curPhase == 7 ? 5 : 7], NW_SE, hit, true);
 		break;
 	}
 	case 13: case 16:
@@ -408,7 +408,7 @@ void CBossStage5::Step()
 		GetDmgOffAndCrashChara();
 		if (++m_curPhaseFrame >= 288) {
 			const bool enteringFinal = (m_curPhase == 16);
-			EndAttack(enteringFinal ? 0 : m_curPhaseEndHP - 1200, Vertical, false, true);
+			EndAttack(enteringFinal ? 0 : health::stage5[8], Vertical, false, true);
 			if (enteringFinal) m_pStage->m_pStageRes->SetGlobalPalette0(128, 64, 64);
 			m_pStage->m_curScrFade = 100;
 		}
@@ -464,8 +464,10 @@ void CBossStage5::DrawBoss()
 			img->Draw(float(left), float(top + 2 * img->m_height), 1, 3);
 		}
 	} else if (m_curPhase <= 1) {
+		web::graphics::Motion body(this,m_curX,m_curY,false);
 		th04boss::PutPattern(res, 128, m_curX, m_curY - 16 * P);
 	} else if (m_warp == 0) {
+		web::graphics::Motion body(this,m_curX,m_curY,false);
 		// yuuka5_fg_render derives the paired cels without changing boss.sprite.
 		const int pat = 129 + (m_pStage->GetCurFrameCount() % 16) / 4 * 2;
 		th04boss::PutPattern(res, pat, m_curX - 16 * P, m_curY - 32 * P, m_bHitThisFrame);
@@ -506,7 +508,7 @@ void CBossStage5::DrawBackground()
 
 void CBossStage5::DrawStatistics()
 {
-	th04boss::DrawGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, HP, Gates, 8);
+	m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStage5::GetPhaseTimeout() const

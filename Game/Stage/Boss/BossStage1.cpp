@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #include "../../Practice/Practice.h"
 #include ".\bossstage1.h"
 #include "../Stage.h"
@@ -30,8 +31,8 @@ void CBossStage1::Initialize()
 	m_lastY = m_curY;
 	m_velX = 0;
 	m_velY = 0;
-	m_curHP = 3050;
-	m_curPhaseEndHP = 1950;
+	m_curHP = health::stage1[0];
+	m_curPhaseEndHP = health::stage1[1];
 	m_curPhase = 0;
 	m_curPhaseFrame = 0;
 	m_curImage = 128; // TH04 ST00.BFT Orange base patnum 128
@@ -54,8 +55,8 @@ void CBossStage1::Phase0()
 	// ReC98 th04_main.asm:20270-20323 (loc_19AC8..loc_19C02)
 	if (m_curPhaseFrame == 0)
 	{
-		m_curHP = 3050;
-		m_curPhaseEndHP = 1950;
+		m_curHP = health::stage1[0];
+		m_curPhaseEndHP = health::stage1[1];
 		m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
 		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 96);
 	}
@@ -285,7 +286,7 @@ void CBossStage1::Phase2Mode4()
 void CBossStage1::TransitionPhase2To3()
 {
 	// ReC98 th04_main.asm:20422-20427 (loc_19C6F)
-	EndPhase(450, 1); // ET_NW_SE
+	EndPhase(health::stage1[2], 1); // ET_NW_SE
 	m_bgR = 112.0f / 255.0f; m_bgG = 0.0f; m_bgB = 112.0f / 255.0f;
 	m_pStage->m_pStageRes->SetGlobalPalette0(112, 0, 112);
 }
@@ -575,7 +576,7 @@ void CBossStage1::Step()
 	default: Phase5(); break;
 	}
 
-	StepHPGauge(m_curHP, 3050);
+	StepHPGauge(m_curHP, health::stage1[0]);
 
 	if (publishTarget)
 	{
@@ -591,6 +592,7 @@ void CBossStage1::DrawBoss()
 	// Keep the actor's gameplay patnum untouched; animation is render-only.
 	if (m_bDrawBoss)
 	{
+		web::graphics::Motion body(this,m_curX,m_curY);
 		// th04_main.asm:7850-7969. Cels advance only in the renderer.
 		const int frame = m_pStage->GetCurFrameCount();
 		const int pat = m_curImage + (m_curPhase < 2 ? (frame & 7) / 4 :
@@ -604,8 +606,7 @@ void CBossStage1::DrawBoss()
 			const float y = float(m_pStage->m_playAreaUpperLeftY - 16 +
 				(int(m_curY) >> 4) - (m_curPhase < 2 ? 8 : m_curPhase < 0xfe ? 24 : 16));
 			if (m_bHitThisFrame && m_curPhase >= 2 && m_curPhase < 0xfe) {
-				const auto* rgb = m_pStage->m_pStageRes->m_palette + 45;
-				image->DrawColorMask(x,y,rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+				m_pStage->m_pStageRes->DrawEnemyHitAt(image,x,y);
 			} else if (m_curPhase == 0xfe) {
 				// th04_main.asm:7955-7963 super_large_put doubles the
 				// 32px enemy-kill cel at the same top-left anchor.
@@ -752,11 +753,16 @@ void CBossStage1::DrawBackground()
 
 void CBossStage1::DrawStatistics()
 {
-	DrawHPGaugeAndExtStrEnemy(3050);
+	m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStage1::GetPhaseTimeout() const {
-	if (m_curPhase == 2) return practice::PhaseTimeout::WithCycles(practice::PhaseTimeout::Frames((16 - m_nModeChange) * 128, 0), 16 - m_nModeChange);
+	if (m_curPhase == 2) {
+		// All four patterns finish at frame 118. The next selection exits on roll 16.
+		const int cycles = 16 - std::max(1, m_nModeChange);
+		return practice::PhaseTimeout::WithCycles(
+			practice::PhaseTimeout::Frames(119 * cycles + 1, m_curPhaseFrame), cycles);
+	}
 	if (m_curPhase == 3) return practice::PhaseTimeout::Frames(1500, m_curPhaseFrame);
 	if (m_curPhase == 4) return practice::PhaseTimeout::Frames(600, m_curPhaseFrame);
 	return practice::PhaseTimeout();

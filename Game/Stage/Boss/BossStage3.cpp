@@ -1,3 +1,4 @@
+#include "BossHealth.h"
 #include "BossStage3.h"
 #include "../../Practice/Practice.h"
 #include "../CharaBullet/CharaBullet.h"
@@ -7,9 +8,8 @@
 namespace th5w{
 namespace {
 constexpr int P = 16;
-constexpr int HP = 6000;
+constexpr int HP = health::stage3[0];
 constexpr int EntranceStageFrame = 9240;
-constexpr int HPGates[] = {4700, 3300, 2100, 700};
 constexpr int WaitMode = -1;
 constexpr int OutlinedWhite = 52, OutlinedBlue = 55, BlueBall = 57;
 constexpr int DirectionalBlue = 76, DirectionalYellow = 92;
@@ -119,10 +119,11 @@ void CBossStage3::StepScythe()
 	}
 	if (!s.visible) return;
 	// ReC98 th04_main.asm:23319,7235: shots_hittest adds damage to score_delta.
-	const int shotDamage = m_pStage->m_pCharaBullet->HittestAndClear(s.x, s.y, 32 * P, 32 * P, false);
+	const int shotDamage = m_pStage->m_pCharaBullet->HittestAndClear(s.x, s.y, 32 * P, 32 * P, CCharaBullet::Target::BossPart);
 	m_pStage->AddScore(shotDamage);
 	s.x += original::math::X(s.angle, s.speed);
 	s.y += original::math::Y(s.angle, s.speed) - shotDamage / 2;
+	m_pStage->m_collisionOverlay.Square(s.x, s.y, -24 * P + 1, 24 * P - 1, &s);
 	if (std::abs(chara->GetCurX() - s.x) < 24 * P && std::abs(chara->GetCurY() - s.y) < 24 * P)
 		chara->m_bMiss = true;
 }
@@ -398,7 +399,7 @@ void CBossStage3::StepBattle()
 	++m_curPhaseFrame;
 	const bool defeated = GetDmgOnAndCrashChara() != 0;
 	if (defeated) BeginDefeat(true);
-	if (m_tier < 4 && m_curHP <= HPGates[m_tier]) AdvanceTier(true);
+	if (m_tier < 4 && m_curHP <= health::stage3[m_tier+1]) AdvanceTier(true);
 }
 
 void CBossStage3::Step()
@@ -482,9 +483,11 @@ void CBossStage3::DrawBoss()
 			            pixel(m_curY) / P - 32 + m_pStage->m_playAreaUpperLeftY + image->m_height,
 			            1.0f, 2.0f, true);
 	} else {
+		web::graphics::Motion body(this,m_curX,m_curY);
 		th04boss::DrawPattern(res, m_curImage, pixel(m_curX), pixel(m_curY), m_bHitThisFrame);
 		if (m_scythe.visible && m_scythe.x >= 0 && m_scythe.x < 384 * P && m_scythe.y >= 0 && m_scythe.y < 368 * P) {
 			const int pat = 142 + (m_pStage->GetCurFrameCount() % 8) / 2;
+			web::graphics::Motion scythe(&m_scythe,m_scythe.x,m_scythe.y);
 			th04boss::DrawPattern(res, pat, pixel(m_scythe.x), pixel(m_scythe.y), false);
 		}
 	}
@@ -510,7 +513,7 @@ void CBossStage3::DrawBackground()
 
 void CBossStage3::DrawStatistics()
 {
-	if (m_curPhase < 0xfe) th04boss::DrawGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, HP, HPGates, 4);
+	if (m_curPhase < 0xfe) m_pStage->m_pStageRes->DrawEnemyGauge(m_lastDrawnHP);
 }
 
 practice::PhaseTimeout CBossStage3::GetPhaseTimeout() const

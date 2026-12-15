@@ -14,8 +14,9 @@ bool Enabled(Tool tool);
 void PreparingSection(bool value);
 void Toggle(Tool tool);
 void ResetRun();
+void RecordHit();
+unsigned int HitCount();
 bool Assisted();
-bool LiveToolUsed();
 bool InGameInfoOpen();
 void MarkAssisted();
 unsigned int TimeoutLockRevision();
@@ -29,6 +30,7 @@ void WindowMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 void FocusPause();
 void DrawPause(CStage& stage);
 void DrawStatus();
+bool EditingSetupNumber();
 void OpenSetup(int stage);
 int DrawSetup(int age); // 0 = editing, 1 = start, 2 = return
 bool StartSetup();
