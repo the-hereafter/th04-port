@@ -6,7 +6,7 @@
 
 从标题菜单的 **Practice** 可以直接练习指定难度和首领阶段，**Replay** 可以从录像中的指定关卡开始播放。游戏提供日语、英语、简体中文和繁体中文。进入 **Option** 后，在第一页的 **Language** 切换语言。
 
-下面介绍当前源码的功能。上游已发布的试玩包可能不含全部改动。
+本文介绍主线 `main`。[Classic 分支](https://github.com/the-hereafter/th04-port/tree/classic) 保留了合并 PR #1 前的版本，供开发和参考。想玩这个版本可以下载 [Classic Windows x64 试玩包](https://github.com/the-hereafter/th04-port/releases/tag/win64-29f4ecf)。
 
 ## 运行
 
