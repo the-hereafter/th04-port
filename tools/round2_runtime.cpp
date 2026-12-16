@@ -30,6 +30,7 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/Boss/BossStage6.h"
 #include "Game/Stage/StageResource.h"
 #include "portable/Graphics.hpp"
+#include "portable/GameText.hpp"
 
 namespace th5w {
 struct PracticeTests {
@@ -328,6 +329,44 @@ struct PracticeTests {
     res.DrawStageObjectImagePlaneOR(img,80*16,90*16,9,backdrop.data());
     pixel(real.m_playAreaUpperLeftX+80,real.m_playAreaUpperLeftY+90,255,255);
     img->Destroy();
+    {
+        // A shorter archive script must still show the whole translation at
+        // the input wait, including while the other speaker starts talking.
+        const auto saved=locale::GameLanguage();
+        for (int language : {1,2,3}) {
+            locale::GameLanguage()=locale::Languages[language];
+            for (const char* key : {"D02-16","D12-12"}) {
+                CDialogue box(&real);
+                box.m_bRunning=true;
+                box.m_scriptKey=std::string(key,4);
+                box.m_boxIndex=key[1]=='0' ? 16 : 12;
+                unsigned char text[]="1\x82\xa0\x82\xa2\\$0\x82\xa4\\$";
+                box.m_pScript=text;
+                box.m_scriptEnd=text+sizeof(text)-1;
+                box.StepScript(false);
+                assert(box.m_boxKey[1]==key);
+                const auto sample=[&](bool reference){
+                    glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+                    const int x=real.m_playAreaUpperLeftX+16, y=real.m_playAreaUpperLeftY+176;
+                    if (reference) locale::Print(locale::Line(key),x,y,1,1,1);
+                    else box.DrawText();
+                    web::graphics::Flush();
+                    std::vector<unsigned char> pixels(240*48*4);
+                    glReadPixels(x,480-y-48,240,48,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+                    return pixels;
+                };
+                const auto full=sample(true);
+                assert(sample(false)!=full);
+                box.StepScript(true);
+                assert(box.m_waiting && !box.m_inBox && sample(false)==full);
+                box.m_waiting=false;
+                box.StepScript(false);
+                assert(box.m_activeChara==0 && box.m_inBox && sample(false)==full);
+            }
+        }
+        locale::GameLanguage()=saved;
+        puts("Elly dialogue completes at the box boundary in both routes");
+    }
     CDialogue& dlg=*real.m_pDialogue;
     dlg.m_bRunning=true;
     dlg.m_dialogBGFadeTimer=36;

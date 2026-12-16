@@ -15,6 +15,7 @@
 #include <chrono>
 #include <climits>
 #include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cwchar>
 #include <cstring>
@@ -1053,7 +1054,19 @@ int run_desktop(const RunOptions& opt) {
         return !success||!saved||!closed?1:complete?0:2;
     }
 
+    // Optional local frame timing for reports that cannot be reproduced
+    // with a replay. Keep input, asset paths and player names out of the log.
+    std::FILE* timing = nullptr;
+    if (const char* enabled = std::getenv("TH04_FRAME_LOG"); enabled && std::strcmp(enabled, "1") == 0) {
+        const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto path = "th04-timing-" + std::to_string(stamp) + ".csv";
+        timing = std::fopen(path.c_str(), "w");
+        if (timing) std::fputs("stage_frame,steps,target_ms,present_interval_ms,work_ms,swap_ms,post_ms,status\n", timing);
+        else std::cerr << "Could not create " << path << "\n";
+    }
     double last_ms = th04_desktop::NowMs();
+    double last_swap = last_ms;
     double accumulator_s = 0.0;
     bool running = true,paused=false,fast=false,user_exit=false;
     int watched=0;
@@ -1153,12 +1166,24 @@ int run_desktop(const RunOptions& opt) {
         }
         if (steps > 0 || (!opt.watch && th05_motion(accumulator_s/step_s,1))) {
             th05_present();
+            const double ready = timing ? th04_desktop::NowMs() : 0;
             th04_desktop::SwapWindowBuffers();
+            const double swapped = timing ? th04_desktop::NowMs() : 0;
             if (steps > 0) th05_post_present();
+            if (timing) {
+                const double done = th04_desktop::NowMs();
+                char status[256]{};
+                th04_debug_status(status, sizeof(status));
+                std::fprintf(timing, "%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%s\n",
+                    th04_current_stage_frame(), steps, step_s*1000, swapped-last_swap,
+                    ready-now_ms, swapped-ready, done-swapped, status);
+                last_swap = swapped;
+            }
         }
         SDL_Delay(1);
     }
 
+    if (timing) std::fclose(timing);
     if (opt.watch && !user_exit) {
         for (std::size_t ci = 0; ci < opt.captures.size(); ++ci) {
             if (!watch_captured[ci]) {

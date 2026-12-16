@@ -376,7 +376,11 @@ void CDialogue::DrawText()
 		if (words.empty()) continue;
 		int total=0;
 		if (auto* translated=locale::Line(m_boxKey[side],&total)) {
-			locale::Print(locale::Reveal(translated,int(words.size()),total),TEXT_X[side]+dx,BOX_Y[side]+dy,1,1,1);
+			// Translated archives can have shorter scripts than the Japanese glyph
+			// counts. Only reveal progressively while this box is being written.
+			const bool writing=m_inBox && side==m_activeChara;
+			const auto line=writing ? locale::Reveal(translated,int(words.size()),total) : std::string(translated);
+			locale::Print(line,TEXT_X[side]+dx,BOX_Y[side]+dy,1,1,1);
 			continue;
 		}
 		for (const auto& glyph:words) {
