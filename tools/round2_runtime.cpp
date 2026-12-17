@@ -10,6 +10,7 @@
 #include "Game/Original/OriginalFeatures.h"
 #include <cassert>
 #include <memory>
+#include <cstring>
 #include <cstdio>
 #include "Game/TitleScreen/TitleScreen.h"
 #include "Game/HighScoreScreen/HighScoreScreen.h"
@@ -25,6 +26,7 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/Boss/BossStage1.h"
 #include "Game/Stage/Boss/BossStage3.h"
 #include "Game/Stage/FloatingText/FloatingText.h"
+#include "Game/Stage/Boss/BossStage2.h"
 #include "Game/Stage/Boss/BossStage4.h"
 #include "Game/Stage/EnemyBullet/EnemyBullet.h"
 #include "Game/Stage/Boss/BossStage6.h"
@@ -34,8 +36,97 @@ extern "C" void th05_key(int,int);
 
 namespace th5w {
 struct PracticeTests {
+ static std::vector<unsigned char> dialoguePixels(CStage& stage, CDialogue& box, int side,
+                                                  const char* reference = nullptr) {
+    glClearColor(0,0,0,1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    const int x = stage.m_playAreaUpperLeftX + (side ? 16 : 128);
+    const int y = stage.m_playAreaUpperLeftY + (side ? 176 : 304);
+    if (reference) locale::Print(reference,x,y,1,1,1);
+    else box.DrawText();
+    web::graphics::Flush();
+    std::vector<unsigned char> pixels(240*48*4);
+    glReadPixels(x,480-y-48,240,48,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    return pixels;
+ }
+ static void checkDialogueScripts(CStage& stage) {
+    auto& v = CGame::GVar();
+    const auto language = locale::GameLanguage();
+    v.m_playDifficulty = 1;
+    stage.m_nContinueUsed = 0;
+    for (int lang : {0, 1, 2, 3}) {
+        locale::GameLanguage() = locale::Languages[lang];
+        int checked = 0;
+        for (int player : {0, 1}) for (int route = 0; route < 8; ++route) {
+            v.m_playChara = player;
+            v.m_playStage = route == 7 ? 4 : route;
+            CDialogue box(&stage);
+            if (route == 7) box.LoadScript(true);
+            assert(box.m_pScript && box.m_pScript < box.m_scriptEnd);
+            std::string lastBox[2];
+            std::string pending[2];
+            for (int tick = 0; tick < 30000; ++tick) {
+                if (!box.IsRunning()) {
+                    box.Run();
+                    if (!box.IsRunning()) break;
+                }
+                // A real confirm on the wait boundary can also skip the next line.
+                // Expire the wait instead to exercise every typewriter step.
+                if (box.m_waiting) {
+                    box.m_waitReleased = true;
+                    box.m_charDelay = 1;
+                }
+                box.StepWithInput(0);
+                // A final gaiji can close the box and switch speakers in the same tick.
+                for (int side : {0,1}) {
+                    const auto& words = box.m_words[side];
+                    const auto& key = box.m_boxKey[side];
+                    if (words.empty() || lastBox[side] == key) continue;
+                    const char* line = locale::Line(key);
+                    if (!lang) {
+                        assert(!line && box.m_boxGlyphs == 0);
+                    } else {
+                        assert(line && *line);
+                        // In stage 6 the VM reopens Yuuka's last line while swapping
+                        // patterns. No draw occurs between these identical lines.
+                        if (!pending[side].empty() && pending[side] != key) {
+                            assert(std::strcmp(locale::Line(pending[side]), line) == 0);
+                            ++checked;
+                        }
+                        pending[side] = key;
+                        if (box.m_inBox && box.m_activeChara == side) {
+                            assert(int(words.size()) <= box.m_boxGlyphs);
+                            if (int(words.size()) != box.m_boxGlyphs) continue;
+                        }
+                        assert(dialoguePixels(stage, box, side) == dialoguePixels(stage, box, side, line));
+                        pending[side].clear();
+                    }
+                    lastBox[side] = key;
+                    ++checked;
+                }
+            }
+            assert(pending[0].empty() && pending[1].empty());
+            assert(!box.IsRunning());
+        }
+        std::printf("Dialogue language %d: %d boxes\n", lang, checked);
+        assert(checked == 301);
+    }
+    locale::GameLanguage() = language;
+ }
  static void test(){
     CGame g; CGame::s_pCurGame=&g; g.m_globalVar.m_playStage=0;
+    static_assert(th04boss::NextGauge(0, 128, 128) == 1);
+    static_assert(th04boss::NextGauge(128, 64, 128) == 65);
+    static_assert(th04boss::NextGauge(128, 127, 128) == 128);
+    static_assert(th04boss::NextGauge(128, 0, 128) == 0);
+    static_assert(th04boss::NextGauge(128, -1, 128) == 0);
+    static_assert(original::math::SnapToPixel(-17)==-32);
+    static_assert(original::math::SnapToPixel(-1)==-16);
+    static_assert(original::math::SnapToPixel(15)==0);
+    static_assert(original::math::SnapToPixel(16)==16);
+    static_assert(CEnemyBullet::HostSlot(239)==239);
+    static_assert(CEnemyBullet::HostSlot(240)==ENEMY_BULLET_N_RECORD_DOT);
+    static_assert(CEnemyBullet::HostSlot(439)==ENEMY_BULLET_N_RECORD_DOT+199);
     CStage s;
     {
         CPopupNumber numbers(&s);
@@ -335,28 +426,25 @@ struct PracticeTests {
         const auto saved=locale::GameLanguage();
         for (int language : {1,2,3}) {
             locale::GameLanguage()=locale::Languages[language];
-            for (const char* key : {"D02-16","D12-12"}) {
+            for (const char* key : {"D00-9","D01-1","D02-16","D03-4","D04-5","D04B-8","D05-13","D06-5",
+                                    "D10-3","D11-4","D12-12","D13-7","D14-13","D14B-11","D15-6","D16-6"}) {
                 CDialogue box(&real);
                 box.m_bRunning=true;
-                box.m_scriptKey=std::string(key,4);
-                box.m_boxIndex=key[1]=='0' ? 16 : 12;
+                const auto split=std::string(key).find('-')+1;
+                box.m_scriptKey=std::string(key,split);
+                box.m_boxIndex=std::atoi(key+split);
                 unsigned char text[]="1\x82\xa0\x82\xa2\\$0\x82\xa4\\$";
                 box.m_pScript=text;
                 box.m_scriptEnd=text+sizeof(text)-1;
                 box.StepScript(false);
                 assert(box.m_boxKey[1]==key);
                 const auto sample=[&](bool reference){
-                    glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
-                    const int x=real.m_playAreaUpperLeftX+16, y=real.m_playAreaUpperLeftY+176;
-                    if (reference) locale::Print(locale::Line(key),x,y,1,1,1);
-                    else box.DrawText();
-                    web::graphics::Flush();
-                    std::vector<unsigned char> pixels(240*48*4);
-                    glReadPixels(x,480-y-48,240,48,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
-                    return pixels;
+                    return dialoguePixels(real, box, 1, reference ? locale::Line(key) : nullptr);
                 };
                 const auto full=sample(true);
                 assert(sample(false)!=full);
+                box.StepScript(false);
+                assert(box.m_inBox && !box.m_waiting && sample(false)==full);
                 box.StepScript(true);
                 assert(box.m_waiting && !box.m_inBox && sample(false)==full);
                 box.m_waiting=false;
@@ -365,7 +453,10 @@ struct PracticeTests {
             }
         }
         locale::GameLanguage()=saved;
-        puts("Elly dialogue completes at the box boundary in both routes");
+        const unsigned char controls[]="\\=2\x81\x5c\\n\\ga12\\k30\x82\xa0\\#0\x82\xa2\\$";
+        assert(CDialogue::BoxGlyphCount(controls,controls+sizeof(controls)-1)==3);
+        assert(CDialogue::BoxGlyphCount(controls,controls+4)==0);
+        puts("Translated dialogue completes on the last glyph across all routes");
     }
     CDialogue& dlg=*real.m_pDialogue;
     dlg.m_bRunning=true;
@@ -527,6 +618,7 @@ struct PracticeTests {
         assert(popup.m_popup==FLOATING_TEXT_FULLPOWER && !popup.m_popupFrame);
         puts("same-frame score extend, popup replacement and expiry verified");
     }
+    checkDialogueScripts(real);
     {
         // Stage 2 retail #7030: scripted Kurumi is still an enemy, not the boss.
         v.m_playStage=1; v.m_playChara=v.m_playShotType=0; v.m_playDifficulty=3;

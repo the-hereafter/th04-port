@@ -427,7 +427,7 @@ void CBossStage4::StepReimu()
 	if (m_curPhase == 11) {
 		ReimuAttack();
 		++m_curPhaseFrame;
-		const bool defeated = GetDmgOnAndCrashChara() != 0;
+		const bool defeated = ApplyDamageAndCheckPhaseEnd();
 		const bool timeout = practice::AllowTimeout(m_curPhaseFrame >= 1000);
 		if (defeated || timeout) BeginDefeat(defeated && !timeout);
 		return;
@@ -439,7 +439,7 @@ void CBossStage4::StepReimu()
 			m_bgRed = Byte(m_bgRed + 3);
 			m_bgBlue = Byte(m_bgBlue - 2);
 		} else PulseReimuBackground();
-		GetDmgOnAndCrashChara();
+		ApplyDamageAndCheckPhaseEnd();
 		if (++m_curPhaseFrame >= 64) {
 			++m_curPhase;
 			m_curPhaseFrame = m_curMode = m_nModeChange = 0;
@@ -459,7 +459,7 @@ void CBossStage4::StepReimu()
 	bool defeated = false;
 	if (!timeout) {
 		++m_curPhaseFrame;
-		defeated = GetDmgOnAndCrashChara() != 0;
+		defeated = ApplyDamageAndCheckPhaseEnd();
 	}
 	if (!timeout && !defeated) return;
 
@@ -925,7 +925,7 @@ void CBossStage4::StepMarisa()
 	if (!timeout) {
 		++m_curPhaseFrame;
 		m_acceptsDamage = true;
-		const int damage = Byte(GetDmgAndTestCrash(Sp(24), Sp(24), 4));
+		const int damage = Byte(CheckHits(Sp(24), Sp(24), 4));
 		m_bHitThisFrame = damage != 0;
 		m_HPLostThisFrame = damage / (m_bitsAlive + 1);
 		m_curHP -= m_HPLostThisFrame;
@@ -1024,7 +1024,7 @@ void CBossStage4::Step()
 	m_shotY = m_curY + Sp(m_reimu ? -28 : -8);
 	const bool wasPreExplosion = (m_curPhase == large);
 	if (m_curPhase == 0) {
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame > 96) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -1034,7 +1034,7 @@ void CBossStage4::Step()
 		}
 	} else if (m_curPhase == 1) {
 		if (m_reimu) PulseReimuBackground();
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		// Explicit INC plus boss_hittest_shots_invincible's INC in TH04.
 		m_curPhaseFrame += 2;
 		if (m_curPhaseFrame >= 128) {

@@ -103,7 +103,6 @@ public:
 protected:
 	int m_clearEnemyBulletTimeLeft;
 public:
-	bool m_bDropPointItemOnBonus;
 
 protected:
 	float m_clipXLow,m_clipXHigh,m_clipYLow,m_clipYHigh;
@@ -112,6 +111,15 @@ public:
 	float m_dotBulletShadowColor[3];
 
 protected:
+	// The host reserves a larger gap between the two contiguous TH04 pools.
+	static constexpr int PelletCount = 240;
+	static constexpr int SpriteCount = 200;
+	static constexpr int NativeCount = PelletCount + SpriteCount;
+	static constexpr int HostSlot(int slot)
+	{
+		return slot < PelletCount ? slot : ENEMY_BULLET_N_RECORD_DOT + slot - PelletCount;
+	}
+	const ENEMY_BULLET& NativeBullet(int slot) const { return m_bullets[HostSlot(slot)]; }
 	ENEMY_BULLET m_bullets[ENEMY_BULLET_N_RECORD];
 	int m_pelletRenderSlots[ENEMY_BULLET_N_RECORD_DOT];
 	int m_pelletRenderCount = 0;

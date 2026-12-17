@@ -12,12 +12,12 @@
 #include <algorithm>
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 namespace vector = original::math;
 constexpr int P = 16, W = 384, H = 368, HP = health::stage6[0];
 
 // MAIN:8073-8335 uses SAR 4 before adding the sprite offsets.
-float pixel(float v) { return float((int(v) >> 4) * P); }
 
 constexpr int BlueBall = 57, YellowCross = 59, SmallRed = 60, RedBall = 61, Blue = 76, Yellow = 92;
 constexpr int NW_SE = 1, SW_NE = 2, Horizontal = 3, Vertical = 4;
@@ -99,7 +99,7 @@ bool CBossStage6::Hit()
 	// TH04 boss_hittest_shots advances the timer, not the main loop.
 	// ReC98 th04_main.asm:8208: hit flash parity is consumed in DrawBoss().
 	++m_curPhaseFrame;
-	return GetDmgOnAndCrashChara() != 0;
+	return ApplyDamageAndCheckPhaseEnd();
 }
 
 void CBossStage6::SmallExplosion(int type)
@@ -593,7 +593,7 @@ void CBossStage6::Step()
 	if (m_curPhase < 0xfe) m_explosions.Step();
 	switch (m_curPhase) {
 	case 0:
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame > 128) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -601,7 +601,7 @@ void CBossStage6::Step()
 		}
 		break;
 	case 1:
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame == 64) {
 			m_curPhase = 2;
 			m_curPhaseFrame = 0;
@@ -656,7 +656,7 @@ void CBossStage6::Step()
 		}
 		break;
 	case 7: case 11: case 13:
-		if (m_curPhase == 13) { GetDmgOffAndCrashChara(); ++m_curPhaseFrame; }
+		if (m_curPhase == 13) { AbsorbHits(); ++m_curPhaseFrame; }
 		else Hit();
 		if (ReturnToCenter()) {
 			++m_curPhase;
@@ -907,7 +907,7 @@ void CBossStage6::DrawBoss()
 	}
 	const int sf = m_pStage->GetCurFrameCount();
 	web::graphics::Motion body(this,m_curX,m_curY);
-	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, pixel(m_curX) + 8 * P, pixel(m_curY) - 8 * P);
+	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, SnapToPixel(m_curX) + 8 * P, SnapToPixel(m_curY) - 8 * P);
 	if (m_curImage) {
 		const auto draw = [&](float x, float y, bool flash) {
 			for (int i = 0; i < 2; ++i) {
@@ -924,7 +924,7 @@ void CBossStage6::DrawBoss()
 			m_hitParity = !m_hitParity;
 			m_bHitThisFrame = false;
 		}
-		draw(pixel(m_curX), pixel(m_curY), mainFlash);
+		draw(SnapToPixel(m_curX), SnapToPixel(m_curY), mainFlash);
 		if (m_clone == 2) {
 			const bool cloneFlash = m_cloneHit && !m_cloneHitParity;
 			if (m_cloneHit) {
@@ -932,7 +932,7 @@ void CBossStage6::DrawBoss()
 				m_cloneHit = false;
 			}
 			web::graphics::Motion clone(&m_cloneX,m_cloneX,m_cloneY);
-			draw(pixel(m_cloneX), pixel(m_cloneY), cloneFlash);
+			draw(SnapToPixel(m_cloneX), SnapToPixel(m_cloneY), cloneFlash);
 		}
 	}
 	// MAIN:loc_11D86 draws both explosion rings before the thick lasers.
@@ -947,9 +947,9 @@ void CBossStage6::DrawPostLaserForeground()
 	for (const auto& cross : m_crosses) {
 		web::graphics::Motion path(&cross,cross.x,cross.y);
 		if (cross.deathCel >= 0) {
-			th04boss::PutPattern(res, cross.deathCel, pixel(cross.x) + 16 * P, pixel(cross.y));
+			th04boss::PutPattern(res, cross.deathCel, SnapToPixel(cross.x) + 16 * P, SnapToPixel(cross.y));
 		} else if (cross.hp > 0)
-			th04boss::PutPattern(res, 186 + (cross.age / 2 & 3), pixel(cross.x) + 16 * P, pixel(cross.y), cross.hit);
+			th04boss::PutPattern(res, 186 + (cross.age / 2 & 3), SnapToPixel(cross.x) + 16 * P, SnapToPixel(cross.y), cross.hit);
 	}
 	const auto& c = m_safety;
 	if (c.state != SafetyCircle::Free) {

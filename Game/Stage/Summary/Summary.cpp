@@ -150,12 +150,24 @@ void CSummary::Step()
 	++m_curFrame;
 }
 
-void CSummary::DrawItem(int textIdx,int row,bool useRed)
+// Native strings include their TRAM padding. Only translated labels
+// request centering, and the point row reserves space for the count.
+bool CSummary::DrawLabel(char* text, int row, float r, float g, float b, int limit, bool center)
 {
-	const int offX=m_pStage->m_playAreaUpperLeftX-32;
-	const int offY=m_pStage->m_playAreaUpperLeftY-16;
-	if(auto* tr=locale::Line(rateText[textIdx]))locale::Print(tr,48+offX,row*16+offY,useRed?1.f:0.f,useRed?0.f:1.f,0);
-    else CPC98Font::DrawString(rateText[textIdx],100,6*8+offX,row*16+offY,useRed?1.f:0.f,useRed?0.f:1.f,0);
+	const int dx = m_pStage->m_playAreaUpperLeftX - 32;
+	const int y = row * 16 + m_pStage->m_playAreaUpperLeftY - 16;
+	if (const auto* translated = locale::Line(text)) {
+		const int x = center ? 224 - locale::Pixels(translated) / 2 : 48;
+		locale::Print(translated, x + dx, y, r, g, b);
+		return true;
+	}
+	CPC98Font::DrawString(text, limit, 48 + dx, y, r, g, b);
+	return false;
+}
+
+void CSummary::DrawItem(int textIdx, int row, bool useRed)
+{
+	DrawLabel(rateText[textIdx], row, useRed ? 1.f : 0.f, useRed ? 0.f : 1.f, 0);
 }
 
 void CSummary::DrawScore(uint32_t value,int row)
@@ -178,9 +190,7 @@ void CSummary::DrawScore(uint32_t value,int row)
 
 void CSummary::DrawRow(char* text,int row,uint32_t value)
 {
-	if(auto* tr=locale::Line(text))locale::Print(tr,16+m_pStage->m_playAreaUpperLeftX,row*16+m_pStage->m_playAreaUpperLeftY-16,1,1,1);
-    else CPC98Font::DrawString(text,100,6*8+m_pStage->m_playAreaUpperLeftX-32,
-		row*16+m_pStage->m_playAreaUpperLeftY-16,1,1,1);
+	DrawLabel(text, row, 1, 1, 1);
 	DrawScore(value,row);
 }
 
@@ -210,10 +220,8 @@ void CSummary::DrawSnapshot(const Snapshot& snapshot)
 	if (all) DrawRow(snapshot.extra?strRemainingLifeX30000:strRemainingLifeX10000,14,snapshot.components[4]);
 	const int pointRow=all?17:16;
 	// The five gaiji at column 40 replace the trailing text cells, including spaces.
-	if (auto* label=locale::Line(strPointItem)) {
-		locale::Print(label,48+offX,pointRow*16+offY,1,1,1);
-		locale::Print("x",300+offX,pointRow*16+offY,1,1,1);
-	} else CPC98Font::DrawString(strPointItem,17,6*8+offX,pointRow*16+offY,1,1,1);
+	if (DrawLabel(strPointItem, pointRow, 1, 1, 1, 17))
+		locale::Print("x", 300 + offX, pointRow * 16 + offY, 1, 1, 1);
 	unsigned char count[6]={};
 	unsigned int value=snapshot.pointCount,divisor=10000;
 	bool significant=false;
@@ -229,9 +237,7 @@ void CSummary::DrawSnapshot(const Snapshot& snapshot)
 	DrawRow(strTotal,21,snapshot.bonus);
 	// th04_main.asm:24933 uses the same TX_BLINK clock as DEMO PLAY.
 	if (!all && original::TramBlinkVisible(m_pStage->GetCurFrameCount())) {
-		if (auto* label=locale::Line(strBombExtend))
-			locale::Print(label,224-locale::Pixels(label)/2+offX,22*16+offY,1,1,0);
-		else CPC98Font::DrawString(strBombExtend,100,6*8+offX,22*16+offY,1,1,0);
+		DrawLabel(strBombExtend, 22, 1, 1, 0, 100, true);
 	}
 }
 }

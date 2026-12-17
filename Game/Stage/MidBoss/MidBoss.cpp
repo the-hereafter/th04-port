@@ -1,7 +1,6 @@
 #include ".\midboss.h"
 #include "../../Practice/Practice.h"
 #include "../Stage.h"
-#include "../Boss/BossStage2.h"
 #include "../../Game.h"
 #include "../../../gameLib/Graphic/Th5ExtFont.h"
 
@@ -12,7 +11,6 @@ CMidBoss::CMidBoss(void)
 	m_curPhase=0;
 	m_curPhaseFrame=0;
 	m_lastDrawnHP=0;
-	m_explodeAngle=0.0f; // Native BSS; no random draw on actor construction.
 }
 
 CMidBoss::~CMidBoss(void)
@@ -23,46 +21,16 @@ void CMidBoss::Initialize()
 {
 }
 
-int CMidBoss::GetDamageAndPlaySoundWhenHit(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx)
+int CMidBoss::CheckHits(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx)
 {
-	int dmg=m_pStage->GetDamageFromChara(m_curX,m_curY,dmgAreaHalfWidth,dmgAreaHalfHeight,true);
-	if (dmg!=0)
-		m_pStage->m_bPlaySound[soundIdx]=true;
-
-	return dmg;
+	return th04boss::HitDamage(*m_pStage, m_curX, m_curY, dmgAreaHalfWidth, dmgAreaHalfHeight, soundIdx);
 }
 
-void CMidBoss::AddDefeatScoreAndPopupNumbers(int n1280)
+void CMidBoss::AddDefeatScoreAndPopupNumbers(int bonusUnits)
 {
-	m_pStage->AddScore(n1280*1280);
-	for (int i=0;i<n1280;i++)
-	{
-		float drawX=std::clamp(m_curX-64.0f*16.0f+(float)(original::Random()%2048),0.0f,384.0f*16.0f);
-		float drawY=m_curY-64.0f*16.0f+(float)(original::Random()%2048);
-		m_pStage->m_pPopupNumber->AddNumber(drawX,drawY,1280*10,
-											m_pStage->m_pStageRes->m_palette[11*3]/255.0f,
-											m_pStage->m_pStageRes->m_palette[11*3+1]/255.0f,
-											m_pStage->m_pStageRes->m_palette[11*3+2]/255.0f);
-	}
-}
-
-void CMidBoss::StepHPGauge(int curHP,int fullHP)
-{
-	// ReC98 th04/main/hud/hp.cpp:10-26: convert HP to 0..128 bar units first, +1 when < 128, ramp +1/frame.
-	int valueCur;
-	if (curHP<=0)
-		valueCur=0;
-	else if (curHP>=fullHP)
-		valueCur=128;
-	else
-	{
-		valueCur=(int)((long long)curHP*128/fullHP);
-		if (valueCur<128) valueCur++;
-	}
-	if (m_lastDrawnHP<valueCur)
-		m_lastDrawnHP++;
-	if (m_lastDrawnHP>valueCur)
-		m_lastDrawnHP=valueCur;
+	m_pStage->AddScore(bonusUnits * 1280);
+	th04boss::ShowDefeatNumbers(*m_pStage->m_pPopupNumber, m_pStage->m_pStageRes->m_palette,
+	                            m_curX, m_curY, bonusUnits);
 }
 
 int CMidBoss::DeathSequence()
@@ -100,19 +68,3 @@ void CMidBoss::DrawExplode()
 }
 
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -481,10 +481,9 @@ void EndTerrain(int left,int bottom,Offset scroll) {
  End();
  BindTexture(GL_TEXTURE_2D,saved);
 }
-bool MotionPhase(int value,bool redraw) {
- if(!redraw) { phase=value; return false; }
- if(!reusable || !recorded || !moving || value<=phase) return false;
- phase=value;
+// A screen pass belongs before the draw at its recorded index, including
+// the trailing index after the last VBO (HUD and other screen overlays).
+static void ReplayMotionFrame() {
  drawCalls=submitted=0;
  glBindFramebuffer(GL_FRAMEBUFFER,gameFramebuffer);
  glViewport(0,0,640,surfaceHeight);
@@ -503,6 +502,16 @@ bool MotionPhase(int value,bool redraw) {
     glBindBuffer(GL_ARRAY_BUFFER,d.vbo);
     Submit(d.state,d.mode,d.count,true);
  }
+}
+
+bool MotionPhase(int value,bool redraw) {
+ if(!redraw) {
+    phase=value;
+    return false;
+ }
+ if(!reusable || !recorded || !moving || value<=phase) return false;
+ phase=value;
+ ReplayMotionFrame();
  return true;
 }
 void Clear(GLbitfield bits){Flush();state.scissor?glEnable(GL_SCISSOR_TEST):glDisable(GL_SCISSOR_TEST);if(state.scissor)glScissor(state.clip[0],state.clip[1],state.clip[2],state.clip[3]);glColorMask(state.mask[0],state.mask[1],state.mask[2],state.mask[3]);glClear(bits);}

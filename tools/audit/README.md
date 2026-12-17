@@ -15,6 +15,10 @@
 | [R9](fix-results-r9.md) | 五面、六面击破画面 |
 | [R10](fix-results-r10.md) | 37 条逻辑路线与暂停、对白重绘 |
 
+[main R16 重构与回归](main-refactor-r16.md) 记录相对 main `8ba242c` 的逐项对照、录像和快照兼容性及性能测量。
+
+[main R17 第二轮重构与回归](main-refactor-r17.md) 记录多语言对话、选关连播、六项重构和性能复测。
+
 ## 六面和 Extra 的帧内对照
 
 [逐项修复复测](fix-results.md) 保留每一步的消除与新增像素数、最终残差和复查命令。打开本机 `traces/fix-review/index.html` 可查看修复前后的同帧画面。

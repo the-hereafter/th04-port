@@ -1,5 +1,5 @@
 #pragma once
-#include "BossStage2.h" // Shared TH04 explosion and gauge rendering
+#include "Boss.h"
 
 namespace th5w {
 

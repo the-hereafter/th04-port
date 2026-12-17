@@ -1,10 +1,10 @@
 #include "MidBossStage2.h"
 #include "../../Practice/Practice.h"
 #include "../Stage.h"
-#include "../Boss/BossStage2.h"
 #include <algorithm>
 
 namespace th5w{
+using original::math::SnapToPixel;
 namespace {
 constexpr int P = 16;
 constexpr int HP = 750;
@@ -146,7 +146,7 @@ int CMidBossStage2::Step()
 	m_hit = false;
 	switch (m_curPhase) {
 	case 0:
-		GetDamageAndPlaySoundWhenHit(24 * P, 24 * P, 10);
+		CheckHits(24 * P, 24 * P, 10);
 		if (m_curPhaseFrame == 96) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -159,7 +159,7 @@ int CMidBossStage2::Step()
 			Withdraw();
 			break;
 		}
-		const int damage = GetDamageAndPlaySoundWhenHit(24 * P, 24 * P, 10);
+		const int damage = CheckHits(24 * P, 24 * P, 10);
 		m_hit = damage != 0;
 		m_curHP -= damage;
 		if (m_curHP <= 0) {
@@ -192,7 +192,7 @@ void CMidBossStage2::Draw()
 	if (m_curY <= 0 || m_curPhase > 2) return;
 	const int sf = m_pStage->GetCurFrameCount();
 	const int pat = !m_pose ? 146 + (sf % 16) / 4 : 148 + 2 * m_pose + (sf % 8) / 4;
-	th04boss::DrawPattern(*m_pStage->m_pStageRes, pat, float((int(m_curX)>>4)*16), float((int(m_curY)>>4)*16), m_hit);
+	th04boss::DrawPattern(*m_pStage->m_pStageRes, pat, SnapToPixel(m_curX), SnapToPixel(m_curY), m_hit);
 }
 
 void CMidBossStage2::DrawStatistics()

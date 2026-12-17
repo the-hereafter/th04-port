@@ -18,7 +18,7 @@ LASER_NAMES = 'flag x y timer line_frames hold_frames outline max_radius radius 
 SHAPE = struct.Struct('<hhBB')
 EVENT = struct.Struct('<IHH')
 LENGTH = {**dict.fromkeys(range(1,10),100),10:10,11:14,12:12,13:16,14:10,20:48,21:8,22:4}
-CROP = 40  # desktop_host.cpp:618, 640x480 host -> 640x400
+CROP = 40  # desktop/frame_dump.cpp, FrameDump::frame, 640x480 host -> 640x400
 CHECKS = {
     'beam':'粗激光 · 活跃槽和十项状态', 'shape':'六面 · 56 个背景图形状态',
     'control':'六面 · 图形状态机', 'shape_draw':'六面 · 图形图案与坐标',

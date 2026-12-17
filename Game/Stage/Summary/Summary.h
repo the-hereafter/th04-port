@@ -32,6 +32,7 @@ protected:
 	uint32_t ApplyModifiers(Snapshot& snapshot) const;
 	void DrawSnapshot(const Snapshot& snapshot);
 	void DrawRow(char* text, int row, uint32_t value);
+	bool DrawLabel(char* text, int row, float r, float g, float b, int limit=100, bool center=false);
 	void DrawScore(uint32_t value, int row);
 	void DrawItem(int textIdx, int row, bool useRed);
 

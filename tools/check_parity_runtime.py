@@ -17,6 +17,33 @@ def rows(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
+def check_replay_chunks(exe, work, out, recording):
+    """Check the ordering and payload rules for optional chunks on a single-stage RPY."""
+    count, = struct.unpack_from('<I', recording, 340)
+    prefix = recording[:344 + count * 2]
+    combat = struct.pack('<4sI7x', b'TSH5', 4)
+    speed = struct.pack('<4sII', b'TSP5', 1, 1)
+    shot = struct.pack('<4sII', b'TST4', 1, 0)
+    carry = struct.pack('<4sI280x', b'TCR4', 1)
+
+    def touch(*frames):
+        samples = b''.join(struct.pack('<Iff', i, 0.5, -0.5) for i in frames)
+        return struct.pack('<4sII', b'TCH5', 1, len(frames)) + samples + bytes(6 * 4)
+
+    valid = [b'', shot, speed + carry, combat + speed + touch(0, count - 1) + shot + carry]
+    invalid = [shot + shot, shot + speed, speed + combat, carry + touch(0),
+               touch(2, 2), touch(count), carry[:-1], b'UNK?' + struct.pack('<I', 1)]
+    replay = out / 'chunks.rpy'
+    for expected, cases in [(0, valid), (1, invalid)]:
+        for index, chunks in enumerate(cases):
+            replay.write_bytes(prefix + chunks)
+            run = subprocess.run([exe, '--replay-file', replay, '--replay-stage', '0',
+                                  '--smoke-frames', '8', '--mute'], cwd=work,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+            assert run.returncode == expected, (expected, index, run.returncode, run.stdout[-500:])
+    print('Optional replay chunks: legacy, touch, order, duplicates and truncation passed')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--exe', required=True, type=Path)
@@ -61,6 +88,8 @@ def main():
         assert recorded[0]['lcg_seed'] == seed, name
         assert recorded[0]['ring_crc32'] == zlib.crc32(ring), name
         print(name, 'TST4 record/playback byte-identical:', len(recorded) - 1, 'bodies')
+
+    check_replay_chunks(exe, work, out, (out / 'live0.rpy').read_bytes())
 
     # Use virtual keys, not a synthetic replay word. This exercises the
     # platform scan-code conversion and the real input collector (#219).

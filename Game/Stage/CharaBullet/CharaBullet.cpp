@@ -9,6 +9,7 @@
 #include <initializer_list>
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 constexpr int FREE=0, ALIVE=1, HIT=2, HIT_FRAMES=4, REMOVE=HIT+4*HIT_FRAMES;
 constexpr int REIMU=28, HOMING=30, NEEDLE=32, MARISA=34, MISSILE=36, HIT_PAT=40, RING=70;
@@ -286,8 +287,8 @@ void CCharaBullet::DrawBullets()
 		const bool ring=shot.flag==ALIVE && shot.laserSide && m_laserTime>LASER_COOLDOWN;
 		const float x=ring ? m_laserX+shot.laserSide*OPTION_DISTANCE : shot.curX;
 		web::graphics::Motion projectile(&shot,x,shot.curY);
-		const float drawX=float((int(x)>>4)*16);
-		const float drawY=float((int(shot.curY)>>4)*16);
+		const float drawX=SnapToPixel(x);
+		const float drawY=SnapToPixel(shot.curY);
 		res.DrawStageObjectImage(res.m_patternArray.GetImagePtr(pat),drawX,drawY);
 	}
 }

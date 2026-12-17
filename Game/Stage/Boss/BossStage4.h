@@ -1,6 +1,6 @@
 #pragma once
 #include "BossHealth.h"
-#include "BossStage2.h"
+#include "Boss.h"
 #include <array>
 #include <vector>
 

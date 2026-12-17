@@ -148,11 +148,11 @@ bool CBossStageEx::AdvanceDamage()
 {
 	++m_curPhaseFrame;
 	if (m_bombGuard && (!m_gengetsu || !m_waveAmplitude)) {
-		GetDmgAndTestCrash(px(48),px(48),10);
+		CheckHits(px(48),px(48),10);
 		return false;
 	}
 	if (!m_curImage || (m_gengetsu?m_waveAmplitude!=0:m_curImage>130)) return false;
-	return GetDmgOnAndCrashChara()!=0;
+	return ApplyDamageAndCheckPhaseEnd();
 }
 
 void CBossStageEx::ScoreBonus(int units)

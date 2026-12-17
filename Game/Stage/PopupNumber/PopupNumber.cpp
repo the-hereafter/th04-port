@@ -3,6 +3,7 @@
 #include "../Stage.h"
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 CPopupNumber::CPopupNumber(CStage *pStage)
 {
@@ -102,8 +103,8 @@ void CPopupNumber::Draw()
 		// ReC98 th04/main/pointnum/render.asm:43-72: truncate center to integer
 		// pixels and center the nDigit*8px string without +4px rightward bias.
 		web::graphics::Motion number(&m_numbers[i],m_numbers[i].curX,m_numbers[i].curY);
-		const float baseX=float((int(m_numbers[i].curX)>>4)*16);
-		const float baseY=float((int(m_numbers[i].curY)>>4)*16);
+		const float baseX=SnapToPixel(m_numbers[i].curX);
+		const float baseY=SnapToPixel(m_numbers[i].curY);
 		for (int j=0;j<m_numbers[i].nDigit;j++)
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgNumber[m_numbers[i].digits[j]],
 													  baseX+(m_numbers[i].nDigit*4-j*8-4)*16,baseY,

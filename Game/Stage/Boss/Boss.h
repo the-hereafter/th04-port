@@ -1,4 +1,5 @@
 #pragma once
+#include "BossCommon.h"
 #include "../../Practice/PhaseTimeout.h"
 #include "../EnemyBullet/EnemyBullet.h"
 #include "../Item/Item.h"
@@ -56,9 +57,6 @@ protected:
 	float m_velX,m_velY;
 	float m_bossDmgAreaHalfWidth;
 	float m_bossDmgAreaHalfHeight;
-	int m_imgStay;
-	int m_imgGoLeft;
-	int m_imgGoRight;
 
 	bool m_bHitThisFrame;
 	bool m_acceptsDamage = false;
@@ -77,28 +75,21 @@ public:
 
 protected:
 	int m_lastDrawnHP;
-	void StepHPGauge(int curHP,int fullHP);
-	void GetDmgOffAndCrashChara();
-	int GetDmgOnAndCrashChara();
-	int GetDmgAndTestCrash(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx);
-	void AddDefeatScoreAndPopupNumbers(int n1000);
+	void StepHPGauge(int curHP, int fullHP)
+	{
+		m_lastDrawnHP = th04boss::NextGauge(m_lastDrawnHP, curHP, fullHP);
+	}
+	void AbsorbHits();
+	bool ApplyDamageAndCheckPhaseEnd();
+	int CheckHits(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx);
+	void AddDefeatScoreAndPopupNumbers(int bonusUnits);
 	void EndPhase(int nextPhaseEndHP,int explodeEffectIdx);
 	void DropItem();
 	void AddExplodeEffect(int explodeEffectIdx,float x,float y);
 	void AddBigExplodeEffect(int explodeEffectIdx,float x,float y);
 	void StepExplodeEffect();
 	void DrawExplodeEffect();
-	void DeathSequence(int n1000);
-
-protected:
-	float m_xLowerBound;
-	float m_xUpperBound;
-	float m_yLowerBound;
-	float m_yUpperBound;
-	float m_randomWalkMovingAngle;
-	int m_forceGoUpOrDown;		//1 up, 2 down, 0 don't care
-	int RandomWalk(int frameIdx);
-	int MoveTo(float tarX,float tarY);
+	void DeathSequence(int bonusUnits);
 
 protected:
 	bool m_bDrawBoss;

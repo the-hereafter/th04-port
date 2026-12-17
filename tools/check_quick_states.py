@@ -95,7 +95,16 @@ def check(exe, assets):
         # A damaged file must not replace the current game or affect replay eligibility.
         damaged = bytearray(saved)
         damaged[-1] ^= 1
-        for invalid in (damaged, saved[:40], b''):
+        # Also exercise rollback *after* the replacement stage has been built.
+        # This run has no touches, tool changes or continues, so the final
+        # uint16 is its last input. Recompute the TH04QS1 payload checksum.
+        divergent = bytearray(saved)
+        divergent[-2] ^= 4  # Change the last horizontal move.
+        checksum = 2166136261
+        for byte in divergent[12:]:
+            checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+        struct.pack_into('<I', divergent, 8, checksum)
+        for invalid in (damaged, saved[:40], b'', divergent):
             slot0.write_bytes(invalid)
             same(baseline, run(410, *start, '--key', '245-246:115', '--save-replay', 'safe.rpy'))
         print('PASS campaign, cross-stage, resave, corruption and replay eligibility')

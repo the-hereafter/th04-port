@@ -20,6 +20,7 @@
 #endif
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 CChara::CChara(void)
 {
@@ -139,15 +140,14 @@ void CChara::DropBomb()
 		return;
 	if (m_bBombDisabled)
 		return;
-	if (m_nextLifeComeTimeLeft!=0)
-		if (m_nextLifeComeTimeLeft<=32)
-			return;
-		else
-		{										//bomb on death
-			m_nextLifeComeTimeLeft=0;
-			m_cannotControlTimeLeft=0; // Original player_bomb also clears byte_2CEBD.
-			m_bMiss=false;
-		}
+	if (m_nextLifeComeTimeLeft != 0)
+	{
+		if (m_nextLifeComeTimeLeft <= 32) return;
+		// Deathbomb: original player_bomb also clears byte_2CEBD.
+		m_nextLifeComeTimeLeft = 0;
+		m_cannotControlTimeLeft = 0;
+		m_bMiss = false;
+	}
 	if (!practice::Enabled(practice::InfiniteBombs)) m_pStage->m_nCurBomb--;
 	m_pStage->m_bInCharaBomb=true;
 	m_bombTimer=0;
@@ -417,7 +417,7 @@ void CChara::Draw()
 
 		// ReC98 th04/main/player/render.asm:18-25,55-70: SAR before sprite placement.
 		web::graphics::Motion player(this,m_curX,m_curY);
-		const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
+		const float drawX=SnapToPixel(m_curX), drawY=SnapToPixel(m_curY);
 		if (m_invulnerableTimeLeft==0||m_pStage->m_curFrame%4!=0)
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),drawX,drawY);
 		else
@@ -425,7 +425,7 @@ void CChara::Draw()
 		if (m_powerLevel>=2)
 		{
 			web::graphics::Motion options(&m_powerLevel,GetOptionX(),GetOptionY());
-			const float optionX=float((int(GetOptionX())>>4)*16), optionY=float((int(GetOptionY())>>4)*16);
+			const float optionX=SnapToPixel(GetOptionX()), optionY=SnapToPixel(GetOptionY());
 			auto* option=GetStagePattern(CGame::GVar().m_playChara==1?39:38);
 			m_pStage->m_pStageRes->DrawStageObjectImage(option,optionX-24*16,optionY);
 			m_pStage->m_pStageRes->DrawStageObjectImage(option,optionX+24*16,optionY);

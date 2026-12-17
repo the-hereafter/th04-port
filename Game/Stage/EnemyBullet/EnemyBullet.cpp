@@ -17,6 +17,7 @@
 #endif
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 CEnemyBullet::CEnemyBullet(CStage *pStage)
 {
@@ -53,7 +54,6 @@ void CEnemyBullet::Initialize()
 	m_dotBulletShadowColor[1]=m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f;
 	m_dotBulletShadowColor[2]=m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f;
 
-	m_bDropPointItemOnBonus=false;
 }
 
 void CEnemyBullet::RememberSpreadAngle(const ENEMY_SHOOT_INFO& info)
@@ -437,12 +437,12 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 	if (shootInfo->bulletImg!=0 || shootInfo->forceBullet16Pool)
 	{
 		startRec=ENEMY_BULLET_N_RECORD_DOT;
-		nRec=200; // TH04 retail sprite-bullet pool
+		nRec=SpriteCount; // TH04 retail sprite-bullet pool
 	}
 	else
 	{
 		startRec=0;
-		nRec=240; // TH04 retail pellet pool
+		nRec=PelletCount; // TH04 retail pellet pool
 	}
 
 	unsigned char bornStage=0;
@@ -878,7 +878,6 @@ void CEnemyBullet::Draw()
 		const auto& b=m_bullets[i];
 		return web::graphics::Track(&b,b.curX,b.curY);
 	};
-	const auto pixel = [](float pos) { return float((int(pos) >> 4) * 16); };
 	// ReC98 th04_main.asm:9729-9802:
 	// - Reverse slot order (high -> low).
 	// - spawn_flag <= 3 (including BSF_CLOUD_BACKWARDS==3) draws 16x16 sprite.
@@ -902,12 +901,12 @@ void CEnemyBullet::Draw()
 			if (cel > 3) cel = 3;
 			unsigned char imgIdx = (unsigned char)(baseCloud + cel);
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),
-										   pixel(m_bullets[i].curX),pixel(m_bullets[i].curY));
+										   SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY));
 		}
 		else
 		{
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bullets[i].imgIdx),
-										   pixel(m_bullets[i].curX),pixel(m_bullets[i].curY));
+										   SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY));
 		}
 	}
 
@@ -930,7 +929,7 @@ void CEnemyBullet::Draw()
 			// can still carry patnum 0 during a clear, not a player cel.
 			if (pellet.imgIdx<20 || pellet.imgIdx>=120) continue;
 			if (auto* image=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(pellet.imgIdx))
-				m_pStage->m_pStageRes->DrawStageObjectImage(image,pixel(pellet.curX),pixel(pellet.curY));
+				m_pStage->m_pStageRes->DrawStageObjectImage(image,SnapToPixel(pellet.curX),SnapToPixel(pellet.curY));
 		}
 	}
 	else
@@ -946,7 +945,7 @@ void CEnemyBullet::Draw()
 		{
 			const int i=m_pelletRenderSlots[k];
 			web::graphics::Motion bullet(motion(i));
-			res.DrawStageObjectImageColorScaled(mask,pixel(m_bullets[i].curX),pixel(m_bullets[i].curY),
+			res.DrawStageObjectImageColorScaled(mask,SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY),
 				rgb[0]/255.0f,rgb[1]/255.0f,rgb[2]/255.0f);
 		}
 		if (round) web::graphics::PelletShadow(nullptr);
@@ -954,8 +953,8 @@ void CEnemyBullet::Draw()
 		{
 			const int i=m_pelletRenderSlots[k];
 			web::graphics::Motion bullet(motion(i));
-			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,pixel(m_bullets[i].curX),
-													  pixel(m_bullets[i].curY),m_dotBulletShadowColor[0],
+			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,SnapToPixel(m_bullets[i].curX),
+													  SnapToPixel(m_bullets[i].curY),m_dotBulletShadowColor[0],
 													  m_dotBulletShadowColor[1],m_dotBulletShadowColor[2]);
 		}
 		for (int i=0;i<ENEMY_BULLET_N_RECORD_DOT;i++)
@@ -968,7 +967,7 @@ void CEnemyBullet::Draw()
 				if (cel > 3) cel = 3;
 				unsigned char imgIdx = (unsigned char)(20 + cel); // TH04 blue cloud 20..23
 				m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),
-											   pixel(m_bullets[i].curX),pixel(m_bullets[i].curY));
+											   SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY));
 			}
 		}
 	}

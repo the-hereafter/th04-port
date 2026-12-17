@@ -105,6 +105,7 @@ target_compile_options(th04_engine PRIVATE
 # Desktop SDL3 + OpenGL + YM2608 Audio + Win32 GDI Dynamic Font Host (compiled cleanly without Platform.hpp shims)
 set(TH04_DESKTOP_SOURCES
     desktop/desktop_host.cpp
+    desktop/frame_dump.cpp
     desktop/opna_chip.cpp
     desktop/pmd_synth.cpp
     desktop/audio_driver.cpp

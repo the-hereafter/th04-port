@@ -31,11 +31,11 @@ protected:
 
 public:
 	virtual practice::PhaseTimeout GetPhaseTimeout() const override;
-	virtual void Initialize();
-	virtual void Step();
-	virtual void DrawBoss();
-	virtual void DrawStatistics();
-	virtual void DrawBackground();
+	void Initialize() override;
+	void Step() override;
+	void DrawBoss() override;
+	void DrawStatistics() override;
+	void DrawBackground() override;
 
 public:
 	CBossStage1(void);

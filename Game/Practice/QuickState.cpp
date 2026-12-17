@@ -111,19 +111,23 @@ bool Valid(const Header& h) {
         && !(h.tools & ~(HadAssist|ToolBits)) && unsigned(h.displayed)<=214748364 && unsigned(h.frame+1u)<=MaxInputs+60000;
 }
 
-bool Read(Header& h,CReplay* replay=nullptr,StateHistory* history=nullptr) {
+size_t SlotSize(const Header& h) {
+    return sizeof(h) + sizeof(unsigned short)*h.inputs + sizeof(CReplay::TouchSample)*h.touches
+        + sizeof(StateHistory::Change)*h.changes + sizeof(StateHistory::Continue)*h.credits;
+}
+
+bool ReadSlot(Header& h,Bytes& bytes) {
     std::ifstream file(Path(),std::ios::binary|std::ios::ate);
     const auto size=file.tellg();
     if(size<std::streamoff(sizeof(h)) || size>8*1024*1024) return false;
     file.seekg(0);
-    Bytes bytes(static_cast<size_t>(size));
+    bytes.resize(static_cast<size_t>(size));
     if(!file.read(reinterpret_cast<char*>(bytes.data()),size)) return false;
     memcpy(&h,bytes.data(),sizeof(h));
-    if(Checksum(bytes)!=h.checksum || !Valid(h) ||
-       sizeof(h)+2*h.inputs+sizeof(CReplay::TouchSample)*h.touches+
-       sizeof(StateHistory::Change)*h.changes+sizeof(StateHistory::Continue)*h.credits!=bytes.size()) return false;
-    if(!replay) return true;
-    auto& r=*replay;
+    return Checksum(bytes)==h.checksum && Valid(h) && SlotSize(h)==bytes.size();
+}
+
+void RestoreReplayHeader(const Header& h,CReplay& r) {
     const int i=h.stage;
     r.m_playChara=h.character; r.m_playShotType=h.shot; r.m_playDifficulty=h.difficulty;
     r.m_bPracticeMode=h.practiceMode; r.m_turboMode=h.turbo; r.m_practiceConfig=h.setup;
@@ -133,6 +137,13 @@ bool Read(Header& h,CReplay* replay=nullptr,StateHistory* history=nullptr) {
     r.m_powerOverflowLevel[i]=h.overflow; r.m_curDream[i]=h.dream; r.m_curScore[i]=h.score;
     r.m_totalNPointItem[i]=h.totalPoints; r.m_playerPerformance[i]=h.performance;
     r.m_itemRankProgress[i]=h.rankProgress;
+}
+
+bool ReadReplay(Header& h,CReplay& r,StateHistory& history) {
+    Bytes bytes;
+    if(!ReadSlot(h,bytes)) return false;
+    RestoreReplayHeader(h,r);
+    const int i=h.stage;
     const auto* cursor=bytes.data()+sizeof(h);
     auto take=[&](auto& v,unsigned count) {
         if(!count) return;
@@ -142,20 +153,32 @@ bool Read(Header& h,CReplay* replay=nullptr,StateHistory* history=nullptr) {
     };
     take(r.m_keyState[i],h.inputs);
     take(r.m_touchMotion[i],h.touches);
-    take(history->changes,h.changes);
-    take(history->continues,h.credits);
+    take(history.changes,h.changes);
+    take(history.continues,h.credits);
     unsigned first=0;
     for(const auto& t:r.m_touchMotion[i]) {
-        if(t.frame<first || t.frame>=h.inputs || !std::isfinite(t.x) || !std::isfinite(t.y) ||
-           std::abs(t.x)>8192 || std::abs(t.y)>8192) return false;
+        if(!t.Valid(first,h.inputs)) return false;
         first=t.frame+1;
     }
     first=0;
-    for(const auto& e:history->changes) {
+    for(const auto& e:history.changes) {
         if(e.input<first || e.input>=h.inputs || e.tools>=2*NoContinue) return false;
         first=e.input+1;
     }
     return true;
+}
+
+bool WriteSlot(Header& h,const CReplay& r,const StateHistory& history) {
+    const int i=h.stage;
+    Bytes bytes;
+    bytes.reserve(SlotSize(h));
+    bytes.resize(sizeof(h));
+    memcpy(bytes.data(),&h,sizeof(h));
+    Append(bytes,r.m_keyState[i]); Append(bytes,r.m_touchMotion[i]);
+    Append(bytes,history.changes); Append(bytes,history.continues);
+    h.checksum=Checksum(bytes);
+    memcpy(bytes.data(),&h,sizeof(h));
+    return AtomicWriteBytes(Path().c_str(),bytes.data(),bytes.size());
 }
 
 void Notice(const char* label,const Header* h=nullptr) {
@@ -207,55 +230,53 @@ bool QuickState::Save(CStage& s) {
     h.graze=s.m_curNGraze; h.points=s.m_curNPointItem; h.rank=s.m_playerPerformance;
     h.rngSeed=original::Demo().seed; h.ring=original::Demo().ringIndex; h.ringCrc=original::TraceRingCrc();
     if(!Valid(h) || h.inputs!=unsigned(r.ReadFrame())) return false;
-    Bytes bytes(sizeof(h));
-    memcpy(bytes.data(),&h,sizeof(h));
-    Append(bytes,r.m_keyState[i]); Append(bytes,r.m_touchMotion[i]);
-    Append(bytes,s.m_stateHistory.changes); Append(bytes,s.m_stateHistory.continues);
-    h.checksum=Checksum(bytes);
-    memcpy(bytes.data(),&h,sizeof(h));
-    if(!AtomicWriteBytes(Path().c_str(),bytes.data(),bytes.size())) return false;
+    if(!WriteSlot(h,r,s.m_stateHistory)) return false;
     Notice(u8"已存档",&h);
     return true;
 }
 
-bool QuickState::Load(CGame& game) {
-    Header h{};
-    CReplay replay;
-    StateHistory history;
-    if(!Read(h,&replay,&history)) return false;
-    if(!practice::Available() && (h.tools || !history.changes.empty())) return false;
-
-    // Keep the running scheme alive until the candidate matches the saved frame.
-    auto& g=game.m_globalVar;
-    auto previous=g;
-    auto* current=game.m_pCurScheme;
+// A failed replay must leave the live stage, audio and practice settings
+// usable. Keep the old scheme alive until all checkpoint fields match.
+struct QuickState::RestoreSession {
+    CGame& game;
+    CGlobalVariableAndStatistics& g=game.m_globalVar;
+    CGlobalVariableAndStatistics previous=g;
+    CScheme* current=game.m_pCurScheme;
     const int scene=game.m_curSchemeID;
-    const auto rng=original::Demo();
-    const auto stats=original::Stats();
+    const original::DemoState rng=original::Demo();
+    const original::RunStats stats=original::Stats();
     const unsigned tools=practice::ToolMask(), hits=practice::HitCount();
     const bool assisted=practice::Assisted();
     const bool noContinue=practice::Options().noContinue;
     const float fps=game.m_fpsLimit;
-    restoring=true;
-    practice::RestoreTools(0,0);
-    g.BeginReplay(std::move(replay),h.stage);
-    g.m_curHighScore=h.high;
-    g.m_nContinueUsed=h.continues;
-    g.m_nContinueLimit=(h.practiceMode || h.stage==6)?0:3;
-    g.m_loadedState=true;
-    auto next=std::make_unique<CStage>();
-    game.m_pCurScheme=next.get();
-    game.m_curSchemeID=4;
-    auto& s=*next;
-    s.Initialize();
-    if(s.m_bLogo) {
-        s.m_bLogo=false;
-        s.m_pStageRes->StartStageMusic();
+    std::unique_ptr<CStage> next;
+    bool committed=false;
+
+    explicit RestoreSession(CGame& owner) : game(owner) { restoring=true; }
+    RestoreSession(const RestoreSession&)=delete;
+
+    void Start(CReplay&& replay,const Header& h) {
+        practice::RestoreTools(0,0);
+        g.BeginReplay(std::move(replay),h.stage);
+        g.m_curHighScore=h.high;
+        g.m_nContinueUsed=h.continues;
+        g.m_nContinueLimit=(h.practiceMode || h.stage==6)?0:3;
+        g.m_loadedState=true;
+        next=std::make_unique<CStage>();
+        game.m_pCurScheme=next.get();
+        game.m_curSchemeID=4;
+        auto& s=*next;
+        s.Initialize();
+        if(s.m_bLogo) {
+            s.m_bLogo=false;
+            s.m_pStageRes->StartStageMusic();
+        }
     }
 
-    unsigned change=0,credit=0;
-    practice::Options().noContinue=false;
-    auto rebuild=[&] {
+    bool Rebuild(const Header& h,const StateHistory& history) {
+        auto& s=*next;
+        unsigned change=0,credit=0;
+        practice::Options().noContinue=false;
         for(unsigned input=0;input<=h.inputs;++input) {
             if(s.m_bContinueScr) {
                 if(credit>=h.credits || history.continues[credit].input!=input) return false;
@@ -274,19 +295,48 @@ bool QuickState::Load(CGame& game) {
             if(s.StepFrame(0) || s.m_bQuit || g.m_replay.ReadFrame()!=int(input+1)) return false;
             s.PostPresent();
         }
-        return credit==h.credits && s.m_curFrame==h.frame && s.m_curScore==h.finalScore &&
-            s.m_drawScore==h.displayed && s.m_nCurLife==h.finalLife && s.m_nCurBomb==h.finalBomb &&
-            s.m_curDream==h.finalDream && s.m_pChara->GetPower()==h.finalPower &&
-            int(s.m_pChara->GetCurX())==h.playerX && int(s.m_pChara->GetCurY())==h.playerY &&
-            s.m_curNGraze==h.graze && s.m_curNPointItem==h.points && s.m_playerPerformance==h.rank &&
-            original::Demo().seed==h.rngSeed && original::Demo().ringIndex==h.ring &&
-            original::TraceRingCrc()==h.ringCrc;
-    };
-    const bool ok=rebuild();
-    restoring=false;
-    web::FinishStateAudio(ok);
-    practice::Options().noContinue=noContinue;
-    if(!ok) {
+        return credit==h.credits;
+    }
+
+    bool Matches(const Header& h) const {
+        const auto& s=*next;
+        return s.m_curFrame==h.frame && s.m_curScore==h.finalScore &&
+                s.m_drawScore==h.displayed && s.m_nCurLife==h.finalLife && s.m_nCurBomb==h.finalBomb &&
+                s.m_curDream==h.finalDream && s.m_pChara->GetPower()==h.finalPower &&
+                int(s.m_pChara->GetCurX())==h.playerX && int(s.m_pChara->GetCurY())==h.playerY &&
+                s.m_curNGraze==h.graze && s.m_curNPointItem==h.points && s.m_playerPerformance==h.rank &&
+                original::Demo().seed==h.rngSeed && original::Demo().ringIndex==h.ring &&
+                original::TraceRingCrc()==h.ringCrc;
+    }
+
+    void Commit(const Header& h,StateHistory&& history) {
+        restoring=false;
+        web::FinishStateAudio(true);
+        practice::Options().noContinue=noContinue;
+        auto& s=*next;
+        // Take control at the end of the prefix, preserving it for subsequent saves.
+        g.m_bReplayMode=false;
+        g.m_replay.m_bOpRead=false;
+        g.m_replay.m_stageFlag[h.stage]=0;
+        g.DisableReplaySave();
+        s.m_stateHistory=std::move(history);
+        practice::RestoreTools(h.tools & ToolBits,h.hits);
+        // Loading alone allows score entry. A tool used before saving still counts
+        // even if the player turned it off before reaching this checkpoint.
+        if(h.tools || std::any_of(s.m_stateHistory.changes.begin(),s.m_stateHistory.changes.end(),
+            [](const StateHistory::Change& e){return (e.tools & ToolBits)!=0;}))
+            practice::MarkAssisted();
+        RestoreStats(h);
+        next.release();
+        delete current;
+        committed=true;
+    }
+
+    ~RestoreSession() {
+        if(committed) return;
+        restoring=false;
+        web::FinishStateAudio(false);
+        practice::Options().noContinue=noContinue;
         game.m_pCurScheme=current;
         game.m_curSchemeID=scene;
         game.m_fpsLimit=fps;
@@ -295,24 +345,20 @@ bool QuickState::Load(CGame& game) {
         original::Stats()=stats;
         practice::RestoreTools(tools,hits);
         if(assisted) practice::MarkAssisted();
-        return false;
     }
+};
 
-    // Take control at the end of the prefix, preserving it for subsequent saves.
-    g.m_bReplayMode=false;
-    g.m_replay.m_bOpRead=false;
-    g.m_replay.m_stageFlag[h.stage]=0;
-    g.DisableReplaySave();
-    s.m_stateHistory=std::move(history);
-    practice::RestoreTools(h.tools & ToolBits,h.hits);
-    // Loading alone allows score entry. A tool used before saving still counts
-    // even if the player turned it off before reaching this checkpoint.
-    if(h.tools || std::any_of(s.m_stateHistory.changes.begin(),s.m_stateHistory.changes.end(),
-        [](const StateHistory::Change& e){return (e.tools & ToolBits)!=0;}))
-        practice::MarkAssisted();
-    RestoreStats(h);
-    next.release();
-    delete current;
+bool QuickState::Load(CGame& game) {
+    Header h{};
+    CReplay replay;
+    StateHistory history;
+    if(!ReadReplay(h,replay,history)) return false;
+    if(!practice::Available() && (h.tools || !history.changes.empty())) return false;
+
+    RestoreSession session(game);
+    session.Start(std::move(replay),h);
+    if(!session.Rebuild(h,history) || !session.Matches(h)) return false;
+    session.Commit(h,std::move(history));
     Notice(u8"已读档",&h);
     return true;
 }
@@ -336,7 +382,8 @@ bool QuickState::BeforeStep(CGame& game) {
     if(action==NextSlot || action==PrevSlot) {
         slot=(slot+(action==NextSlot?1:Slots-1))%Slots;
         Header header{};
-        if(Read(header)) Notice(u8"快照",&header);
+        Bytes bytes;
+        if(ReadSlot(header,bytes)) Notice(u8"快照",&header);
         else Notice(std::ifstream(Path())?u8"快照无效":u8"空槽位");
     } else if(action==SaveSlot) {
         if(game.m_curSchemeID!=4 || !Save(*static_cast<CStage*>(game.m_pCurScheme)))

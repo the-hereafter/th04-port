@@ -75,6 +75,7 @@ public:
 
 	void LoadConfig();
 	void BeginReplay(CReplay&& replay,int stage);
+	void RestoreReplayStageStart();
 	void LoadProgramConfig();
 	bool SaveConfig();
 	void OnClear();
@@ -101,6 +102,9 @@ public:
 //either initialize this set of variables
 	bool m_bReplayMode;
 	CReplay m_replay;
+	// Consumed on the next stage entry only. Never serialized separately.
+	int m_pendingStage = -1;
+	CReplay::StageCarryState m_pendingCarry{};
 //or this set
 	bool m_bPracticeMode;
  practice::Config m_practiceConfig;

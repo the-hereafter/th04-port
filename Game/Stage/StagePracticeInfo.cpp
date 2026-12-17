@@ -1,4 +1,8 @@
 #include "Stage.h"
+#include "../Practice/KeyMonitor.h"
+#include "../../portable/PracticeMobile.hpp"
+#include "../../gameLib/Graphic/PC98Font.h"
+#include "MidBoss/MidBoss.h"
 #include "../Game.h"
 #include "../Practice/Practice.h"
 #include "../../portable/GameText.hpp"
@@ -10,6 +14,117 @@
 #include <string>
 
 namespace th5w {
+void CStage::RequestFastRetry()
+{
+	if (practice::Options().fastRetry && practice::PracticeRun() && practice::UIReady() && !m_bQuit &&
+	    !m_fastRetryCountdown)
+	{
+		m_fastRetryCountdown = 15;
+		m_bPaused = true;
+		m_pauseOwner = PauseOwnerPractice;
+		practice::FocusPause();
+	}
+}
+void CStage::UpdatePracticeInfo()
+{
+	if (practice::Options().showKeys && !QuickState::Restoring()) practice::RecordKey(m_curGameKeyState);
+	const int kind = m_pBoss ? 2 : m_pMidBoss ? 1 : 0;
+	const int phase = m_pBoss ? m_pBoss->m_curPhase : m_pMidBoss ? m_pMidBoss->m_curPhase : -1;
+	if (!kind || phase >= 0xfd)
+		m_lockTimer = 0;
+	else if (kind != m_lockKind || phase != m_lockPhase)
+		m_lockTimer = 1;
+	else
+		++m_lockTimer;
+	m_lockKind = kind;
+	m_lockPhase = phase;
+}
+
+practice::PhaseTimeout CStage::GetPhaseTimeout(bool nativeUnits) const
+{
+	practice::PhaseTimeout timer;
+	const int kind = m_pBoss ? 2 : m_pMidBoss ? 1 : 0;
+	const void* owner = m_pBoss ? static_cast<const void*>(m_pBoss) : static_cast<const void*>(m_pMidBoss);
+	const int phase = m_pBoss ? m_pBoss->m_curPhase : m_pMidBoss ? m_pMidBoss->m_curPhase : -1;
+	if (!m_bLogo && !m_bQuit && !m_bContinueScr)
+	{
+		if (m_pBoss)
+			timer = m_pBoss->GetPhaseTimeout();
+		else if (m_pMidBoss)
+			timer = m_pMidBoss->GetPhaseTimeout();
+	}
+	const auto project = [nativeUnits](practice::PhaseTimeout t)
+	{
+		return nativeUnits ? t
+		                   : t.ForDisplay(practice::Options().phaseTimeoutAsTime,
+		                                  practice::Options().phaseTimeoutAsFrames);
+	};
+	if (!practice::Enabled(practice::LockTimeout) || timer.unit == practice::PhaseTimeout::None)
+	{
+		m_timeoutOwner = nullptr;
+		return project(timer);
+	}
+	// Lock the complete display projection, not the actor's attack frame/RNG.
+	// Each new stage, actor, phase or F6 activation gets its own snapshot.
+	const unsigned int revision = practice::TimeoutLockRevision();
+	if (owner != m_timeoutOwner || kind != m_timeoutKind || phase != m_timeoutPhase ||
+	    revision != m_timeoutRevision)
+	{
+		m_timeoutOwner = owner;
+		m_timeoutKind = kind;
+		m_timeoutPhase = phase;
+		m_timeoutRevision = revision;
+		m_timeoutSnapshot = timer;
+	}
+	return project(m_timeoutSnapshot);
+}
+
+void CStage::DrawPhaseTimeout()
+{
+	const practice::PhaseTimeout timer = GetPhaseTimeout();
+	if (timer.unit != practice::PhaseTimeout::None)
+	{
+		const int right = m_playAreaUpperLeftX + 384 - 8;
+		const int y = m_playAreaUpperLeftY + 8;
+		const bool turns = timer.unit == practice::PhaseTimeout::Turns;
+		const bool frames = timer.unit == practice::PhaseTimeout::Ticks;
+		const int suffix = turns ? 80 : frames ? 16 : 0;
+		const int digits = frames ? 5 : 3;
+		const bool warning = timer.value <= (turns ? 5 : frames ? 560 : 10);
+		const float tint = warning ? .65f : 1.f;
+		m_pStageRes->DrawNumber(right - suffix - digits * 16, y, timer.value, digits, false, true, 1, tint,
+		                        tint);
+		if (timer.estimated)
+			CPC98Font::DrawString("~", 1, right - suffix - (digits + 1) * 16, y, 1, tint, tint);
+		if (frames) CPC98Font::DrawString("F", 1, right - 16, y, 1, tint, tint);
+		if (turns)
+		{
+			const unsigned char turn[] = {0xbd, 0xbe, 0xbb, 0xb7, 0};
+			CTh5ExtFont::DrawExtString(turn, 4, right - 64, y, 1, tint, tint);
+		}
+	}
+}
+
+// The detailed practice panel replaces the right-hand HUD. Timers and
+// input display still draw over the playfield when the panel is hidden.
+bool CStage::DrawPracticeOverlays()
+{
+	const auto& options = practice::Options();
+	if (options.eosdBar || options.ringBar)
+		DrawBossBar();
+	else if (options.phaseTimeout)
+		DrawPhaseTimeout();
+	const bool details = mobile::Show(mobile::Information, practice::InGameInfoOpen());
+	if (!original::DemoActive() && !practice::AdvancedOpen() && (details || options.showKeys))
+		practice::DrawKeys(m_curGameKeyState);
+	if (details && !original::DemoActive())
+	{
+		DrawPracticeInfo();
+		return true;
+	}
+	return false;
+}
+
 namespace {
 struct Ink {float r,g,b;};
 constexpr Ink gold{1,1,0}, white{1,1,1}, cyan{0,1,1}, red{1,.35f,.35f};

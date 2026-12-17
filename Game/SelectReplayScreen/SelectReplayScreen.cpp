@@ -397,6 +397,7 @@ void CSelectReplayScreen::Draw()
 			switch(m_repInfo[i].infoRes)
 			{
 			case InfoRes_FileNotExist:
+			case InfoRes_ValidReplay:
 				break;
 			case InfoRes_InvalidReplay:
 				outInfo=locale::Text(u8"\u5f55\u50cf\u6587\u4ef6\u65e0\u6548");

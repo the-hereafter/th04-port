@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <string>
 #ifndef __EMSCRIPTEN__
 #include <iostream>
@@ -76,45 +77,143 @@ bool CReplay::HasRecordedStage() const
 	return false;
 }
 
+namespace {
+InfoResult ReadReplayHeader(FILE* fp, int& version)
+{
+	char signature[4];
+	unsigned char mod[16];
+	if (fread(signature, 1, 4, fp) != 4 || memcmp(signature, "RPY ", 4) ||
+	    fread(&version, 4, 1, fp) != 1)
+		return InfoRes_InvalidReplay;
+	const auto& game = CGame::GVar();
+	if (version != game.m_gameVersion && version != game.m_gameVersion + 1)
+		return InfoRes_GameVersionMismatch;
+	if (fread(mod, 1, sizeof(mod), fp) != sizeof(mod)) return InfoRes_InvalidReplay;
+	return memcmp(mod, game.m_modMD5, sizeof(mod)) ? InfoRes_ModFileMisMatch : InfoRes_ValidReplay;
+}
+
+// Optional chunks follow the writer's order. Each kind may occur at most once.
+enum class Chunk { None, Combat, Speed, Touch, Shot, Carry };
+Chunk ChunkType(const char* tag)
+{
+	if (!memcmp(tag, "TSH5", 4)) return Chunk::Combat;
+	if (!memcmp(tag, "TSP5", 4)) return Chunk::Speed;
+	if (!memcmp(tag, "TCH5", 4)) return Chunk::Touch;
+	if (!memcmp(tag, "TST4", 4)) return Chunk::Shot;
+	if (!memcmp(tag, "TCR4", 4)) return Chunk::Carry;
+	return Chunk::None;
+}
+
+// TCR4 v1 stores fields in this order. Do not serialize compiler padding.
+template<class State, class Transfer>
+bool TransferCarry(State& c, Transfer transfer)
+{
+	static_assert(sizeof(int) == 4 && sizeof(unsigned int) == 4 && sizeof(float) == 4);
+	return transfer(c.valid) && transfer(c.bulletTemplateAngle) &&
+	       transfer(c.midbossExplodeAngle) && transfer(c.flags) && transfer(c.liveSeed) &&
+	       transfer(c.shotHitCounter) && transfer(c.sparkRingOffset) &&
+	       transfer(c.itemMissRankProgress) && transfer(c.extendsGained) &&
+	       transfer(c.homingX) && transfer(c.homingY) && transfer(c.optionX) && transfer(c.optionY);
+}
+
+bool ReadChunks(FILE* fp, CReplay& replay)
+{
+	Chunk previous = Chunk::None;
+	for (;;)
+	{
+		const int first = fgetc(fp);
+		if (first == EOF) return true;
+		char tag[4] = {char(first), 0, 0, 0};
+		unsigned int version;
+		if (fread(tag + 1, 1, 3, fp) != 3 || fread(&version, 4, 1, fp) != 1) return false;
+		const Chunk chunk = ChunkType(tag);
+		if (chunk <= previous || (chunk != Chunk::Combat && version != 1)) return false;
+		previous = chunk;
+		switch (chunk)
+		{
+		case Chunk::Combat:
+			if (version < original::OriginalPlayerShots || version > original::OriginalBombAndRage)
+				return false;
+			replay.m_combatRevision = version;
+			if (version >= original::OriginalMotion)
+			{
+				if (fread(replay.m_itemRankProgress, 1, 7, fp) != 7) return false;
+				for (auto progress : replay.m_itemRankProgress)
+					if (progress >= 32) return false;
+			}
+			break;
+		case Chunk::Speed:
+		{
+			unsigned int mode;
+			if (fread(&mode, 4, 1, fp) != 1 || mode > 1) return false;
+			replay.m_turboMode = mode != 0;
+			break;
+		}
+		case Chunk::Touch:
+			for (int stage = 0; stage < 7; stage++)
+			{
+				unsigned int count;
+				const auto inputs = replay.m_keyState[stage].size();
+				if (fread(&count, 4, 1, fp) != 1 || count > inputs) return false;
+				auto& samples = replay.m_touchMotion[stage];
+				samples.resize(count);
+				unsigned nextFrame = 0;
+				for (auto& s : samples)
+				{
+					if (fread(&s.frame, 4, 1, fp) != 1 || fread(&s.x, 4, 1, fp) != 1 ||
+					    fread(&s.y, 4, 1, fp) != 1 || !s.Valid(nextFrame, inputs))
+						return false;
+					nextFrame = s.frame + 1;
+				}
+			}
+			break;
+		case Chunk::Shot:
+		{
+			unsigned int shot;
+			if (fread(&shot, 4, 1, fp) != 1 || shot > 1) return false;
+			replay.m_playShotType = int(shot);
+			break;
+		}
+		case Chunk::Carry:
+			for (int stage = 0; stage < 7; stage++)
+			{
+				auto& c = replay.m_stageCarry[stage];
+				if (!TransferCarry(c, [fp](auto& field) {
+					return fread(&field, sizeof(field), 1, fp) == 1;
+				})) return false;
+				if (c.valid > 1 || c.flags > 7 || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
+				    !std::isfinite(c.optionX) || !std::isfinite(c.optionY))
+					return false;
+			}
+			break;
+		case Chunk::None:
+			return false;
+		}
+	}
+}
+} // namespace
+
+bool CReplay::TouchSample::Valid(unsigned first, size_t inputs) const
+{
+	return frame >= first && frame < inputs && std::isfinite(x) && std::isfinite(y) &&
+	       std::abs(x) <= 8192 && std::abs(y) <= 8192;
+}
+
 bool CReplay::GetRepFileInfo(REPLAY_BRIEF_INFO* pOut, const char *fileName)
 {
-#define FAIL_CLOSE_SETERRORCODE_RETURN(x,y) if (x) {fclose(fp);pOut->infoRes=y;return false;}
-	FILE *fp=fopen(fileName,"rb");
-	if (fp==NULL)
-	{
-		pOut->infoRes=InfoRes_FileNotExist;
-		return false;
-	}
-
-	char sig[]="RPY ";
-	unsigned char buf[16];
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(buf,1,4,fp)!=4,InfoRes_InvalidReplay)
-	FAIL_CLOSE_SETERRORCODE_RETURN((*(int*)buf)!=(*(int*)sig),InfoRes_InvalidReplay)
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(buf,1,4,fp)!=4,InfoRes_InvalidReplay)
-	const int replayVersion=*(int*)buf;
-	FAIL_CLOSE_SETERRORCODE_RETURN(replayVersion!=CGame::GVar().m_gameVersion&&replayVersion!=CGame::GVar().m_gameVersion+1,InfoRes_GameVersionMismatch)
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(buf,1,16,fp)!=16,InfoRes_InvalidReplay)
-	for (int i=0;i<16;i++)
-		FAIL_CLOSE_SETERRORCODE_RETURN(buf[i]!=CGame::GVar().m_modMD5[i],InfoRes_ModFileMisMatch)
-
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(&pOut->playerName,1,8,fp)!=8,InfoRes_InvalidReplay)
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(&pOut->saveTime,4,1,fp)!=1,InfoRes_InvalidReplay)
-
-	fseek(fp,8,SEEK_CUR);
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(&pOut->playDifficulty,4,1,fp)!=1,InfoRes_InvalidReplay)
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(&pOut->playChara,4,1,fp)!=1,InfoRes_InvalidReplay)
-	fseek(fp,1,SEEK_CUR);
-
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(&pOut->stageFlag,1,7,fp)!=7,InfoRes_InvalidReplay)
-
-	fseek(fp,224,SEEK_CUR);
-	FAIL_CLOSE_SETERRORCODE_RETURN(fread(&pOut->stageScore,4,7,fp)!=7,InfoRes_InvalidReplay)
-
-	fclose(fp);
- {CReplay parsed;if(!parsed.LoadFile(fileName)){pOut->infoRes=InfoRes_InvalidReplay;return false;}pOut->playShotType=parsed.m_playShotType;}
-	pOut->infoRes=InfoRes_ValidReplay;
+	// Validate the entire file once. Listing and playback use the same
+	// parser, including optional chunks and the original header error codes.
+	CReplay parsed;
+	pOut->infoRes = parsed.ReadFile(fileName);
+	if (pOut->infoRes != InfoRes_ValidReplay) return false;
+	memcpy(pOut->playerName, parsed.m_playerName, sizeof(pOut->playerName));
+	pOut->saveTime = parsed.m_saveTime;
+	pOut->playDifficulty = parsed.m_playDifficulty;
+	pOut->playChara = parsed.m_playChara;
+	pOut->playShotType = parsed.m_playShotType;
+	memcpy(pOut->stageFlag, parsed.m_stageFlag, sizeof(pOut->stageFlag));
+	memcpy(pOut->stageScore, parsed.m_stageScore, sizeof(pOut->stageScore));
 	return true;
-#undef FAIL_CLOSE_SETERRORCODE_RETURN
 }
 
 bool CReplay::SaveFile(const char *fileName)
@@ -208,20 +307,10 @@ bool CReplay::SaveFile(const char *fileName)
   FAIL_CLOSE_RETURN(fwrite("TCR4",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
   for(int i=0;i<7;i++){
-   const auto& c=m_stageCarry[i];
-   FAIL_CLOSE_RETURN(fwrite(&c.valid,1,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.bulletTemplateAngle,1,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.midbossExplodeAngle,1,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.flags,1,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.liveSeed,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.shotHitCounter,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.sparkRingOffset,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.itemMissRankProgress,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.extendsGained,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.homingX,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.homingY,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.optionX,4,1,fp)!=1)
-   FAIL_CLOSE_RETURN(fwrite(&c.optionY,4,1,fp)!=1)
+   const bool written = TransferCarry(m_stageCarry[i], [fp](const auto& field) {
+       return fwrite(&field, sizeof(field), 1, fp) == 1;
+   });
+   FAIL_CLOSE_RETURN(!written)
   }
  }
 	const bool flushOk=(fflush(fp)==0);
@@ -244,7 +333,12 @@ bool CReplay::SaveFile(const char *fileName)
 #undef FAIL_CLOSE_RETURN
 }
 
-bool CReplay::LoadFile(const char *fileName)
+bool CReplay::LoadFile(const char* fileName)
+{
+	return ReadFile(fileName) == InfoRes_ValidReplay;
+}
+
+InfoResult CReplay::ReadFile(const char* fileName)
 {
  for(int stage=0;stage<7;stage++){m_keyState[stage].clear();m_touchMotion[stage].clear();m_stageCarry[stage]=StageCarryState();}
  m_playShotType=0;
@@ -253,21 +347,14 @@ bool CReplay::LoadFile(const char *fileName)
  m_practiceVersion=3;
  memset(m_itemRankProgress,0,sizeof(m_itemRankProgress));
  m_practiceConfig=practice::Config();
-#define FAIL_CLOSE_RETURN(x) if (x) {fclose(fp);return false;}
-	FILE *fp=fopen(fileName,"rb");
-	if (fp==NULL)
-		return false;
+#define FAIL_CLOSE_RETURN(x) if (x) return InfoRes_InvalidReplay;
+	std::unique_ptr<FILE, decltype(&fclose)> file(fopen(fileName, "rb"), &fclose);
+	FILE* fp = file.get();
+	if (!fp) return InfoRes_FileNotExist;
 
-	char sig[]="RPY ";
-	unsigned char buf[16];
-	FAIL_CLOSE_RETURN(fread(buf,1,4,fp)!=4)
-	FAIL_CLOSE_RETURN((*(int*)buf)!=(*(int*)sig))
-	FAIL_CLOSE_RETURN(fread(buf,1,4,fp)!=4)
-	const int replayVersion=*(int*)buf;
-	FAIL_CLOSE_RETURN(replayVersion!=CGame::GVar().m_gameVersion&&replayVersion!=CGame::GVar().m_gameVersion+1)
-	FAIL_CLOSE_RETURN(fread(buf,1,16,fp)!=16)
-	for (int i=0;i<16;i++)
-		FAIL_CLOSE_RETURN(buf[i]!=CGame::GVar().m_modMD5[i])
+	int replayVersion;
+	const auto header = ReadReplayHeader(fp, replayVersion);
+	if (header != InfoRes_ValidReplay) return header;
 
 	FAIL_CLOSE_RETURN(fread(&m_playerName,1,8,fp)!=8)
 	FAIL_CLOSE_RETURN(fread(&m_saveTime,4,1,fp)!=1)
@@ -322,45 +409,8 @@ bool CReplay::LoadFile(const char *fileName)
   for(int stage=0;stage<7;stage++)FAIL_CLOSE_RETURN((m_stageFlag[stage]!=0)!=(stage==m_practiceConfig.stage))
   FAIL_CLOSE_RETURN((m_practiceConfig.stage==6)!=(m_playDifficulty==4))
  }
- for(auto& motion:m_touchMotion)motion.clear();
- bool seenSpeed=false,seenTouch=false,seenShot=false,seenCarry=false;
- while(true){const int first=fgetc(fp);if(first==EOF)break;char sig[4]={char(first),0,0,0};unsigned int version=0;
-  FAIL_CLOSE_RETURN(fread(sig+1,1,3,fp)!=3||fread(&version,4,1,fp)!=1)
-  if(!memcmp(sig,"TSH5",4)){
-   FAIL_CLOSE_RETURN(m_combatRevision!=original::LegacyCombat||seenSpeed||seenTouch||seenShot||seenCarry||
-     version<original::OriginalPlayerShots||version>original::OriginalBombAndRage)
-   m_combatRevision=version;
-   if(version>=original::OriginalMotion){
-    FAIL_CLOSE_RETURN(fread(m_itemRankProgress,1,7,fp)!=7)
-    for(const auto progress:m_itemRankProgress)FAIL_CLOSE_RETURN(progress>=32)
-   }
-  }
-  else if(version!=1){FAIL_CLOSE_RETURN(true)}
-  else if(!memcmp(sig,"TSP5",4)){unsigned int mode=0;FAIL_CLOSE_RETURN(seenSpeed||seenTouch||seenShot||seenCarry||fread(&mode,4,1,fp)!=1||mode>1) m_turboMode=mode!=0;seenSpeed=true;}
-  else if(!memcmp(sig,"TCH5",4)){FAIL_CLOSE_RETURN(seenTouch||seenShot||seenCarry)seenTouch=true;
-   for(int stage=0;stage<7;stage++){unsigned int count=0;FAIL_CLOSE_RETURN(fread(&count,4,1,fp)!=1||count>m_keyState[stage].size())
-    auto& samples=m_touchMotion[stage];samples.resize(count);unsigned int previous=0;
-    for(unsigned int i=0;i<count;i++){auto& s=samples[i];FAIL_CLOSE_RETURN(fread(&s.frame,4,1,fp)!=1||fread(&s.x,4,1,fp)!=1||fread(&s.y,4,1,fp)!=1)
-     FAIL_CLOSE_RETURN(s.frame>=m_keyState[stage].size()||(i&&s.frame<=previous)||!std::isfinite(s.x)||!std::isfinite(s.y)||fabs(s.x)>8192||fabs(s.y)>8192)previous=s.frame;}
-   }
-  }
-  else if(!memcmp(sig,"TST4",4)){unsigned int shot=0;FAIL_CLOSE_RETURN(seenShot||seenCarry||fread(&shot,4,1,fp)!=1||shot>1) m_playShotType=(int)shot;seenShot=true;}
-  else if(!memcmp(sig,"TCR4",4)){FAIL_CLOSE_RETURN(seenCarry) seenCarry=true;
-   for(int stage=0;stage<7;stage++){
-    auto& c=m_stageCarry[stage];
-    FAIL_CLOSE_RETURN(fread(&c.valid,1,1,fp)!=1||fread(&c.bulletTemplateAngle,1,1,fp)!=1||
-                      fread(&c.midbossExplodeAngle,1,1,fp)!=1||fread(&c.flags,1,1,fp)!=1||
-                      fread(&c.liveSeed,4,1,fp)!=1||fread(&c.shotHitCounter,4,1,fp)!=1||
-                      fread(&c.sparkRingOffset,4,1,fp)!=1||fread(&c.itemMissRankProgress,4,1,fp)!=1||
-                      fread(&c.extendsGained,4,1,fp)!=1||fread(&c.homingX,4,1,fp)!=1||
-                      fread(&c.homingY,4,1,fp)!=1||fread(&c.optionX,4,1,fp)!=1||fread(&c.optionY,4,1,fp)!=1)
-    FAIL_CLOSE_RETURN(c.valid>1||c.flags>7||!std::isfinite(c.homingX)||!std::isfinite(c.homingY)||!std::isfinite(c.optionX)||!std::isfinite(c.optionY))
-   }
-  }
-  else{FAIL_CLOSE_RETURN(true)}
- }
-	fclose(fp);
-	return true;
+	if (!ReadChunks(fp, *this)) return InfoRes_InvalidReplay;
+	return InfoRes_ValidReplay;
 #undef FAIL_CLOSE_RETURN
 }
 

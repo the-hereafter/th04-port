@@ -1,32 +1,7 @@
 #pragma once
 #include "Boss.h"
-#include <array>
 
-namespace th5w{
-
-class CStageResource;
-
-// Shared TH04 rendering adapters for ST01/ST02 (one implementation of the BB
-// mask and the typed small/big explosion effects).
-namespace th04boss {
-void DrawBackdrop(CStageResource& res, CBackground& background, int left, int top,
-                  int imageY, float red, float blue, int dissolveFrame);
-void DrawPattern(CStageResource& res, int pat, float x, float y, bool hit);
-
-class Explosions {
-	struct Ring { int age = 32, type = 0; float x = 0, y = 0; };
-	std::array<Ring, 2> m_small{};
-	Ring m_big{};
-public:
-	void AddSmall(int type, float x, float y);
-	void AddBig(int type, float x, float y);
-	void Step();
-	void ApplyBigTone(int& tone) const;
-	void Draw(CStageResource& res) const;
-	static void DrawMidboss(CStageResource& res, int frame, int pat, float x, float y, int baseAngle = 0);
-};
-}
-
+namespace th5w {
 class CBossStage2 : public CBoss
 {
 	friend class CStage;

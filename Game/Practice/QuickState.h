@@ -24,6 +24,7 @@ public:
     static bool Restoring();
 private:
     static bool Save(CStage& stage);
+    struct RestoreSession;
     static bool Load(CGame& game);
 };
 #else

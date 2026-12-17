@@ -8,6 +8,7 @@
 #endif
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 CItem::CItem(CStage *pStage)
 {
@@ -218,7 +219,7 @@ void CItem::Draw()
 		if (m_item[i].flag==1 && m_item[i].curY>-8*16) {
 			web::graphics::Motion item(&m_item[i],m_item[i].curX,m_item[i].curY);
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_item[i].imgIdx),
-										   float((int(m_item[i].curX)>>4)*16),float((int(m_item[i].curY)>>4)*16));
+										   SnapToPixel(m_item[i].curX),SnapToPixel(m_item[i].curY));
 		}
 }
 

@@ -7,6 +7,7 @@
 #include "../../Game.h"
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace th5w {
 namespace {
@@ -41,6 +42,50 @@ constexpr const char* BGM_TITLES[]={
 	"  \211\302\210\244\223I\234\246\226\202 \201` Innocence ",
 	" \217\255\217\227\343Y\221z\213\310 \201` Capriccio "
 };
+constexpr const char* STAGE_KEYS[] = {"S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7"};
+// The overlay lists the two Stage 4 bosses in a different order from Music Room.
+constexpr const char* MUSIC_KEYS[] = {
+	"T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T10",
+	"T11", "T12", "T13", "T14", "T15", "T16", "T17", "T9"
+};
+static_assert(std::size(STAGE_KEYS) == std::size(STAGE_TITLES));
+static_assert(std::size(MUSIC_KEYS) == std::size(BGM_TITLES));
+
+int StageTitleIndex(int stage, bool marisa)
+{
+	stage = std::clamp(stage, 0, 6);
+	return stage == 0 ? int(marisa) : stage + 1;
+}
+
+const char* MusicKey(const char* title)
+{
+	for (size_t i = 0; i < std::size(BGM_TITLES); ++i)
+		if (!strcmp(title, BGM_TITLES[i])) return MUSIC_KEYS[i];
+	return nullptr;
+}
+
+// Resolve language on each draw. Only the catalog key is stable across
+// language changes. Original CP932 text uses one TRAM column per byte.
+struct OverlayLabel
+{
+	const char* original;
+	const char* translation;
+
+	OverlayLabel(const char* text, const char* key)
+		: original(text), translation(key ? locale::Line(key) : nullptr) {}
+
+	int Columns() const
+	{
+		return translation ? locale::Pixels(translation) / 8 : int(strlen(original));
+	}
+
+	void Draw(int x, int y) const
+	{
+		if (translation) locale::Print(translation, x, y, 1, 1, 1);
+		else locale::Original(original, x, y, 1, 1, 1);
+	}
+};
+
 constexpr int DISSOLVE_OUT=192, DISSOLVE_END=224;
 
 bool DemoPlayback()
@@ -64,8 +109,7 @@ void DrawFade(CStageResource& resource,int x,int y,int band)
 
 const char* CTextOverlay::StageTitle(int stage,bool marisa)
 {
-	stage=std::clamp(stage,0,6);
-	return STAGE_TITLES[stage==0?int(marisa):stage+1];
+	return STAGE_TITLES[StageTitleIndex(stage, marisa)];
 }
 
 const char* CTextOverlay::MusicTitle(int stage,bool marisa,bool boss)
@@ -156,33 +200,22 @@ void CTextOverlay::DrawStageNameBGMName()
 		const int x=224-cells*8;
 		dissolve(x,176,cells,true);
 		if (show) CTh5ExtFont::DrawExtString(stage<5?numbered:stage==5?final:extra,cells,x+dx,176+dy,1,1,0);
-		const auto* title=locale::Line("S"+std::to_string(stage==0 ? int(CGame::GVar().m_playChara==1) : stage+1));
-		const int len=title ? locale::Pixels(title)/8 : int(strlen(m_stageName));
-		const int titleX=224-len*4;
-		dissolve(titleX,208,(len+1)/2,false);
-		if (show) {
-			if (title) locale::Print(title,titleX+dx,208+dy,1,1,1);
-			else locale::Original(m_stageName,titleX+dx,208+dy,1,1,1);
-		}
+		const int index = StageTitleIndex(stage, CGame::GVar().m_playChara == 1);
+		const OverlayLabel label(m_stageName, STAGE_KEYS[index]);
+		const int len = label.Columns();
+		const int titleX = 224 - len * 4;
+		dissolve(titleX, 208, (len + 1) / 2, false);
+		if (show) label.Draw(titleX + dx, 208 + dy);
 	}
 	if (*m_bgmName) {
-		// The overlay lists the two Stage 4 bosses in a different order from Music Room.
-		constexpr int track[]={1,2,3,4,5,6,7,8,10,11,12,13,14,15,16,17,9};
-		const char* title=nullptr;
-		for (int i=0;i<17;++i) {
-			if (!strcmp(m_bgmName,BGM_TITLES[i])) {
-				title=locale::Line("T"+std::to_string(track[i]));
-				break;
-			}
-		}
-		const int len=title ? locale::Pixels(title)/8 : int(strlen(m_bgmName));
-		const int x=(51-len)*8;
-		dissolve(x-24,368,1,true);
-		dissolve(x,368,(len+1)/2,false);
+		const OverlayLabel label(m_bgmName, m_musicKey);
+		const int len = label.Columns();
+		const int x = (51 - len) * 8;
+		dissolve(x - 24, 368, 1, true);
+		dissolve(x, 368, (len + 1) / 2, false);
 		if (show) {
-			CTh5ExtFont::DrawExtChar(3,x-24+dx,368+dy,1,1,0);
-			if (title) locale::Print(title,x+dx,368+dy,1,1,1);
-			else locale::Original(m_bgmName,x+dx,368+dy,1,1,1);
+			CTh5ExtFont::DrawExtChar(3, x - 24 + dx, 368 + dy, 1, 1, 0);
+			label.Draw(x + dx, 368 + dy);
 		}
 	}
 }
@@ -241,5 +274,6 @@ void CTextOverlay::SetMode(int mode,const char* stageName,const char* bgmName)
 	const char* music=bgmName && *bgmName ? bgmName : MusicTitle(gv.m_playStage,marisa,!m_showStageTitle);
 	snprintf(m_stageName,sizeof(m_stageName),"%s",title);
 	snprintf(m_bgmName,sizeof(m_bgmName),"%s",music);
+	m_musicKey = MusicKey(m_bgmName);
 }
 }

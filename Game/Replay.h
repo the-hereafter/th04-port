@@ -59,7 +59,11 @@ public:
 	int m_stageScore[7];
 	int m_randSeed[7];
 	vector<unsigned short> m_keyState[7];
- struct TouchSample { unsigned int frame; float x,y; };
+	struct TouchSample {
+		unsigned int frame;
+		float x, y;
+		bool Valid(unsigned first, size_t inputs) const;
+	};
  vector<TouchSample> m_touchMotion[7];
  // RPY-03: versioned deterministic cross-stage carryover state (chunk "TCR4" v1).
  struct StageCarryState {
@@ -83,6 +87,9 @@ public:
  int ReadFrame() const {return m_opIdx;}
  int ReadStage() const {return m_opStage;}
 
+
+private:
+	InfoResult ReadFile(const char* fileName);
 
 protected:
 	int m_opIdx;

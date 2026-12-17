@@ -3,6 +3,7 @@
 #include "../../Game.h"
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 constexpr int Sp(int px) { return px * 16; }
 constexpr int FullHP = 1200;
@@ -232,7 +233,7 @@ int CMidBossStage4::Step()
 	m_curX += m_velX;
 	m_curY += m_velY;
 	if (m_curPhase == 0) {
-		GetDamageAndPlaySoundWhenHit(Sp(24), Sp(24), 10);
+		CheckHits(Sp(24), Sp(24), 10);
 		if (m_curPhaseFrame == 48) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -242,7 +243,7 @@ int CMidBossStage4::Step()
 		if (m_mode == Moving) CrossPlayfield();
 		else Attack();
 		const bool escaped = m_curX <= 0 || m_curX >= Sp(384) || m_curY >= Sp(368);
-		const int damage = GetDamageAndPlaySoundWhenHit(Sp(24), Sp(24), 4);
+		const int damage = CheckHits(Sp(24), Sp(24), 4);
 		m_hit = damage != 0;
 		m_curHP -= damage;
 		if (m_curHP <= 0) Defeat();
@@ -254,7 +255,7 @@ int CMidBossStage4::Step()
 
 void CMidBossStage4::Draw()
 {
-	const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
+	const float drawX=SnapToPixel(m_curX), drawY=SnapToPixel(m_curY);
 	if (m_curPhase == 0xff) return;
 	// ReC98 th04/main/midboss/m4.cpp:24-28: playfield_clip_point_yx_small_roll(cur, 64, 64)
 	// clips the whole 64x64 sprite when center Y <= 0 or outside playfield margins.

@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include "../Original/OriginalMath.h"
 #include "../Original/OriginalFeatures.h"
 #include "../Practice/BossBar.h"
@@ -90,7 +91,22 @@ friend struct PracticeTests;
     friend class QuickState;
     StateHistory m_stateHistory;
 #endif
+	static constexpr int kDreamScoreTable[8] = {0, 100, 200, 400, 600, 800, 1000, 1280};
+	void AppendObjectTrace(std::string& row) const;
+	void AppendBossTrace(std::string& row) const;
+	enum class AuditPoint {
+		BeginFrame, BeforeBoss, AfterBoss, BeforeBomb, AfterForegroundTone,
+		BeginDraw, Bomb, Boss, ThickLasers, PostLaser, Enemies, Player,
+		SpecialBullets, Effects, EnemyBullets, EndDraw
+	};
+	void Audit(AuditPoint point) const;
 	int StepFrame(unsigned short liveInput);
+	bool BeginStageTick();
+	int StepQuit();
+	bool StepIntro(unsigned short liveInput);
+	bool ReadFrameInput(unsigned short liveInput);
+	bool StepDialogue();
+	void StepActors();
 	int FinishFrame();
 	bool m_resumeAfterBossDialogue=false;
 	CPlayfieldShake m_playfieldShake;
@@ -104,9 +120,14 @@ friend struct PracticeTests;
  bool m_practiceDialoguePending=false;
  bool m_kurumiIntro=false;
  int m_practiceSeekDamage=0;
+ int PracticeBossVariant(int stage) const;
+ void ResumePracticeSection();
+ void SeekPracticePhase(int targetPhase, int targetVariant);
  void ApplyPracticeSection();
  int m_lockTimer,m_lockPhase,m_lockKind,m_fastRetryCountdown;
- void TickLockTimer();
+	void UpdatePracticeInfo();
+	bool DrawPracticeOverlays();
+	void DrawPhaseTimeout();
  mutable const void* m_timeoutOwner=nullptr;
  mutable int m_timeoutPhase=-1,m_timeoutKind=0;
  mutable unsigned int m_timeoutRevision=0;
@@ -329,6 +350,7 @@ public:
  bool BrowserMenu() const {return m_bPaused||m_bContinueScr;}
  bool BrowserDialogue() const;
 protected:
+	void PrepareNextStage();
 	void DownloadVarFromGlobal();
 	void UploadVarToGlobal();
 	void InitChara();
@@ -384,8 +406,8 @@ protected:
 	void UpdateScoreExtend();
 
 public:
-	int Step();
-	void Draw();
+	int Step() override;
+	void Draw() override;
 	void PostPresent() override;
 protected:
 	void DrawStatistics();

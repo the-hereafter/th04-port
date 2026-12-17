@@ -25,6 +25,7 @@ protected:
 	int m_stageNameBGMNameTimer;
 	char m_stageName[100];
 	char m_bgmName[100];
+	const char* m_musicKey = nullptr;
 
 protected:
 	void StepStageFadeIn();
