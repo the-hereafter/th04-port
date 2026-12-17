@@ -12,12 +12,10 @@
 #include <algorithm>
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 namespace vector = original::math;
 constexpr int P = 16, W = 384, H = 368, HP = 13300;
-
-// MAIN:8073-8335 uses SAR 4 before adding the sprite offsets.
-float pixel(float v) { return float((int(v) >> 4) * P); }
 
 constexpr int Gates[] = {10600, 7600, 5400, 3400, 1200};
 constexpr int BlueBall = 57, YellowCross = 59, SmallRed = 60, RedBall = 61, Blue = 76, Yellow = 92;
@@ -48,7 +46,7 @@ void CBossStage6::Initialize()
 	m_safety = {};
 	m_explosions = {};
 	m_shapes = {};
-	for (auto& page:m_border) for (auto& row:page) std::fill_n(row,384,0);
+	m_border.Reset();
 	m_bgState = m_bgClock = 0;
 	m_checkerOffset = m_checkerDrawOffset = 0; // First checker frame starts full top row + half bottom row.
 	m_bgPattern = 120;
@@ -99,9 +97,8 @@ void CBossStage6::Shoot(float x, float y, int pat, int group, int count, int spe
 bool CBossStage6::Hit()
 {
 	// TH04 boss_hittest_shots advances the timer, not the main loop.
-	// ReC98 th04_main.asm:8208: hit flash parity is consumed in DrawBoss().
 	++m_curPhaseFrame;
-	return GetDmgOnAndCrashChara() != 0;
+	return ApplyDamageAndCheckPhaseEnd();
 }
 
 void CBossStage6::SmallExplosion(int type)
@@ -594,7 +591,7 @@ void CBossStage6::Step()
 	if (m_curPhase < 0xfe) m_explosions.Step();
 	switch (m_curPhase) {
 	case 0:
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame > 128) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -602,7 +599,7 @@ void CBossStage6::Step()
 		}
 		break;
 	case 1:
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame == 64) {
 			m_curPhase = 2;
 			m_curPhaseFrame = 0;
@@ -657,7 +654,7 @@ void CBossStage6::Step()
 		}
 		break;
 	case 7: case 11: case 13:
-		if (m_curPhase == 13) { GetDmgOffAndCrashChara(); ++m_curPhaseFrame; }
+		if (m_curPhase == 13) { AbsorbHits(); ++m_curPhaseFrame; }
 		else Hit();
 		if (ReturnToCenter()) {
 			++m_curPhase;
@@ -913,7 +910,7 @@ void CBossStage6::DrawBoss()
 		return;
 	}
 	const int sf = m_pStage->GetCurFrameCount();
-	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, pixel(m_curX) + 8 * P, pixel(m_curY) - 8 * P);
+	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, SnapToPixel(m_curX) + 8 * P, SnapToPixel(m_curY) - 8 * P);
 	if (m_curImage) {
 		// MAIN:8208-8240 sets the red plane over the moving checkerboard.
 		// Entries 0 and 1 can both be black, but flash as 2 and 3 respectively.
@@ -931,20 +928,11 @@ void CBossStage6::DrawBoss()
 					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02, backdrop);
 			}
 		};
-		// ReC98 th04_main.asm:8208: consume hit state and flip parity on render.
-		const bool mainFlash = m_bHitThisFrame && !m_hitParity;
-		if (m_bHitThisFrame) {
-			m_hitParity = !m_hitParity;
-			m_bHitThisFrame = false;
-		}
-		draw(pixel(m_curX), pixel(m_curY), mainFlash);
+		const bool flash = ConsumeHitFlash(m_bHitThisFrame, m_hitParity, FlashOn::Odd);
+		draw(SnapToPixel(m_curX), SnapToPixel(m_curY), flash);
 		if (m_clone == 2) {
-			const bool cloneFlash = m_cloneHit && !m_cloneHitParity;
-			if (m_cloneHit) {
-				m_cloneHitParity = !m_cloneHitParity;
-				m_cloneHit = false;
-			}
-			draw(pixel(m_cloneX), pixel(m_cloneY), cloneFlash);
+			const bool cloneFlash = ConsumeHitFlash(m_cloneHit, m_cloneHitParity, FlashOn::Odd);
+			draw(SnapToPixel(m_cloneX), SnapToPixel(m_cloneY), cloneFlash);
 		}
 	}
 	// MAIN:loc_11D86 draws both explosion rings before the thick lasers.
@@ -958,9 +946,9 @@ void CBossStage6::DrawPostLaserForeground()
 	auto& res = *m_pStage->m_pStageRes;
 	for (const auto& cross : m_crosses) {
 		if (cross.deathCel >= 0) {
-			th04boss::PutPattern(res, cross.deathCel, pixel(cross.x) + 16 * P, pixel(cross.y));
+			th04boss::PutPattern(res, cross.deathCel, SnapToPixel(cross.x) + 16 * P, SnapToPixel(cross.y));
 		} else if (cross.hp > 0)
-			th04boss::PutPattern(res, 186 + (cross.age / 2 & 3), pixel(cross.x) + 16 * P, pixel(cross.y), cross.hit);
+			th04boss::PutPattern(res, 186 + (cross.age / 2 & 3), SnapToPixel(cross.x) + 16 * P, SnapToPixel(cross.y), cross.hit);
 	}
 	const auto& c = m_safety;
 	if (c.state != SafetyCircle::Free) {
@@ -985,20 +973,7 @@ void CBossStage6::DrawBackground()
 	const bool checker = CheckerVisible();
 	if (m_curPhase==0xfe && m_curPhaseFrame==1) {
 		const int frame=m_pStage->GetCurFrameCount();
-		const bool up=(frame&3)<=1;
-		const int top=m_pStage->m_playAreaUpperLeftY+(up ? H : -4);
-		for (int row=0;row<4;row++) {
-			const auto& pixels=m_border[frame&1][row+(up ? 4 : 0)];
-			for (int x=0;x<W;) {
-				const int left=x;
-				const auto color=pixels[x++];
-				while (x<W && pixels[x]==color) ++x;
-				const auto* rgb=palette+color*3;
-				const int origin=m_pStage->m_playAreaUpperLeftX;
-				CCommonFunctionGraphic::DrawRectangle(float(origin+left),float(top+row),
-					float(origin+x-1),float(top+row),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
-			}
-		}
+		m_border.Draw(frame, m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, palette);
 	}
 	res.ClearPlayArea(blue[0] / 255.f, blue[1] / 255.f, blue[2] / 255.f);
 	if (checker) {

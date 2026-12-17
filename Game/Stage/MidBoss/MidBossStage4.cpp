@@ -3,6 +3,7 @@
 #include "../../Game.h"
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 constexpr int Sp(int px) { return px * 16; }
 constexpr int FullHP = 1200;
@@ -235,7 +236,7 @@ int CMidBossStage4::Step()
 	m_curX += m_velX;
 	m_curY += m_velY;
 	if (m_curPhase == 0) {
-		GetDamageAndPlaySoundWhenHit(Sp(24), Sp(24), 10);
+		CheckHits(Sp(24), Sp(24), 10);
 		if (m_curPhaseFrame == 48) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -245,7 +246,7 @@ int CMidBossStage4::Step()
 		if (m_mode == Moving) CrossPlayfield();
 		else Attack();
 		const bool escaped = m_curX <= 0 || m_curX >= Sp(384) || m_curY >= Sp(368);
-		const int damage = GetDamageAndPlaySoundWhenHit(Sp(24), Sp(24), 4);
+		const int damage = CheckHits(Sp(24), Sp(24), 4);
 		if (damage) m_hit = true;
 		m_curHP -= damage;
 		if (m_curHP <= 0) Defeat();
@@ -263,7 +264,7 @@ bool CMidBossStage4::SpriteVisible() const
 
 void CMidBossStage4::Draw()
 {
-	const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
+	const float drawX=SnapToPixel(m_curX), drawY=SnapToPixel(m_curY);
 	if (m_curPhase == 0xff || !SpriteVisible()) return;
 	// ReC98 th04/main/midboss/m4.cpp:37-38 calls the shared sixteen-cel
 	// defeat renderer, not a single kill cel at the actor center.
@@ -282,7 +283,7 @@ void CMidBossStage4::DrawStatistics()
 	// ReC98 th04_main.asm:12344-12446: first encounter escape leaves positive HP on TRAM
 	// until the second encounter resets/starts at frame 5600; clean defeat has m_lastDrawnHP==0.
 	if (m_curPhase != 0xff || (!m_second && m_lastDrawnHP > 0))
-		DrawHPGaugeAndExtStrEnemy(FullHP);
+		DrawEnemyGauge(FullHP);
 }
 
 practice::PhaseTimeout CMidBossStage4::GetPhaseTimeout() const

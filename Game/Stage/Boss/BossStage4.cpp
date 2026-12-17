@@ -8,6 +8,7 @@
 #include <algorithm>
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 constexpr int Sp(int px) { return px * 16; }
 constexpr int Byte(int value) { return value & 255; }
@@ -427,7 +428,7 @@ void CBossStage4::StepReimu()
 	if (m_curPhase == 11) {
 		ReimuAttack();
 		++m_curPhaseFrame;
-		const bool defeated = GetDmgOnAndCrashChara() != 0;
+		const bool defeated = ApplyDamageAndCheckPhaseEnd();
 		const bool timeout = practice::AllowTimeout(m_curPhaseFrame >= 1000);
 		if (defeated || timeout) BeginDefeat(defeated && !timeout);
 		return;
@@ -439,7 +440,7 @@ void CBossStage4::StepReimu()
 			m_bgRed = Byte(m_bgRed + 3);
 			m_bgBlue = Byte(m_bgBlue - 2);
 		} else PulseReimuBackground();
-		GetDmgOnAndCrashChara();
+		ApplyDamageAndCheckPhaseEnd();
 		if (++m_curPhaseFrame >= 64) {
 			++m_curPhase;
 			m_curPhaseFrame = m_curMode = m_nModeChange = 0;
@@ -459,7 +460,7 @@ void CBossStage4::StepReimu()
 	bool defeated = false;
 	if (!timeout) {
 		++m_curPhaseFrame;
-		defeated = GetDmgOnAndCrashChara() != 0;
+		defeated = ApplyDamageAndCheckPhaseEnd();
 	}
 	if (!timeout && !defeated) return;
 
@@ -924,7 +925,7 @@ void CBossStage4::StepMarisa()
 	bool defeated = false;
 	if (!timeout) {
 		++m_curPhaseFrame;
-		const int damage = Byte(GetDmgAndTestCrash(Sp(24), Sp(24), 4));
+		const int damage = Byte(CheckHits(Sp(24), Sp(24), 4));
 		m_bHitThisFrame = damage != 0;
 		m_HPLostThisFrame = damage / (m_bitsAlive + 1);
 		m_curHP -= m_HPLostThisFrame;
@@ -1023,7 +1024,7 @@ void CBossStage4::Step()
 	m_shotY = m_curY + Sp(m_reimu ? -28 : -8);
 	const bool wasPreExplosion = (m_curPhase == large);
 	if (m_curPhase == 0) {
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame > 96) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -1033,7 +1034,7 @@ void CBossStage4::Step()
 		}
 	} else if (m_curPhase == 1) {
 		if (m_reimu) PulseReimuBackground();
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		// Explicit INC plus boss_hittest_shots_invincible's INC in TH04.
 		m_curPhaseFrame += 2;
 		if (m_curPhaseFrame >= 128) {
@@ -1080,23 +1081,22 @@ void CBossStage4::DrawBoss()
 {
 	// MAIN:4116-4122,9919-9941. Apply SAR 4 before placement, including
 	// the previous position used by Reimu's afterimage.
-	const auto snap = [](float v) { return float(Sp(int(v) >> 4)); };
 	if (m_curPhase < BigExplosion) {
 		auto& res = *m_pStage->m_pStageRes;
 		const int frame = m_pStage->GetCurFrameCount();
 		if (m_afterimage) {
 			// ReC98 th04_main.asm:9917-9933: super_put_1plane(PLANE_PUT | GC_BI) sets B+I bitplanes (0x09).
 			if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
-				res.DrawStageObjectImagePlaneOR(image, snap(m_lastX), snap(m_lastY), 0x09,
+				res.DrawStageObjectImagePlaneOR(image, SnapToPixel(m_lastX), SnapToPixel(m_lastY), 0x09,
 					[this](int x, int y) { return m_backdropIndices.empty() ? 0 : m_backdropIndices[y * 384 + x]; });
 		}
 		const int pat = m_reimu && m_curImage == 136 ? 136 + (frame & 15) / 4 : m_curImage;
-		DrawPattern(pat, snap(m_curX), snap(m_curY), m_bHitThisFrame);
+		DrawPattern(pat, SnapToPixel(m_curX), SnapToPixel(m_curY), m_bHitThisFrame);
 		// MAIN:4063-4091,9869-9888. Clip orbs/bits before shifting.
 		if (m_reimu) {
 			for (int i = 0; i < int(m_orbs.size()); ++i) {
 				const auto& orb = m_orbs[i];
-				if (orb.active && orb.y > Sp(-16)) DrawPattern(m_orbBase + ((frame + i) & 7) / 2, snap(orb.x), snap(orb.y));
+				if (orb.active && orb.y > Sp(-16)) DrawPattern(m_orbBase + ((frame + i) & 7) / 2, SnapToPixel(orb.x), SnapToPixel(orb.y));
 			}
 		} else {
 			const auto* c = res.m_palette + 9 * 3;
@@ -1115,17 +1115,17 @@ void CBossStage4::DrawBoss()
 			if (m_bitsAlive >= 3) connect(*previous, *first);
 			for (const auto& bit : m_bits) {
 				if (bit.x <= Sp(-16) || bit.x >= Sp(384) || bit.y <= Sp(-16) || bit.y >= Sp(368)) continue;
-				if (bit.active) DrawPattern(bit.pat, snap(bit.x), snap(bit.y), bit.hit);
+				if (bit.active) DrawPattern(bit.pat, SnapToPixel(bit.x), SnapToPixel(bit.y), bit.hit);
 				// ReC98 th04_main.asm:4063-4091,15083-15099: lethal-hit frame still flashes white on kill cel 4.
-				else if (bit.killAge >= 0) DrawPattern(4 + bit.killAge / 4, snap(bit.x), snap(bit.y), bit.hit);
+				else if (bit.killAge >= 0) DrawPattern(4 + bit.killAge / 4, SnapToPixel(bit.x), SnapToPixel(bit.y), bit.hit);
 			}
 		}
 	} else if (m_curPhase == BigExplosion) {
 		// ReC98 th04_main.asm:4116-4163,9974-9993: super_large_put scales 32x32 kill cel 2x to 64x64.
 		auto& res = *m_pStage->m_pStageRes;
 		if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
-			image->Draw(snap(m_curX) / 16.f - 32.f + m_pStage->m_playAreaUpperLeftX,
-			            snap(m_curY) / 16.f - 32.f + m_pStage->m_playAreaUpperLeftY + image->m_height,
+			image->Draw(SnapToPixel(m_curX) / 16.f - 32.f + m_pStage->m_playAreaUpperLeftX,
+			            SnapToPixel(m_curY) / 16.f - 32.f + m_pStage->m_playAreaUpperLeftY + image->m_height,
 			            1.0f, 2.0f, true);
 	}
 	m_smallExplosions.Draw(*m_pStage->m_pStageRes);

@@ -14,6 +14,11 @@
 | [R8](fix-results-r8.md) | 文字层与显示时序 |
 | [R9](fix-results-r9.md) | 五面、六面击破画面 |
 | [R10](fix-results-r10.md) | 37 条逻辑路线与暂停、对白重绘 |
+| [R11](fix-results-r11.md) | Classic 六面幽香受击闪红 |
+| [R12](fix-results-r12.md) | Classic 局部特效、奖励提示和文字 |
+| [R13](fix-results-r13.md) | Classic 剩余差异逐帧复核 |
+| [R14](fix-results-r14.md) | Classic 重构前后逻辑、完整 RGB 画面和性能对照 |
+| [R15](fix-results-r15.md) | Classic 第二轮重构、逐帧回归和详细事件对照 |
 
 ## 六面和 Extra 的帧内对照
 

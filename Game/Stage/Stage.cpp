@@ -1,7 +1,3 @@
-#ifdef TH04_DETAIL_AUDIT
-#include "DetailAudit.h"
-#endif
-#include <cstdlib>
 #include ".\stage.h"
 #include "../Game.h"
 #include "../Practice/Practice.h"
@@ -46,6 +42,13 @@
 #define SAFE_DELETE(x) {if (x) delete x;x=NULL;}
 
 namespace th5w{
+// Keep audit arguments and calls out of every non-instrumented build.
+#ifdef TH04_DETAIL_AUDIT
+#define TH04_STAGE_AUDIT(point) Audit(AuditPoint::point)
+#else
+#define TH04_STAGE_AUDIT(point) ((void)0)
+#endif
+
 namespace {
 // Native MAIN.EXE BSS state persists across sequential stages in one run.
 // The port creates a new CStage per level, so hand it over on normal stage clears.
@@ -57,7 +60,6 @@ float carriedHomingX = 0.0f, carriedHomingY = 0.0f;
 bool carriedOptionValid = false;
 float carriedOptionX = 0.0f, carriedOptionY = 0.0f;
 bool carriedHiscorePopupShown = false;
-constexpr int kDreamScoreTable[8] = {0, 100, 200, 400, 600, 800, 1000, 1280};
 }
 
 CStage::CStage(void) : m_bPlaySound(this)
@@ -295,10 +297,7 @@ void CStage::Initialize()
 	m_bInCharaBombForItem=false;
 	m_bInBossBattle=false;
 	m_resumeAfterBossDialogue=false;
-	m_previousScroll=0;
-	m_zapEnded=false;
-	m_retainedPixels.clear();
-	for (auto& page:m_entrancePages) page.frame=-3;
+	m_playfieldPages.Reset();
 
 	m_nMiss=0;
 	m_nBomb=0;
@@ -385,284 +384,6 @@ void CStage::Initialize()
  // Native bomb_frame starts at zero and persists after the bomb ends.
  m_pChara->m_bombTimer=0;
  if(!original::TraceReplayActive())DumpTrace(true);
-}
-
-void CStage::ApplyTraceStart(){
- const auto& t=original::Trace();
- if(t.stage>0&&!t.demo&&t.carried.find("shot_hit_counter")==t.carried.end())
-  fprintf(stderr,"[trace] WARNING: shot-hit spark cycle (native byte_25980) is absent from this trace; standalone carried-stage replay starts it at zero. Exact RNG parity cannot be certified.\n");
- m_bLogo=false;
- m_pChara->m_curX=m_pChara->m_lastX=float(t.px);m_pChara->m_curY=m_pChara->m_lastY=float(t.py);
- m_pChara->m_bMiss=t.hit!=0;m_pChara->m_invulnerableTimeLeft=t.invinc;
- // Recorder respawn is the movement/control countdown; miss_time is the death animation.
- m_pChara->m_cannotControlTimeLeft=t.respawn;
- m_drawScore=t.score/10;m_curScore=m_drawScore+t.pendingScore;m_drawScoreDelta=0;
- m_nContinueUsed=t.continues;m_nCurLife=t.lives;m_nCurBomb=t.bombs;
- // Explicit independent starts can carry a non-default Extra credit.
- if(!t.demo){m_nLifeOnContinue=t.creditLives;m_nBombOnMiss=t.creditBombs;}
- if(t.carried.count("option_x") && t.carried.count("option_y"))
-  m_pChara->SetCarriedOptionPos(float(t.carried.at("option_x")),float(t.carried.at("option_y")));
- m_playerPerformance=t.playperf;
- auto restore=[&](const char* key,int& target){auto it=t.carried.find(key);if(it!=t.carried.end())target=it->second;};
- restore("playperf_min",m_playerPerformanceLowerBound);restore("playperf_max",m_playerPerformanceUpperBound);
- restore("score_delta_frame",m_drawScoreDelta);restore("stage_point_items",m_curNPointItem);
- restore("stage_graze",m_curNGraze);restore("dream",m_curDream);
- m_dreamScore=(m_curDream>=0&&m_curDream<=7)?kDreamScoreTable[m_curDream]:0;
- restore("dream_score",m_dreamScore);
- restore("item_playperf_raise",m_itemRankProgress);restore("item_playperf_lower",m_itemMissRankProgress);
- restore("power_overflow",m_powerOverflowLevel);
- int shotHit=0;if(t.carried.find("shot_hit_counter")!=t.carried.end()){restore("shot_hit_counter",shotHit);m_pCharaBullet->m_originalHitCounter=static_cast<unsigned char>(shotHit);}
- restore("miss_time",m_pChara->m_nextLifeComeTimeLeft);restore("bomb_frame",m_pChara->m_bombTimer);
- int bombing=0;restore("bombing",bombing);m_bInCharaBomb=bombing!=0;
- m_bInCharaBombForItem=m_bInCharaBomb&&m_pChara->m_bombTimer<176;
- int angle=original::Demo().bulletTemplateAngle;restore("bullet_template_angle",angle);m_pEnemyBullet->SetTemplateAngle(static_cast<unsigned char>(angle));
- int direction=0;restore("player_input_prev",direction);m_pChara->m_originalLastDirection=static_cast<unsigned short>(direction);
- CGame::GVar().m_runTurboMode=t.turbo!=0;
- if(t.residentTurbo>=0)CGame::GVar().m_turboMode=t.residentTurbo!=0;
- // Undo only the 96 post-item-cycle IRand calls. Recover session-only state
- // without refilling or advancing the captured ring/LCG a second time.
- uint32_t seed=t.seed;for(int i=0;i<96;++i)seed=(seed-1u)*0x2925141du;
- m_pEnemy->m_enemyDropTableIdx=int((seed>>16)&15);
- restore("item_drop_cycle",m_pEnemy->m_enemyDropTableIdx);
- original::Demo().itemDropIndex=static_cast<unsigned char>(m_pEnemy->m_enemyDropTableIdx);
- for(int i=0;i<96;++i){seed=seed*0x015a4e35u+1u;m_pSparkEffect->m_spark[i].angle=float((seed>>16)&255);}
- // All supplied live snapshots are below 8M points. The first extend was
- // already consumed when their starting score is >=3M, not earned anew.
- if(t.score<8000000)m_extendsGained=t.score>=3000000?1:0;
- restore("extends_gained",m_extendsGained);
- original::RestoreTraceRng();
- DumpTrace(true);
-}
-
-void CStage::DumpTrace(bool initial) const {
- if(!original::TraceDumpActive()&&!original::LiveMirrorActive())return;
- const auto& rng=original::Demo();const auto& stats=original::Stats();
- const bool replay=original::TraceReplayActive();const auto input=(!initial&&replay)?original::TraceFrameInput(m_curFrame):original::TraceInput();
- const int key=initial?0:(m_curGameKeyState&~64);
- const int shift=initial?0:((m_curGameKeyState&64)?1:0);
- char line[4096];
- snprintf(line,sizeof(line),"{\"type\":\"%s\",\"demo\":%d,\"stage\":%d,\"frame\":%d,\"key_det\":%d,\"shift\":%d,\"score\":%d,\"score_delta\":%d,\"lcg_seed\":%u,\"ring_p\":%u,\"ring_crc32\":%u,\"px\":%d,\"py\":%d,\"power\":%d,\"lives\":%d,\"bombs\":%d,\"misses\":%u,\"bombs_used\":%u,\"playperf\":%d,\"hit\":%d,\"invinc\":%d,\"respawn\":%d,\"mb\":%d,\"boss\":%d,\"sum\":%d,\"cont\":%d,\"continues\":%d,\"interpolated\":%s,\"trace_rng_active\":%s,\"initial_playperf_known\":%s,\"initial_turbo_known\":%s}",
- initial?"stage_init":"frame",original::DemoActive()?rng.number:0,CGame::GVar().m_playStage,initial?0:m_curFrame,key,shift,
- m_drawScore*10+m_nContinueUsed,m_curScore-m_drawScore,rng.seed,unsigned(rng.ringIndex),original::TraceRingCrc(),int(m_pChara->GetCurX()),int(m_pChara->GetCurY()),m_pChara->GetPower(),m_nCurLife,m_nCurBomb,unsigned(stats.misses),unsigned(stats.bombs),m_playerPerformance,int(m_pChara->m_bMiss),m_pChara->m_invulnerableTimeLeft,m_pChara->m_cannotControlTimeLeft,m_pMidBoss?m_pMidBoss->m_curPhase:-1,m_pBoss?m_pBoss->m_curPhase:-1,int(m_pSummary->m_bRunning),int(m_bContinueScr),m_nContinueUsed,input.interpolated?"true":"false",original::traceRngActive?"true":"false",(!replay||original::Trace().playperfKnown)?"true":"false",(!replay||original::Trace().turboKnown)?"true":"false");
- const int dreamScore=m_dreamScore;
- const size_t end=strlen(line)-1; // Extend the existing v1 object, preserving all keys.
- snprintf(line+end,sizeof(line)-end,",\"schema_version\":2,\"rank\":%d,\"turbo_mode\":%d,\"resident_turbo_mode\":%d,\"playperf_min\":%d,\"playperf_max\":%d,\"score_delta_frame\":%d,\"extends_gained\":%d,\"stage_point_items\":%d,\"stage_graze\":%d,\"dream\":%d,\"dream_score\":%d,\"item_playperf_raise\":%d,\"item_playperf_lower\":%d,\"bullet_template_angle\":%u,\"item_drop_cycle\":%d,\"miss_time\":%d,\"bombing\":%d,\"bomb_frame\":%d,\"shot_hit_counter\":%u,\"power_overflow\":%d,\"input_key_det\":%d,\"input_shift\":%d,\"input_source\":\"port_consumed\",\"input_missing\":%s}",
- CGame::GVar().m_playDifficulty,int(CGame::GVar().m_runTurboMode),int(CGame::GVar().m_turboMode),m_playerPerformanceLowerBound,m_playerPerformanceUpperBound,m_drawScoreDelta,m_extendsGained,m_curNPointItem,m_curNGraze,m_curDream,dreamScore,m_itemRankProgress,m_itemMissRankProgress,unsigned(rng.bulletTemplateAngle),m_pEnemy->m_enemyDropTableIdx,m_pChara->m_nextLifeComeTimeLeft,int(m_bInCharaBomb),m_pChara->m_bombTimer,unsigned(m_pCharaBullet->m_originalHitCounter),m_powerOverflowLevel,key,shift,input.interpolated?"true":"false");
- // Optional audit snapshots use TH04 slot numbers even though the host
- // reserves a larger gap between the pellet and sprite pools.
- static const bool auditObjects = std::getenv("TH04_AUDIT_OBJECTS") != nullptr;
- if (auditObjects && original::TraceDumpActive() && m_pEnemyBullet) {
-  std::string row(line);
-  row.pop_back();
-  row += ",\"bullets\":[";
-  bool first = true;
-  for (int slot=0; slot<440; ++slot) {
-   const auto& b = m_pEnemyBullet->m_bullets[slot<240 ? slot : ENEMY_BULLET_N_RECORD_DOT+slot-240];
-   if (!b.flag) continue;
-   char entry[256];
-   snprintf(entry, sizeof(entry), "%s[%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%d,%d]",
-            first ? "" : ",", slot, b.flag, b.age, b.curX, b.curY, b.velX, b.velY,
-            b.curSpeed, b.curAngle, b.bornStageAndGrazeFlag, b.dieStageAndMoveType, b.imgIdx);
-   row += entry;
-   first = false;
-  }
-  row += "],\"sparks\":[";
-  first = true;
-  for (int slot=0; slot<SPARK_EFFECT_N_RECORD; ++slot) {
-   const auto& s = m_pSparkEffect->m_spark[slot];
-   if (!s.flag) continue;
-   char entry[192];
-   snprintf(entry,sizeof(entry),"%s[%d,%d,%d,%.9g,%.9g,%.9g,%.9g]",
-            first ? "" : ",",slot,s.flag,s.age,s.curX,s.curY,s.velX,s.velY);
-   row += entry;
-   first = false;
-  }
-  row += "],\"enemies\":[";
-  first = true;
-  for (int slot=0; slot<ENEMY_N_RECORD; ++slot) {
-   const auto& e = m_pEnemy->m_enemy[slot];
-   if (!e.flag) continue;
-   char entry[256];
-   snprintf(entry,sizeof(entry),"%s[%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%d,%d,%d,%d]",
-            first ? "" : ",",slot,e.flag,e.age,e.curX,e.curY,e.velX,e.velY,e.life,
-            e.accumulator,e.loopCounter,e.autoShootTimer);
-   row += entry;
-   first = false;
-  }
-  row += "],\"shots\":[";
-  first = true;
-  char extra[256];
-  for (int slot=0; slot<CHARA_BULLET_N_RECORD; ++slot) {
-   const auto& o = m_pCharaBullet->m_bullets[slot];
-   if (!o.flag) continue;
-   snprintf(extra,sizeof(extra),"%s[%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%d,%d]",
-            first ? "" : ",",slot,o.flag,o.age,o.curX,o.curY,o.velX,o.velY,o.imgIdx,o.damage);
-   row += extra;
-   first = false;
-  }
-  row += "],\"items\":[";
-  first = true;
-  for (int slot=0; slot<ITEM_N_RECORD; ++slot) {
-   const auto& o = m_pItem->m_item[slot];
-   if (!o.flag) continue;
-   snprintf(extra,sizeof(extra),"%s[%d,%d,%.9g,%.9g,%.9g,%.9g,%d,%d,%d]",
-            first ? "" : ",",slot,o.flag,o.curX,o.curY,o.velX,o.velY,o.itemType,o.imgIdx,int(o.bLastFrameInBomb));
-   row += extra;
-   first = false;
-  }
-  row += "],\"midboss\":[";
-  if (m_pMidBoss && !(CGame::GVar().m_playStage==3 &&
-      static_cast<const CMidBossStage4*>(m_pMidBoss)->Dormant())) {
-   const auto& m = *m_pMidBoss;
-   snprintf(extra,sizeof(extra),"[0,%d,%d,%.9g,%.9g,%.9g,%.9g,%d]",
-            m.m_curPhase,m.m_curPhaseFrame,m.m_curX,m.m_curY,m.m_velX,m.m_velY,m.m_curHP);
-   row += extra;
-  }
-  row += "],\"circles\":[";
-  first=true;
-  for (int slot=0;slot<CIRCLE_N_RECORD;slot++) {
-   const auto& o=m_pCircle->m_circle[slot];
-   if (!o.flag) continue;
-   snprintf(extra,sizeof(extra),"%s[%d,%d,%d,%d,%d,%d,%d]",first ? "" : ",",slot,o.flag,o.age,
-            int(o.ctrX)/16*16,int(o.ctrY)/16*16,int(o.radius)/16,int(o.deltaRadius)/16);
-   row += extra;
-   first=false;
-  }
-  row += "],\"boss_state\":[";
-  if (m_pBoss) {
-   const auto& boss=*m_pBoss;
-   snprintf(extra,sizeof(extra),"[0,%d,%d,%.9g,%.9g,%.9g,%.9g,%d,%d,%d]",
-            boss.m_curPhase,boss.m_curPhaseFrame,boss.m_curX,boss.m_curY,boss.m_velX,
-            boss.m_velY,boss.m_curHP,boss.m_curImage,boss.m_curPhaseEndHP);
-   row += extra;
-  }
-  row += "],\"enemy_lasers\":[";
-  first=true;
-  for (int slot=0;slot<TH04_THICKLASER_COUNT;++slot) {
-   const auto& l=m_pLaser->m_th04Laser[slot];
-   if (!l.flag) continue;
-   snprintf(extra,sizeof(extra),"%s[%d,%d,%.9g,%.9g,%d,%d,%d,%d,%d,%d,%d]",
-            first ? "" : ",",slot,l.flag,l.origX,l.origY,l.curFlagFrame,l.lineFrames,
-            l.staticFrames,l.colOutline,l.radiusMax,l.radiusCur,l.radiusSpeed);
-   row+=extra;
-   first=false;
-  }
-  // Raw counters only. The offline decoder assigns TH04 byte aliases by phase.
-  row += "],\"boss_private\":{";
-  if (m_pBoss) {
-   const auto field=[&](const char* name,int value) {
-    if (row.back()!='{') row+=',';
-    snprintf(extra,sizeof(extra),"\"%s\":%d",name,value);
-    row+=extra;
-   };
-   field("mode",m_pBoss->m_curMode);
-   field("turns",m_pBoss->m_nModeChange);
-   switch (CGame::GVar().m_playStage) {
-   case 0: {
-    const auto& b=*static_cast<const CBossStage1*>(m_pBoss);
-    field("lastMode",b.m_lastMode);
-    field("bossAngle",b.m_bossAngle);
-    field("phaseState",b.m_phaseState);
-    break;
-   }
-   case 1: {
-    const auto& b=*static_cast<const CBossStage2*>(m_pBoss);
-    field("orbitAngle",b.m_orbitAngle);
-    field("turnParity",b.m_turnParity);
-    field("rightAngle",b.m_rightAngle);
-    field("leftAngle",b.m_leftAngle);
-    field("stackCount",b.m_stackCount);
-    field("spreadInterval",b.m_spreadInterval);
-    break;
-   }
-   case 2: {
-    const auto& b=*static_cast<const CBossStage3*>(m_pBoss);
-    field("tier",b.m_tier);
-    field("moveFrame",b.m_moveFrame);
-    field("moveAngle",b.m_moveAngle);
-    break;
-   }
-   case 3: {
-    const auto& b=*static_cast<const CBossStage4*>(m_pBoss);
-    field("reimu",b.m_reimu);
-    field("bitsAlive",b.m_bitsAlive);
-    field("previousBits",b.m_previousBits);
-    field("bitSpin",b.m_bitSpin);
-    field("hpDrops",b.m_hpDrops);
-    field("reflectTick",b.m_reflectTick);
-    field("subpattern",b.m_subpattern);
-    break;
-   }
-   case 4: {
-    const auto& b=*static_cast<const CBossStage5*>(m_pBoss);
-    field("warp",b.m_warp);
-    field("laserRadius",b.m_laserRadius);
-    field("pelletAngle",b.m_pelletAngle);
-    break;
-   }
-   case 5: {
-    const auto& b=*static_cast<const CBossStage6*>(m_pBoss);
-    field("laserRadius",b.m_laserRadius);
-    field("spinRing",b.m_spinRing);
-    field("flyPath",b.m_flyPath);
-    field("clone",b.m_clone);
-    field("animFrame",b.m_animFrame);
-    break;
-   }
-   case 6: {
-    const auto& b=*static_cast<const CBossStageEx*>(m_pBoss);
-    field("gengetsu",b.m_gengetsu);
-    field("bombGuard",b.m_bombGuard);
-    field("lane",b.m_lane);
-    field("clusterAngle",b.m_clusterAngle);
-    field("clusterOffset",b.m_clusterOffset);
-    field("waveAmplitude",b.m_waveAmplitude);
-    break;
-   }
-   }
-  }
-  snprintf(extra,sizeof(extra),"},\"stage_exit\":%d,\"chase_crosses\":[",m_bQuit ? int(m_quitCode) : 0);
-  row+=extra;
-  const auto* yuuka=(m_pBoss && CGame::GVar().m_playStage==5)
-   ? static_cast<const CBossStage6*>(m_pBoss) : nullptr;
-  if (yuuka) {
-   first=true;
-   for (size_t slot=0;slot<yuuka->m_crosses.size();++slot) {
-    const auto& c=yuuka->m_crosses[slot];
-    if (c.hp<=0 && c.deathFrame<0) continue;
-    const int flag=c.deathFrame>=0 ? 16+c.deathFrame : 1;
-    snprintf(extra,sizeof(extra),"%s[%d,%d,%d,%.9g,%.9g,%d,%d]",first ? "" : ",",
-             int(slot),flag,c.angle,c.x,c.y,c.age,c.hp);
-    row+=extra;
-    first=false;
-   }
-  }
-  row += "],\"safety_circle\":[";
-  if (yuuka && yuuka->m_safety.state!=CBossStage6::SafetyCircle::Free) {
-   const auto& c=yuuka->m_safety;
-   snprintf(extra,sizeof(extra),"[0,%d,%d,%d,%d,%d,%d,%d]",int(c.state),c.x,c.y,c.frame,c.radius,c.ring,c.color);
-   row+=extra;
-  }
-  row += "],\"shot_laser\":[";
-  if (m_pCharaBullet->m_laserTime) {
-   const auto& l = *m_pCharaBullet;
-   snprintf(extra,sizeof(extra),"[0,%d,%d,%.9g,%.9g,%d]",l.m_laserStyle,l.m_laserTime,
-            l.m_laserX,l.m_laserY,l.m_ringCycle);
-   row += extra;
-  }
-  snprintf(extra,sizeof(extra),"],\"next_stage\":%d,\"scroll_line\":%d,\"scroll_speed\":%d,\"scroll_fraction\":%d,\"scroll_delta\":%d}",
-           int(m_bQuit && m_quitCode==STAGE_END_CLEAR),m_pBackground->m_scrollLine,
-           m_pBackground->m_curSpeed,int(m_pBackground->m_scrollFraction),m_pBackground->m_curDeltaPixel*16);
-  row += extra;
-  original::WriteTraceLine(row.c_str());
- } else {
-  original::WriteTraceLine(line);
- }
- if(original::LiveMirrorActive()&&!initial){
-  std::string state(line);state.replace(state.find("\"frame\""),7,"\"mirror_state\"");
-  state.insert(state.size()-1,",\"segment\":"+std::to_string(original::Trace().segment));
-  fputs(state.c_str(),stdout);fputc('\n',stdout);fflush(stdout);
- }
 }
 
 void CStage::DebugWarp(int warpMode)
@@ -996,129 +717,23 @@ void CStage::CheckBoss(int stageFrame)
 	}
 }
 
-bool CStage::BrowserDialogue() const {return m_pDialogue&&m_pDialogue->IsRunning();}
+bool CStage::BrowserDialogue() const
+{
+	return m_pDialogue && m_pDialogue->IsRunning();
+}
 int CStage::Step()
 {
 	return StepFrame(CCommonFunctionInput::GetAllKeyState());
 }
 
+// One host tick can wait in the menu or dialogue without advancing MAIN.
+// If boss_update opened a dialogue, resume at items_update (MAIN:383-385).
+// Replaying StepActors here would spend a second set of RNG draws.
 int CStage::StepFrame(unsigned short liveInput)
 {
- if (m_sePendingPostPresent) { UpdateSound(); m_sePendingPostPresent = false; }
- original::BeginTimingFrame();
- if(practice::AdvancedOpen())return 0;
-	CGame::s_pCurGame->m_fpsLimit=practice::GameFPS();
-	CGame::s_pCurGame->SetVSYNC(practice::GameFPS()==56&&CGame::GVar().m_runTurboMode);
- if(practice::TakeFastRetryRequest())RequestFastRetry();
- if(m_fastRetryCountdown>0){
-  if(--m_fastRetryCountdown==0){PracticeResume();SetQuit(STAGE_END_RESTART);m_nQuitFrameLeft=0;practice::SetQuickIntro();}
-  return 0;
- }
-
-
-
-	if (m_bQuit)
-	{
-		if (m_quitFadeActive)
-		{
-			// palette_black_out.asm:49-66 waits for sync before showing
-			// tone 100, then holds each of 17 levels for speed VSyncs.
-			if (m_quitFadeClock<0) {
-				m_quitFadeClock=0;
-				return 0;
-			}
-			if (m_quitFadeSpeed>0 && ++m_quitFadeClock<m_quitFadeSpeed)
-				return 0;
-			m_quitFadeClock=0;
-			m_curScrFade-=6;
-			if (m_curScrFade>0)
-				return 0;
-			m_curScrFade=0;
-		}
-		else if (m_nQuitFrameLeft>0)
-		{
-			m_nQuitFrameLeft--;
-			if (!original::DemoActive())
-				CPMDPlayer::SetVolume((float)(m_nQuitFrameLeft*2));
-			m_curScrFade-=2;
-			if (m_curScrFade<=0)
-				m_curScrFade=0;
-			return 0;
-		}
-		if (!original::DemoActive())
-		{
-			CPMDPlayer::Pause();
-			CPMDPlayer::SetVolume(100);
-		}
-		if (m_quitCode==STAGE_END_CLEAR && CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
-			!practice::LiveToolUsed() && !CGame::GVar().m_bDebugWarped)
-            CGame::GVar().m_bCanSaveReplay=true;
-		// ReC98 th04_main.asm:3720-3747 (GameExecl -> sub_E7DE):
-		// Transitions into MAINE.EXE copy the already-rolled _score (m_drawScore)
-		// to resident->score_last without committing unrolled _score_delta remainder.
-		const bool toMaine = (m_quitCode==STAGE_END_ALL_MISSED) ||
-			(m_quitCode==STAGE_END_CLEAR && (CGame::GVar().m_playStage>=5 ||
-				(CGame::GVar().m_playStage==4 && (CGame::GVar().m_playDifficulty==0 || m_nContinueUsed>0))));
-		if (toMaine)
-			m_curScore=m_drawScore;
-		UploadVarToGlobal();
- original::EndStage(CGame::GVar().m_playStage,m_curScore,m_quitCode==STAGE_END_CLEAR,m_quitCode==STAGE_END_ALL_MISSED);
-		//make sure to upload var before close stage
-		//otherwise, replay will not get the correct score
-		if (original::DemoActive()) {}
-		else if (m_quitCode==STAGE_END_CLEAR)
-		{
-			CGame::GVar().m_replay.CloseStage(true);
-		}
-		else
-			CGame::GVar().m_replay.CloseStage(false);
-		if (CGame::GVar().m_bReplayMode)
-			if (m_quitCode!=STAGE_END_RESTART && (CGame::GVar().m_bPracticeMode || m_quitCode!=STAGE_END_CLEAR||CGame::GVar().m_playStage>=5))
-				m_quitCode=STAGE_END_REPLAY_END;
-		shotHitCounterNextStage = -1;
-		if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_playStage < 5 &&
-			!CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
-			!original::DemoActive() && !original::TraceReplayActive()) {
-			carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
-			carriedSparkRingOffset = m_pSparkEffect ? m_pSparkEffect->m_nativeRingOffset : 0;
-			carriedHomingExist = m_bHomingEnemyExist;
-			carriedHomingX = m_homingEnemyX;
-			carriedHomingY = m_homingEnemyY;
-			carriedOptionValid = m_pChara && m_pChara->HasValidOptionPos();
-			if (carriedOptionValid) {
-				carriedOptionX = m_pChara->GetOptionX();
-				carriedOptionY = m_pChara->GetOptionY();
-			}
-			carriedHiscorePopupShown = m_hiscorePopupShown;
-			shotHitCounterNextStage = CGame::GVar().m_playStage + 1;
-		}
-		return m_quitCode;
-	}
-
-	if (m_bLogo)
-	{
-		if (CGame::GVar().m_bReplayMode)
-			if (CCommonFunctionInput::LCtrlKey(liveInput))
-				CGame::s_pCurGame->m_fpsLimit=1000;
-		if (StepLogo()==0)
-			return 0;
-		m_bLogo=false;
-
-		if(!original::DemoActive()||original::Demo().number==5){
-		char bgmFileName[16];
-		if (CGame::GVar().m_playStage==0)
-			strcpy(bgmFileName, (CGame::GVar().m_playChara==1) ? "ST10" : "ST00");
-		else
-			sprintf(bgmFileName, "ST0%d", CGame::GVar().m_playStage);
-		CPMDPlayer::UnloadPMDData();
-		CCommonFunctionMusicSE::LoadMusicToPMDFromDat(&CGame::s_pCurGame->m_th5Dat2,bgmFileName);
-		CPMDPlayer::SetVolume(100);
-		CPMDPlayer::Play();
-  }
-
-		m_bCanPause=true;
-	}
-
+	if (!BeginStageTick()) return 0;
+	if (m_bQuit) return StepQuit();
+	if (m_bLogo && !StepIntro(liveInput)) return 0;
 	if (m_bPaused)
 	{
 		StepPause(liveInput);
@@ -1131,104 +746,278 @@ int CStage::StepFrame(unsigned short liveInput)
 		return 0;
 	}
 
- if(original::TraceReplayActive()){
-  if(!original::LiveMirrorActive()&&size_t(m_curFrame+1)>=original::Trace().inputs.size()){SetQuit(STAGE_END_REPLAY_END);return 0;}
-  const auto input=original::TraceFrameInput(m_curFrame+1);
-  m_lastGameKeyState=m_curGameKeyState;m_curGameKeyState=(input.key&~64)|(input.shift?64:0);
- }else if(original::DemoActive()){
-  if(m_pDialogue->IsRunning()){
-   if(original::Demo().extraPart2){SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT,10,0);return 0;}
-   // ReC98 th04_main.asm:351-362, dialog/shared.cpp:233-244:
-   // Dialogue inside demo waits on live input instead of injecting Ctrl fast-forward.
-   m_lastGameKeyState=m_curGameKeyState;
-   m_curGameKeyState=liveInput;
-  } else {
-   m_lastGameKeyState=m_curGameKeyState;
-   if(!original::DemoInput(liveInput,m_curGameKeyState,m_curFrame+1)){
-    SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT,10,0);
-    return 0;
-   }
-   m_demoSavedKeyState=m_curGameKeyState;
-  }
- }else if (CGame::GVar().m_bReplayMode==false)
- {
-  m_lastGameKeyState=m_curGameKeyState;
-		m_curGameKeyState=liveInput;
-		m_lastMenuKeyState=m_lastGameKeyState;
-		m_curMenuKeyState=m_curGameKeyState;
-		if (CCommonFunctionInput::ESCPressed(m_curMenuKeyState,m_lastMenuKeyState))
+	if (!ReadFrameInput(liveInput) || !StepDialogue()) return 0;
+
+	if (m_resumeAfterBossDialogue)
+	{
+		m_resumeAfterBossDialogue = false;
+		if (m_pBoss && CGame::GVar().m_playStage == 6 && m_pBoss->GetCurPhase() == 0xff)
+			static_cast<CBossStageEx*>(m_pBoss)->FinishDefeatDialogue();
+		return FinishFrame();
+	}
+	CheckBoss(m_curFrame + 1);
+	if (m_pDialogue->IsRunning())
+	{
+		TickBossBar();
+		return 0;
+	}
+
+	StepActors();
+	if (m_pDialogue->IsRunning())
+	{
+		// A defeat/Extra dialogue blocks inside boss_update, after the
+		// preceding actors but before items/gather/scroll/frame completion.
+		m_resumeAfterBossDialogue = true;
+		TickBossBar();
+		return 0;
+	}
+	return FinishFrame();
+}
+
+bool CStage::BeginStageTick()
+{
+	if (m_sePendingPostPresent)
+	{
+		UpdateSound();
+		m_sePendingPostPresent = false;
+	}
+	original::BeginTimingFrame();
+	if (practice::AdvancedOpen()) return false;
+	CGame::s_pCurGame->m_fpsLimit = practice::GameFPS();
+	CGame::s_pCurGame->SetVSYNC(practice::GameFPS() == 56 && CGame::GVar().m_runTurboMode);
+	if (practice::TakeFastRetryRequest()) RequestFastRetry();
+	if (m_fastRetryCountdown > 0)
+	{
+		if (--m_fastRetryCountdown == 0)
 		{
-			if (Pause())
-				return 0;
+			PracticeResume();
+			SetQuit(STAGE_END_RESTART);
+			m_nQuitFrameLeft = 0;
+			practice::SetQuickIntro();
+		}
+		return false;
+	}
+	return true;
+}
+
+int CStage::StepQuit()
+{
+	if (m_quitFadeActive)
+	{
+		// palette_black_out.asm:49-66 waits for sync before showing
+		// tone 100, then holds each of 17 levels for speed VSyncs.
+		if (m_quitFadeClock < 0)
+		{
+			m_quitFadeClock = 0;
+			return 0;
+		}
+		if (m_quitFadeSpeed > 0 && ++m_quitFadeClock < m_quitFadeSpeed) return 0;
+		m_quitFadeClock = 0;
+		m_curScrFade -= 6;
+		if (m_curScrFade > 0) return 0;
+		m_curScrFade = 0;
+	}
+	else if (m_nQuitFrameLeft > 0)
+	{
+		m_nQuitFrameLeft--;
+		if (!original::DemoActive()) CPMDPlayer::SetVolume((float)(m_nQuitFrameLeft * 2));
+		m_curScrFade -= 2;
+		if (m_curScrFade <= 0) m_curScrFade = 0;
+		return 0;
+	}
+	if (!original::DemoActive())
+	{
+		CPMDPlayer::Pause();
+		CPMDPlayer::SetVolume(100);
+	}
+	if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode &&
+	    !practice::LiveToolUsed() && !CGame::GVar().m_bDebugWarped)
+		CGame::GVar().m_bCanSaveReplay = true;
+	// ReC98 th04_main.asm:3720-3747 (GameExecl -> sub_E7DE):
+	// Transitions into MAINE.EXE copy the already-rolled _score (m_drawScore)
+	// to resident->score_last without committing unrolled _score_delta remainder.
+	const bool toMaine = (m_quitCode == STAGE_END_ALL_MISSED) ||
+	                     (m_quitCode == STAGE_END_CLEAR &&
+	                      (CGame::GVar().m_playStage >= 5 ||
+	                       (CGame::GVar().m_playStage == 4 &&
+	                        (CGame::GVar().m_playDifficulty == 0 || m_nContinueUsed > 0))));
+	if (toMaine) m_curScore = m_drawScore;
+	UploadVarToGlobal();
+	original::EndStage(CGame::GVar().m_playStage, m_curScore, m_quitCode == STAGE_END_CLEAR,
+	                   m_quitCode == STAGE_END_ALL_MISSED);
+	// CloseStage reads the score uploaded above. DEMOs have no replay to close.
+	if (!original::DemoActive()) CGame::GVar().m_replay.CloseStage(m_quitCode == STAGE_END_CLEAR);
+	if (CGame::GVar().m_bReplayMode)
+		if (m_quitCode != STAGE_END_RESTART &&
+		    (CGame::GVar().m_bPracticeMode || m_quitCode != STAGE_END_CLEAR ||
+		     CGame::GVar().m_playStage >= 5))
+			m_quitCode = STAGE_END_REPLAY_END;
+	shotHitCounterNextStage = -1;
+	if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_playStage < 5 &&
+	    !CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode && !original::DemoActive() &&
+	    !original::TraceReplayActive())
+	{
+		carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
+		carriedSparkRingOffset = m_pSparkEffect ? m_pSparkEffect->m_nativeRingOffset : 0;
+		carriedHomingExist = m_bHomingEnemyExist;
+		carriedHomingX = m_homingEnemyX;
+		carriedHomingY = m_homingEnemyY;
+		carriedOptionValid = m_pChara && m_pChara->HasValidOptionPos();
+		if (carriedOptionValid)
+		{
+			carriedOptionX = m_pChara->GetOptionX();
+			carriedOptionY = m_pChara->GetOptionY();
+		}
+		carriedHiscorePopupShown = m_hiscorePopupShown;
+		shotHitCounterNextStage = CGame::GVar().m_playStage + 1;
+	}
+	return m_quitCode;
+}
+
+bool CStage::StepIntro(unsigned short liveInput)
+{
+	if (CGame::GVar().m_bReplayMode)
+		if (CCommonFunctionInput::LCtrlKey(liveInput)) CGame::s_pCurGame->m_fpsLimit = 1000;
+	if (StepLogo() == 0) return false;
+	m_bLogo = false;
+
+	if (!original::DemoActive() || original::Demo().number == 5)
+	{
+		char bgmFileName[16];
+		if (CGame::GVar().m_playStage == 0)
+			strcpy(bgmFileName, (CGame::GVar().m_playChara == 1) ? "ST10" : "ST00");
+		else
+			sprintf(bgmFileName, "ST0%d", CGame::GVar().m_playStage);
+		CPMDPlayer::UnloadPMDData();
+		CCommonFunctionMusicSE::LoadMusicToPMDFromDat(&CGame::s_pCurGame->m_th5Dat2, bgmFileName);
+		CPMDPlayer::SetVolume(100);
+		CPMDPlayer::Play();
+	}
+
+	m_bCanPause = true;
+	return true;
+}
+
+bool CStage::ReadFrameInput(unsigned short liveInput)
+{
+	if (original::TraceReplayActive())
+	{
+		if (!original::LiveMirrorActive() && size_t(m_curFrame + 1) >= original::Trace().inputs.size())
+		{
+			SetQuit(STAGE_END_REPLAY_END);
+			return false;
+		}
+		const auto input = original::TraceFrameInput(m_curFrame + 1);
+		m_lastGameKeyState = m_curGameKeyState;
+		m_curGameKeyState = (input.key & ~64) | (input.shift ? 64 : 0);
+	}
+	else if (original::DemoActive())
+	{
+		if (m_pDialogue->IsRunning())
+		{
+			if (original::Demo().extraPart2)
+			{
+				SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT, 10, 0);
+				return false;
+			}
+			// ReC98 th04_main.asm:351-362, dialog/shared.cpp:233-244:
+			// Dialogue inside demo waits on live input instead of injecting Ctrl fast-forward.
+			m_lastGameKeyState = m_curGameKeyState;
+			m_curGameKeyState = liveInput;
+		}
+		else
+		{
+			m_lastGameKeyState = m_curGameKeyState;
+			if (!original::DemoInput(liveInput, m_curGameKeyState, m_curFrame + 1))
+			{
+				SetQuitPaletteBlackOut(STAGE_END_PLAYER_QUIT, 10, 0);
+				return false;
+			}
+			m_demoSavedKeyState = m_curGameKeyState;
+		}
+	}
+	else if (CGame::GVar().m_bReplayMode == false)
+	{
+		m_lastGameKeyState = m_curGameKeyState;
+		m_curGameKeyState = liveInput;
+		m_lastMenuKeyState = m_lastGameKeyState;
+		m_curMenuKeyState = m_curGameKeyState;
+		if (CCommonFunctionInput::ESCPressed(m_curMenuKeyState, m_lastMenuKeyState))
+		{
+			if (Pause()) return false;
 		}
 	}
 	else
 	{
-		m_lastMenuKeyState=m_curMenuKeyState;
-		m_curMenuKeyState=liveInput;
-		if (CCommonFunctionInput::ESCPressed(m_curMenuKeyState,m_lastMenuKeyState))
+		m_lastMenuKeyState = m_curMenuKeyState;
+		m_curMenuKeyState = liveInput;
+		if (CCommonFunctionInput::ESCPressed(m_curMenuKeyState, m_lastMenuKeyState))
 		{
-			if (Pause())
-				return 0;
+			if (Pause()) return false;
 		}
 
-		m_lastGameKeyState=m_curGameKeyState;
-		if (CGame::GVar().m_replay.GetNextData(&m_curGameKeyState)==false)
+		m_lastGameKeyState = m_curGameKeyState;
+		if (CGame::GVar().m_replay.GetNextData(&m_curGameKeyState) == false)
 		{
 			SetQuit(STAGE_END_REPLAY_END);
-			return 0;
+			return false;
 		}
 	}
 
-	if (CGame::GVar().m_bReplayMode==false&&!original::DemoActive()&&!original::TraceReplayActive()){
-  m_curGameKeyState=practice::FilterGameplayInput(m_curGameKeyState,false);
+	if (CGame::GVar().m_bReplayMode == false && !original::DemoActive() && !original::TraceReplayActive())
+	{
+		m_curGameKeyState = practice::FilterGameplayInput(m_curGameKeyState, false);
 		CGame::GVar().m_replay.PutNextdata(m_curGameKeyState);
- }
+	}
 
 	if (CGame::GVar().m_bReplayMode)
 		if (CCommonFunctionInput::LCtrlKey(m_curMenuKeyState))
 		{
 			CGame::s_pCurGame->SetVSYNC(false);
-			CGame::s_pCurGame->m_fpsLimit=1000;
+			CGame::s_pCurGame->m_fpsLimit = 1000;
 		}
+	return true;
+}
 
+bool CStage::StepDialogue()
+{
 	// Dialogue VSyncs are not stage bodies (ReC98 dialog_animate blocks
 	// inside std_update / boss_update). Trace Run() completes the resource
 	// VM synchronously, so no gameplay input is reused to drive a key wait.
 	const bool wasInDemoDialogue = original::DemoActive() && m_pDialogue->IsRunning();
-	if (m_pDialogue->Step()==0){TickBossBar();return 0;}
-	if (wasInDemoDialogue) {
+	if (m_pDialogue->Step() == 0)
+	{
+		TickBossBar();
+		return false;
+	}
+	if (wasInDemoDialogue)
+	{
 		m_curGameKeyState = m_demoSavedKeyState;
 		original::DemoDialogueEnded();
 	}
-	if (m_resumeAfterBossDialogue) {
-		m_resumeAfterBossDialogue=false;
-		if (m_pBoss && CGame::GVar().m_playStage==6 && m_pBoss->GetCurPhase()==0xff)
-			static_cast<CBossStageEx*>(m_pBoss)->FinishDefeatDialogue();
-		return FinishFrame();
-	}
-	CheckBoss(m_curFrame+1);
-	if (m_pDialogue->IsRunning()){TickBossBar();return 0;}
+	return true;
+}
 
+// ReC98 th04_main.asm:362-383. Keep the background snapshot before
+// player/shot updates, and the midboss before the boss. FinishFrame
+// continues the same body at line 384, possibly on a later host tick.
+void CStage::StepActors()
+{
 	// ReC98 th04_main.asm:361-364,871-879: total_std_frames counts every frame before boss
 	// dialogue starts (including an odd frame when scroll speed already reached 0).
-	original::Frame(!m_bInBossBattle,m_curScore);
+	original::Frame(!m_bInBossBattle, m_curScore);
 	m_curFrame++;
 	InvalidateTiles();
 
 	CheckMidBoss();
-#ifdef TH04_DETAIL_AUDIT
-	if (original::TraceReplayActive() && original::TraceDumpActive()) detail_audit::begin(m_curFrame);
-	detail_audit::palette(1,int(m_curScrFade),m_pStageRes->m_palette);
-#endif
+	TH04_STAGE_AUDIT(BeginFrame);
 
 	m_pEnemy->StepEnemyTable();
 
 	m_pBackground->SnapshotPreActor();
 	// ReC98 th04_main.asm:6654-6697: Bomb replaces stage_render with nullfunc
 	// during frames 48..176, pausing Stage 6 background state/RNG progression.
-	if (m_pBoss && !(m_bInCharaBomb && m_pChara->BombHidesBackground()))
-		m_pBoss->StepBackgroundPreActor();
+	if (m_pBoss && !(m_bInCharaBomb && m_pChara->BombHidesBackground())) m_pBoss->StepBackgroundPreActor();
 	m_pPopupNumber->Step();
 	m_pCircle->Step();
 	m_pSparkEffect->Step();
@@ -1236,135 +1025,131 @@ int CStage::StepFrame(unsigned short liveInput)
 		m_pChara->m_invulnerableTimeLeft = 255;
 	// dialog/shared.cpp:109-115,327-344. The defeat dialogue copies the
 	// displayed playfield to the back page before the new shots render.
-	m_pCharaBullet->m_copyDialogPage=m_pBoss && m_pBoss->GetCurPhase()==0xff &&
-		m_pBoss->GetCurPhaseFrame()==0 && CGame::GVar().m_playStage!=5;
+	m_pCharaBullet->m_copyDialogPage = m_pBoss && m_pBoss->GetCurPhase() == 0xff &&
+	                                   m_pBoss->GetCurPhaseFrame() == 0 && CGame::GVar().m_playStage != 5;
 	if (m_pCharaBullet->m_copyDialogPage) m_pCharaBullet->SaveDialogShots();
 	m_pChara->Step();
 	m_pCharaBullet->Step();
 	m_pLaser->Step();
 	m_pEnemyBullet->Step();
 	m_pEnemy->Step();
- GetPhaseTimeout(); // Capture a newly enabled F6 before the native attack advances.
+	GetPhaseTimeout(); // Capture a newly enabled F6 before the native attack advances.
 	if (m_pMidBoss)
-		if (m_pMidBoss->Step()!=0)
+		if (m_pMidBoss->Step() != 0)
 		{
 			delete m_pMidBoss;
-			m_pMidBoss=NULL;
-			m_pEnemy->m_noAddEnemy=false;
+			m_pMidBoss = NULL;
+			m_pEnemy->m_noAddEnemy = false;
 		}
-	if (m_pBoss) {
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::palette(2,int(m_curScrFade),m_pStageRes->m_palette);
-#endif
+	if (m_pBoss)
+	{
+		TH04_STAGE_AUDIT(BeforeBoss);
 		// TH04 main:14708,23010,29488. Count newly spawned beams on this tick.
 		// The transition to 0xfe still runs this tail, later defeat ticks skip it.
 		const int stage = CGame::GVar().m_playStage;
-		const bool stepBeams = m_pBoss->GetCurPhase() < 0xfe &&
-			(stage == 4 || stage == 5 ||
-			 (stage == 6 && static_cast<CBossStageEx*>(m_pBoss)->m_gengetsu));
+		const bool stepBeams =
+		    m_pBoss->GetCurPhase() < 0xfe &&
+		    (stage == 4 || stage == 5 || (stage == 6 && static_cast<CBossStageEx*>(m_pBoss)->m_gengetsu));
 		m_pBoss->Step();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::palette(3,int(m_curScrFade),m_pStageRes->m_palette);
-#endif
+		TH04_STAGE_AUDIT(AfterBoss);
 		if (stepBeams) m_pLaser->StepTh04ThickLasers();
 	}
-	if (m_pDialogue->IsRunning()) {
-		// A defeat/Extra dialogue blocks inside boss_update, after the
-		// preceding actors but before items/gather/scroll/frame completion.
-		m_resumeAfterBossDialogue=true;
-		TickBossBar();
-		return 0;
-	}
-	return FinishFrame();
 }
 
 int CStage::FinishFrame()
 {
 	// The bad ending starts only after the blocking defeat dialogue.
-	if (m_pBoss && m_pBoss->m_badEndPending) {
-		m_pBoss->m_badEndPending=false;
-		SetQuitPaletteBlackOut(STAGE_END_CLEAR,16,4);
+	if (m_pBoss && m_pBoss->m_badEndPending)
+	{
+		m_pBoss->m_badEndPending = false;
+		SetQuitPaletteBlackOut(STAGE_END_CLEAR, 16, 4);
 	}
- if(m_practiceDialoguePending&&!m_pDialogue->IsRunning()&&m_pBoss){
-  const auto& config=CGame::GVar().m_practiceConfig;
-  const auto* section=practice::SelectedSection(config.stage,config.warp,config.section);
-  const int variant=(config.stage==6)?(static_cast<CBossStageEx*>(m_pBoss)->m_gengetsu?1:0):((config.stage==3)?(static_cast<CBossStage4*>(m_pBoss)->m_reimu?1:0):0);
-  if(section&&variant==section->variant){m_practiceDialoguePending=false;ApplyPracticeSection();ResetSound();}
- }
+	if (m_practiceDialoguePending && !m_pDialogue->IsRunning() && m_pBoss)
+	{
+		const auto& config = CGame::GVar().m_practiceConfig;
+		const auto* section = practice::SelectedSection(config.stage, config.warp, config.section);
+		const int variant =
+		    (config.stage == 6)
+		        ? (static_cast<CBossStageEx*>(m_pBoss)->m_gengetsu ? 1 : 0)
+		        : ((config.stage == 3) ? (static_cast<CBossStage4*>(m_pBoss)->m_reimu ? 1 : 0) : 0);
+		if (section && variant == section->variant)
+		{
+			m_practiceDialoguePending = false;
+			ApplyPracticeSection();
+			ResetSound();
+		}
+	}
 	m_pSummary->Step();
 	m_pItem->Step();
 	m_pGatherEffect->Step();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::palette(4,int(m_curScrFade),m_pStageRes->m_palette);
-#endif
-	if (m_bInCharaBomb)
-		m_pChara->StepBomb();
+	TH04_STAGE_AUDIT(BeforeBomb);
+	if (m_bInCharaBomb) m_pChara->StepBomb();
 	// MAIN:387-389. The foreground explosion can supersede the bomb
 	// tone. Apply it here even on logical frames without a GL draw.
 	if (m_pBoss) m_pBoss->ApplyForegroundTone(m_curScrFade);
 	m_pEnemy->PrepareRender();
 	PrepareEntrance();
-	if (m_curScrFade!=100) m_pStageRes->m_holdDialoguePalette=false;
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::palette(5,int(m_curScrFade),m_pStageRes->m_palette);
-	if (detail_audit::output) {
-		for (int i=0;i<TH04_THICKLASER_COUNT;++i) {
-			const auto& l=m_pLaser->m_th04Laser[i];
-			if (l.flag) detail_audit::emit(2,i,l.flag,l.origX,l.origY,l.curFlagFrame,
-				l.lineFrames,l.staticFrames,l.colOutline,l.radiusMax,l.radiusCur,l.radiusSpeed);
-		}
-		if (m_pBoss && CGame::GVar().m_playStage==5) {
-			const auto* boss=static_cast<const CBossStage6*>(m_pBoss);
-			detail_audit::emit(3,boss->m_bgState,boss->m_bgClock,boss->m_bgPattern,boss->m_bgSpeed,
-				boss->m_checkerDrawOffset,boss->m_bgDrawColor,boss->m_backgroundPhase,boss->m_backgroundFrame);
-			for (const auto& s:boss->m_shapes)
-				detail_audit::emit(4,s.x,s.y,s.angle&255,s.speed&255);
-		}
-	}
-#endif
+	if (m_curScrFade != 100) m_pStageRes->m_holdDialoguePalette = false;
+	TH04_STAGE_AUDIT(AfterForegroundTone);
 	// MAIN:387-400,4252-4261,9803-9831. Boss clears already apply at
 	// pellet render time. A score extend later in this body only affects
 	// the next draw, even though the frame-end clear timer is already 20.
 	m_pEnemyBullet->m_drawPelletsAsSprites =
-		m_pEnemyBullet->m_noEnemyBullet || m_pEnemyBullet->GetClearBulletTimeLeft()!=0;
-	if (m_pBoss && CGame::GVar().m_playStage==5)
-		UpdateYuukaBorder(*static_cast<CBossStage6*>(m_pBoss));
+	    m_pEnemyBullet->m_noEnemyBullet || m_pEnemyBullet->GetClearBulletTimeLeft() != 0;
+	if (m_pBoss && CGame::GVar().m_playStage == 5) static_cast<CBossStage6*>(m_pBoss)->UpdateBorder();
 	m_pLaser->FinishFrame();
 	m_pTextOverlay->Step();
 	m_pFloatingText->Step();
- if(practice::Options().showKeys)practice::RecordKey(5,m_curGameKeyState);
- TickLockTimer();TickBossBar();
+	if (practice::Options().showKeys) practice::RecordKey(5, m_curGameKeyState);
+	TickLockTimer();
+	TickBossBar();
 	m_pBackground->Step(); // Native end-of-frame scroll, including frame 0.
 	// ReC98 th04_main.asm:403-432: defer snd_se_update until PostPresent (after Draw + swap).
-	m_sePendingPostPresent=true;
+	m_sePendingPostPresent = true;
 	// TH04 main:434-476 tests the incremented frame before score extends.
-	const int perfInterval=(m_nCurLife>=10)?1000:(6000-m_nCurLife*500);
-	if (((m_curFrame+1)&0xffff)%perfInterval==0) ChangePlayerPerformance(1);
+	const int perfInterval = (m_nCurLife >= 10) ? 1000 : (6000 - m_nCurLife * 500);
+	if (((m_curFrame + 1) & 0xffff) % perfInterval == 0) ChangePlayerPerformance(1);
 	// ReC98 th04_main.asm:432-476: score_update_and_render runs at the end of each frame body.
 	StepScore();
- DumpTrace();
+	DumpTrace();
 
 	return 0;
 }
 
+// MAIN:426-432 flips the pages before snd_se_update. A skipped present
+// leaves this request for BeginStageTick, which consumes it exactly once.
 void CStage::PostPresent()
 {
-	if (m_sePendingPostPresent) {
+	if (m_sePendingPostPresent)
+	{
 		UpdateSound();
-		m_sePendingPostPresent=false;
+		m_sePendingPostPresent = false;
 	}
 }
 
-void CStage::RequestFastRetry(){
- if(practice::Options().fastRetry&&practice::PracticeRun()&&practice::UIReady()&&!m_bQuit&&!m_fastRetryCountdown){m_fastRetryCountdown=15;m_bPaused=true;m_pauseOwner=PauseOwnerPractice;practice::FocusPause();}
+void CStage::RequestFastRetry()
+{
+	if (practice::Options().fastRetry && practice::PracticeRun() && practice::UIReady() && !m_bQuit &&
+	    !m_fastRetryCountdown)
+	{
+		m_fastRetryCountdown = 15;
+		m_bPaused = true;
+		m_pauseOwner = PauseOwnerPractice;
+		practice::FocusPause();
+	}
 }
-void CStage::TickLockTimer(){
- const int kind=m_pBoss?2:m_pMidBoss?1:0;
- const int phase=m_pBoss?m_pBoss->m_curPhase:m_pMidBoss?m_pMidBoss->m_curPhase:-1;
- if(!kind||phase>=0xfd)m_lockTimer=0;
- else if(kind!=m_lockKind||phase!=m_lockPhase)m_lockTimer=1;
- else ++m_lockTimer;
- m_lockKind=kind;m_lockPhase=phase;
+void CStage::TickLockTimer()
+{
+	const int kind = m_pBoss ? 2 : m_pMidBoss ? 1 : 0;
+	const int phase = m_pBoss ? m_pBoss->m_curPhase : m_pMidBoss ? m_pMidBoss->m_curPhase : -1;
+	if (!kind || phase >= 0xfd)
+		m_lockTimer = 0;
+	else if (kind != m_lockKind || phase != m_lockPhase)
+		m_lockTimer = 1;
+	else
+		++m_lockTimer;
+	m_lockKind = kind;
+	m_lockPhase = phase;
 }
 
 void CStage::Draw()
@@ -1375,83 +1160,56 @@ void CStage::Draw()
 		return;
 	}
 
-	glClearColor(0,0,0,1);
+	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
 
 	m_pStageRes->RefreshPatternColors();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::drawBegin(m_pStageRes->m_patternArray);
-#endif
-	if (m_pBoss==NULL)
+	TH04_STAGE_AUDIT(BeginDraw);
+	if (m_pBoss == NULL)
 	{
 		m_pBackground->Draw();
 	}
 	else
 		m_pBoss->DrawBackground();
 
-	for (const auto& p:m_retainedPixels) {
-		const auto* rgb=m_pStageRes->m_palette+p.color*3;
-		const float x=float(m_playAreaUpperLeftX+p.x),y=float(m_playAreaUpperLeftY+p.y);
-		CCommonFunctionGraphic::DrawRectangle(x,y,x,y,rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
-	}
-	if (m_pCharaBullet->m_copyDialogPage && !m_pDialogue->IsRunning()) {
+	m_playfieldPages.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, m_pStageRes->m_palette);
+	if (m_pCharaBullet->m_copyDialogPage && !m_pDialogue->IsRunning())
+	{
 		m_pCharaBullet->DrawBullets(m_pCharaBullet->m_dialogShots);
 		m_pDialogue->DrawBoxBackground(2);
 	}
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=2;
-#endif
-	if (m_bInCharaBomb)
-		m_pChara->DrawBomb();
+	TH04_STAGE_AUDIT(Bomb);
+	if (m_bInCharaBomb) m_pChara->DrawBomb();
 
 	if (m_pBoss)
 	{
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=3;
-#endif
+		TH04_STAGE_AUDIT(Boss);
 		m_pBoss->Draw();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=4;
-#endif
-		if (m_pBoss->GetCurPhase() < 0xff)
-			m_pLaser->DrawTh04ThickLasers();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=5;
-#endif
+		TH04_STAGE_AUDIT(ThickLasers);
+		if (m_pBoss->GetCurPhase() < 0xff) m_pLaser->DrawTh04ThickLasers();
+		TH04_STAGE_AUDIT(PostLaser);
 		m_pBoss->DrawPostLaserForeground();
 	}
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=6;
-#endif
-	if (m_pMidBoss)
-		m_pMidBoss->Draw();
+	TH04_STAGE_AUDIT(Enemies);
+	if (m_pMidBoss) m_pMidBoss->Draw();
 	m_pEnemy->Draw();
 
- // Keep health rings above large boss sprites (including Shinki wings),
- // while player shots, bullets and lasers remain in front of the indicator.
- if(practice::Options().ringBar)DrawBossRings();
+	// Keep practice health rings above the boss sprite,
+	// while player shots, bullets and lasers remain in front of the indicator.
+	if (practice::Options().ringBar) DrawBossRings();
 
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=7;
-#endif
+	TH04_STAGE_AUDIT(Player);
 	m_pCharaBullet->Draw();
 	m_pChara->Draw();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=8;
-#endif
-	if (m_pBoss)
-		m_pBoss->DrawSpecialBullet();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=9;
-#endif
+	TH04_STAGE_AUDIT(SpecialBullets);
+	if (m_pBoss) m_pBoss->DrawSpecialBullet();
+	TH04_STAGE_AUDIT(Effects);
 	m_pLaser->Draw();
 	m_pGatherEffect->Draw();
 	m_pSparkEffect->Draw();
 	m_pItem->Draw();
 	m_pPopupNumber->Draw();
-#ifdef TH04_DETAIL_AUDIT
-	detail_audit::layer=10;
-#endif
+	TH04_STAGE_AUDIT(EnemyBullets);
 	m_pEnemyBullet->Draw();
 	m_pCircle->Draw();
 	m_pChara->DrawCollisionArea();
@@ -1460,43 +1218,49 @@ void CStage::Draw()
 	// After the last explosion flip, dialog_pre writes to the FRONT page
 	// before scanout. Only project the first box tile and DAC reset here.
 	// Run(), input and the script clock still begin on the following update.
-	const bool defeatFront=m_pBoss && m_pBoss->GetCurPhase()==0xff &&
-		m_pBoss->GetCurPhaseFrame()==0 && !BrowserDialogue() && !m_bQuit;
-	const bool allClearFront=defeatFront && CGame::GVar().m_playStage==5;
-	const bool dialogFront=defeatFront && !allClearFront;
-	if (dialogFront) m_pDialogue->DrawBoxBackground(0);
-	else m_pDialogue->DrawGraphics();
+	const bool defeatFront = m_pBoss && m_pBoss->GetCurPhase() == 0xff && m_pBoss->GetCurPhaseFrame() == 0 &&
+	                         !BrowserDialogue() && !m_bQuit;
+	const bool allClearFront = defeatFront && CGame::GVar().m_playStage == 5;
+	const bool dialogFront = defeatFront && !allClearFront;
+	if (dialogFront)
+		m_pDialogue->DrawBoxBackground(0);
+	else
+		m_pDialogue->DrawGraphics();
 
 	// ReC98 th04_main.asm:403, th04/main/playfld.cpp:58-92, midboss/defeat.cpp:47-55,
 	// and boss/boss.cpp:224-234. Boss ±4px shake runs for the first 12 bodies of
 	// PHASE_EXPLODE_BIG (m_curPhaseFrame 1..12 after Step increment); midboss timer
 	// takes precedence (playfld.cpp:60-63). Presentation-only, also when paused.
-	int shake = m_pBoss && m_pBoss->m_curPhase == 0xfe &&
-		m_pBoss->m_curPhaseFrame >= 1 && m_pBoss->m_curPhaseFrame <= 12 ? 4 : 0;
+	int shake = m_pBoss && m_pBoss->m_curPhase == 0xfe && m_pBoss->m_curPhaseFrame >= 1 &&
+	                    m_pBoss->m_curPhaseFrame <= 12
+	                ? 4
+	                : 0;
 	if (m_curFrame >= m_shakeFromFrame && m_curFrame < m_shakeUntilFrame) shake = 2;
 	const int dialogueShakeY = m_pDialogue->ShakeOffsetY();
-	if (shake || dialogueShakeY) {
+	if (shake || dialogueShakeY)
+	{
 		const int phase = m_curFrame;
 		const int dx = shake ? ((phase & 1) ? shake : -shake) : 0;
 		const int dy = (shake ? ((phase & 3) <= 1 ? -shake : shake) : 0) + dialogueShakeY;
 		// MAIN:6650-6654,6706-6708. The bomb CDG uses VRAM origin 0
 		// even while the stage keeps advancing its logical scroll.
-		const int scrollLine = m_bInCharaBomb && m_pChara->BombHidesBackground()
-			? 0 : m_pBackground->m_renderScrollLine;
+		const int scrollLine =
+		    m_bInCharaBomb && m_pChara->BombHidesBackground() ? 0 : m_pBackground->m_renderScrollLine;
 		m_playfieldShake.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, dx, dy, scrollLine);
 	}
 	// The unshaken TRAM border masks the shifted graphics. Keep the hidden
 	// tile rows until after the EGC copy so no black seams enter the field.
-	CCommonFunctionGraphic::DrawRectangle(0,0,639,(float)m_playAreaUpperLeftY-1,0,0,0);
-	CCommonFunctionGraphic::DrawRectangle(0,(float)m_playAreaUpperLeftY+368,639,479,0,0,0);
-	CCommonFunctionGraphic::DrawRectangle(0,0,(float)m_playAreaUpperLeftX-1,479,0,0,0);
-	CCommonFunctionGraphic::DrawRectangle((float)m_playAreaUpperLeftX+384,0,639,479,0,0,0);
+	CCommonFunctionGraphic::DrawRectangle(0, 0, 639, (float)m_playAreaUpperLeftY - 1, 0, 0, 0);
+	CCommonFunctionGraphic::DrawRectangle(0, (float)m_playAreaUpperLeftY + 368, 639, 479, 0, 0, 0);
+	CCommonFunctionGraphic::DrawRectangle(0, 0, (float)m_playAreaUpperLeftX - 1, 479, 0, 0, 0);
+	CCommonFunctionGraphic::DrawRectangle((float)m_playAreaUpperLeftX + 384, 0, 639, 479, 0, 0, 0);
 	// Boss explosions use the same global GVRAM palette as bombs.
-	const int displayTone=allClearFront ? 60 : dialogFront ? 100 : int(m_curScrFade);
-	const int bombTone=std::max(100,displayTone);
-	if (bombTone<=100) PlayAreaFade(float(displayTone));
+	const int displayTone = allClearFront ? 60 : dialogFront ? 100 : int(m_curScrFade);
+	const int bombTone = std::max(100, displayTone);
+	if (bombTone <= 100) PlayAreaFade(float(displayTone));
 	// TRAM is not affected by the hardware palette (ReC98 th04_main.asm:420-423).
-	if (bombTone<=100) {
+	if (bombTone <= 100)
+	{
 		m_pTextOverlay->DrawTextLayer();
 		m_pDialogue->DrawText();
 	}
@@ -1504,7 +1268,8 @@ void CStage::Draw()
 	DrawStatistics();
 
 	// ReC98 th04_main.asm:420-423 applies PaletteTone to all GVRAM, HUD too.
-	if (bombTone>100) {
+	if (bombTone > 100)
+	{
 		m_pStageRes->ApplyBombPaletteTone(bombTone);
 		m_pTextOverlay->DrawTextLayer();
 		m_pDialogue->DrawText();
@@ -1514,20 +1279,14 @@ void CStage::Draw()
 	m_pSummary->Draw(allClearFront);
 	// dialog_pre calls overlay_wipe before the first box tile.
 	if (!dialogFront && !BrowserDialogue()) m_pFloatingText->Draw();
-	if (m_bPaused)
-		DrawPause();
+	if (m_bPaused) DrawPause();
 
-	if (m_bContinueScr)
-		DrawContinue();
+	if (m_bContinueScr) DrawContinue();
 
-#ifdef TH04_DETAIL_AUDIT
-	if (m_pStageRes->m_holdDialoguePalette)
-		detail_audit::palette(9,int(m_curScrFade),m_pStageRes->DisplayPalette());
-	detail_audit::palette(8,int(m_curScrFade),m_pStageRes->m_palette);
-	detail_audit::end();
-#endif
-	//CCommonFunctionGraphic::ScreenFade((float)m_curScrFade);
+	TH04_STAGE_AUDIT(EndDraw);
 }
+
+#undef TH04_STAGE_AUDIT
 
 void CStage::EnableContinueScreen()
 {

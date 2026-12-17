@@ -5,6 +5,7 @@
 #include "../Background/Background.h"
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 // TH04 Stage 1 Midboss ported from ReC98 th04_main.asm:stage1_setup, midboss1_update, midboss1_render
 
@@ -88,7 +89,7 @@ void CMidBossStage1::Phase1()
 		m_pStage->m_bPlaySound[9]=true;
 	}
 	// The transition moves Y before this frame's (still phase-1-sized) hit test.
-	GetDamageAndPlaySoundWhenHit(16.0f*16.0f,12.0f*16.0f,10);
+	CheckHits(16.0f*16.0f,12.0f*16.0f,10);
 }
 
 void CMidBossStage1::Phase2()
@@ -102,7 +103,7 @@ void CMidBossStage1::Phase2()
 	int pair = m_curPhaseFrame / 8;
 	if (pair > 3) pair = 3;
 	m_curImage = 140 + pair * 2;
-	GetDamageAndPlaySoundWhenHit(24.0f*16.0f,16.0f*16.0f,10);
+	CheckHits(24.0f*16.0f,16.0f*16.0f,10);
 	if (m_curPhaseFrame>=25)
 	{
 		m_curPhase=3;
@@ -206,7 +207,7 @@ int CMidBossStage1::Step()
 
 void CMidBossStage1::Draw()
 {
-	const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
+	const float drawX=SnapToPixel(m_curX), drawY=SnapToPixel(m_curY);
 	if (m_curPhase == 0)
 		return; // Rendered via background tile mutations
 	if (m_curPhase == 1)
@@ -244,7 +245,7 @@ void CMidBossStage1::Draw()
 
 void CMidBossStage1::DrawStatistics()
 {
-	DrawHPGaugeAndExtStrEnemy(620);
+	DrawEnemyGauge(620);
 }
 
 practice::PhaseTimeout CMidBossStage1::GetPhaseTimeout() const {

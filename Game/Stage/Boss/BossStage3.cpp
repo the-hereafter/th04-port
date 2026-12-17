@@ -5,6 +5,7 @@
 #include <cmath>
 
 namespace th5w{
+using original::math::SnapToPixel;
 namespace {
 constexpr int P = 16;
 constexpr int HP = 6000;
@@ -145,7 +146,7 @@ void CBossStage3::StepApproach()
 		m_velX = 0;
 	}
 	m_curPhaseFrame += 2; // One explicit increment plus the invincible hit test.
-	GetDmgOffAndCrashChara();
+	AbsorbHits();
 	if (m_pStage->GetCurFrameCount() >= EntranceStageFrame) {
 		// MAIN:6425-26 copies the current background function at bomb
 		// start. 24228 changes the source, not that active copy.
@@ -162,7 +163,7 @@ void CBossStage3::StepEntrance()
 	m_curX += m_velX;
 	m_curY += m_velY;
 	m_velX = m_curX < 192 * P ? 2 * P : m_curX >= 193 * P ? -2 * P : 0;
-	GetDmgOffAndCrashChara();
+	AbsorbHits();
 	if (++m_curPhaseFrame >= 32) {
 		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 0);
 		m_curX = 192 * P;
@@ -396,7 +397,7 @@ void CBossStage3::StepBattle()
 	else ScytheAttack(m_curX, m_curY); // The template origin precedes the arc update.
 	if (m_curPhase != 3) return; // Final cycle timeout bypasses the hit test.
 	++m_curPhaseFrame;
-	const bool defeated = GetDmgOnAndCrashChara() != 0;
+	const bool defeated = ApplyDamageAndCheckPhaseEnd();
 	if (defeated) BeginDefeat(true);
 	if (m_tier < 4 && m_curHP <= HPGates[m_tier]) AdvanceTier(true);
 }
@@ -474,18 +475,17 @@ void CBossStage3::DrawBoss()
 {
 	auto& res = *m_pStage->m_pStageRes;
 	// MAIN:8383-8389,8435-8441. Shift only after the subpixel clip test.
-	const auto pixel = [](float v) { return float((int(v) >> 4) * P); };
 	if (m_curPhase == 0xfe) {
 		// ReC98 th04_main.asm:8415-8422: super_large_put scales 32x32 PAT_ENEMY_KILL to 64x64 at boss anchor.
 		if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
-			image->Draw(pixel(m_curX) / P - 32 + m_pStage->m_playAreaUpperLeftX,
-			            pixel(m_curY) / P - 32 + m_pStage->m_playAreaUpperLeftY + image->m_height,
+			image->Draw(SnapToPixel(m_curX) / P - 32 + m_pStage->m_playAreaUpperLeftX,
+			            SnapToPixel(m_curY) / P - 32 + m_pStage->m_playAreaUpperLeftY + image->m_height,
 			            1.0f, 2.0f, true);
 	} else {
-		th04boss::DrawPattern(res, m_curImage, pixel(m_curX), pixel(m_curY), m_bHitThisFrame);
+		th04boss::DrawPattern(res, m_curImage, SnapToPixel(m_curX), SnapToPixel(m_curY), m_bHitThisFrame);
 		if (m_scythe.visible && m_scythe.x >= 0 && m_scythe.x < 384 * P && m_scythe.y >= 0 && m_scythe.y < 368 * P) {
 			const int pat = 142 + (m_pStage->GetCurFrameCount() % 8) / 2;
-			th04boss::DrawPattern(res, pat, pixel(m_scythe.x), pixel(m_scythe.y), false);
+			th04boss::DrawPattern(res, pat, SnapToPixel(m_scythe.x), SnapToPixel(m_scythe.y), false);
 		}
 	}
 	m_explosions.Draw(res);

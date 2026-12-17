@@ -1,9 +1,7 @@
 #include ".\midboss.h"
 #include "../../Practice/Practice.h"
 #include "../Stage.h"
-#include "../Boss/BossStage2.h"
 #include "../../Game.h"
-#include "../../../gameLib/Graphic/Th5ExtFont.h"
 
 namespace th5w{
 
@@ -12,7 +10,6 @@ CMidBoss::CMidBoss(void)
 	m_curPhase=0;
 	m_curPhaseFrame=0;
 	m_lastDrawnHP=0;
-	m_explodeAngle=0.0f; // Native BSS; no random draw on actor construction.
 }
 
 CMidBoss::~CMidBoss(void)
@@ -23,61 +20,23 @@ void CMidBoss::Initialize()
 {
 }
 
-int CMidBoss::GetDamageAndPlaySoundWhenHit(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx)
+int CMidBoss::CheckHits(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx)
 {
-	int dmg=m_pStage->GetDamageFromChara(m_curX,m_curY,dmgAreaHalfWidth,dmgAreaHalfHeight,true);
-	if (dmg!=0)
-		m_pStage->m_bPlaySound[soundIdx]=true;
-
-	return dmg;
+	return th04boss::HitDamage(*m_pStage, m_curX, m_curY, dmgAreaHalfWidth, dmgAreaHalfHeight, soundIdx);
 }
 
-void CMidBoss::AddDefeatScoreAndPopupNumbers(int n1280)
+void CMidBoss::AddDefeatScoreAndPopupNumbers(int bonusUnits)
 {
-	m_pStage->AddScore(n1280*1280);
-	for (int i=0;i<n1280;i++)
-	{
-		float drawX=std::clamp(m_curX-64.0f*16.0f+(float)(original::Random()%2048),0.0f,384.0f*16.0f);
-		float drawY=m_curY-64.0f*16.0f+(float)(original::Random()%2048);
-		m_pStage->m_pPopupNumber->AddNumber(drawX,drawY,1280*10,
-											m_pStage->m_pStageRes->m_palette[11*3]/255.0f,
-											m_pStage->m_pStageRes->m_palette[11*3+1]/255.0f,
-											m_pStage->m_pStageRes->m_palette[11*3+2]/255.0f);
-	}
+	// The current midboss awards are at most 30 units. Keep score posting
+	// separate from the shared popup loop and the boss timeout flag.
+	m_pStage->AddScore(bonusUnits * 1280);
+	th04boss::ShowDefeatNumbers(*m_pStage->m_pPopupNumber, m_pStage->m_pStageRes->m_palette,
+	                            m_curX, m_curY, bonusUnits);
 }
 
-void CMidBoss::StepHPGauge(int curHP,int fullHP)
+void CMidBoss::DrawEnemyGauge(int fullHP)
 {
-	// ReC98 th04/main/hud/hp.cpp:10-26: convert HP to 0..128 bar units first, +1 when < 128, ramp +1/frame.
-	int valueCur;
-	if (curHP<=0)
-		valueCur=0;
-	else if (curHP>=fullHP)
-		valueCur=128;
-	else
-	{
-		valueCur=(int)((long long)curHP*128/fullHP);
-		if (valueCur<128) valueCur++;
-	}
-	if (m_lastDrawnHP<valueCur)
-		m_lastDrawnHP++;
-	if (m_lastDrawnHP>valueCur)
-		m_lastDrawnHP=valueCur;
-}
-
-void CMidBoss::DrawHPGaugeAndExtStrEnemy(int fullHP)
-{
- if(practice::Options().eosdBar||practice::Options().ringBar)return;
-	const float gaugeColor[][3]={{1,0,0},{1,0,1},{0,1,1},{1,1,0},{1,1,1}};
-	if (m_lastDrawnHP>0)
-	{
-		int colorIdx=m_lastDrawnHP/32;
-		m_pStage->m_pStageRes->DrawGauge(m_lastDrawnHP,128,0x38*8,0x9*16+40,
-							gaugeColor[colorIdx][0],gaugeColor[colorIdx][1],gaugeColor[colorIdx][2]);
-		m_pStage->m_pStageRes->DrawHPPhaseMarkers(m_curHP,fullHP,0x38*8,0x9*16+40,true);
-		unsigned char extEnemy[]={0xea,0xeb,0xec,0};
-		CTh5ExtFont::DrawExtString(extEnemy,100,0x3d*8,0x8*16+40,1,1,0);
-	}
+	th04boss::DrawActorGauge(*m_pStage->m_pStageRes, m_lastDrawnHP, m_curHP, fullHP, true);
 }
 
 int CMidBoss::DeathSequence()
@@ -115,19 +74,3 @@ void CMidBoss::DrawExplode()
 }
 
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

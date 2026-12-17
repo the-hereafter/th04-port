@@ -20,6 +20,7 @@
 #endif
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 CChara::CChara(void)
 {
@@ -427,14 +428,14 @@ void CChara::Draw()
 			imgIdx=1;
 
 		// ReC98 th04/main/player/render.asm:18-25,55-70: SAR before sprite placement.
-		const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
+		const float drawX=SnapToPixel(m_curX), drawY=SnapToPixel(m_curY);
 		if (m_invulnerableTimeLeft==0||m_pStage->m_curFrame%4!=0)
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),drawX,drawY);
 		else
 			m_pStage->m_pStageRes->DrawStageObjectImageWhiteMask(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(imgIdx),drawX,drawY);
 		if (m_powerLevel>=2)
 		{
-			const float optionX=float((int(GetOptionX())>>4)*16), optionY=float((int(GetOptionY())>>4)*16);
+			const float optionX=SnapToPixel(GetOptionX()), optionY=SnapToPixel(GetOptionY());
 			auto* option=GetStagePattern(CGame::GVar().m_playChara==1?39:38);
 			m_pStage->m_pStageRes->DrawStageObjectImage(option,optionX-24*16,optionY);
 			m_pStage->m_pStageRes->DrawStageObjectImage(option,optionX+24*16,optionY);
@@ -452,7 +453,7 @@ void CChara::Draw()
 				const int x=int(m_curX)+original::math::X(angle,radius);
 				const int y=int(m_curY)+original::math::Y(angle,radius);
 				if (x < -8*16 || x >= 392*16 || y < -8*16 || y >= 376*16) continue;
-				m_pStage->m_pStageRes->DrawStageObjectImage(image,float((x>>4)*16),float((y>>4)*16));
+				m_pStage->m_pStageRes->DrawStageObjectImage(image,SnapToPixel(x),SnapToPixel(y));
 			}
 		}
 	}
@@ -625,7 +626,7 @@ void CChara::DrawBomb()
 		const auto tint=color(marisa?8:14);
 		if (auto* sprite=res.m_patternArray.LoadedImage(120)) {
 			for (const auto& star:m_bombStars) res.DrawStageObjectImageColorScaled(sprite,
-				float((star.x>>4)*16),float((star.y>>4)*16),tint[0],tint[1],tint[2]);
+				SnapToPixel(star.x),SnapToPixel(star.y),tint[0],tint[1],tint[2]);
 		}
 	}
 }

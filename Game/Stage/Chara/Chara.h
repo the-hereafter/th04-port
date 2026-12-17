@@ -109,6 +109,10 @@ public:
 	int BombBackdropIndex(int x,int y) const;
 	bool BombOpening() const { return m_bombDrawFrame>=0 && m_bombDrawFrame<48; }
 	bool BombHidesBackground() const { return m_bombDrawFrame>=48 && m_bombDrawFrame<176; }
+	template<class Visit> void VisitBombStars(const Visit& visit) const
+	{
+		for (const auto& star : m_bombStars) visit(star.x >> 4, star.y >> 4);
+	}
 	void SetCarriedOptionPos(float x,float y) { m_optionX=x; m_optionY=y; m_optionValid=true; }
 	bool HasValidOptionPos() const { return m_optionValid; }
 	virtual int GetBombDamage(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss);

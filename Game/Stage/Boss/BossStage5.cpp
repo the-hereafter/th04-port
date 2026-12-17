@@ -331,7 +331,7 @@ void CBossStage5::AttackLoop(bool late)
 		return;
 	}
 	const bool timeout = practice::AllowTimeout(m_nModeChange >= 4);
-	const bool hit = !timeout && (++m_curPhaseFrame, GetDmgOnAndCrashChara());
+	const bool hit = !timeout && (++m_curPhaseFrame, ApplyDamageAndCheckPhaseEnd());
 	if (timeout || hit) EndAttack(m_curPhaseEndHP - (late ? 0 : 800), Circle, hit, false);
 }
 
@@ -363,7 +363,7 @@ void CBossStage5::Step()
 	m_explosions.Step();
 	switch (m_curPhase) {
 	case 0:
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame > 128) {
 			m_curPhase = 1;
 			m_curPhaseFrame = 0;
@@ -371,7 +371,7 @@ void CBossStage5::Step()
 		}
 		break;
 	case 1:
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame == 32) {
 			m_pStage->m_pStageRes->SetGlobalPalette0(64, 64, 64);
 		}
@@ -399,13 +399,13 @@ void CBossStage5::Step()
 	case 4: case 7: case 10: {
 		BouncingCrosses();
 		const bool timeout = practice::AllowTimeout(m_curPhaseFrame >= 500);
-		const bool hit = !timeout && (++m_curPhaseFrame, GetDmgOnAndCrashChara());
+		const bool hit = !timeout && (++m_curPhaseFrame, ApplyDamageAndCheckPhaseEnd());
 		if (timeout || hit) EndAttack(m_curPhaseEndHP - (m_curPhase == 10 ? 1200 : 1100), NW_SE, hit, true);
 		break;
 	}
 	case 13: case 16:
 		DualSpark();
-		GetDmgOffAndCrashChara();
+		AbsorbHits();
 		if (++m_curPhaseFrame >= 288) {
 			const bool enteringFinal = (m_curPhase == 16);
 			EndAttack(enteringFinal ? 0 : m_curPhaseEndHP - 1200, Vertical, false, true);
@@ -416,7 +416,7 @@ void CBossStage5::Step()
 	case 17: {
 		FinalSpreads();
 		++m_curPhaseFrame;
-		const bool hit = GetDmgOnAndCrashChara();
+		const bool hit = ApplyDamageAndCheckPhaseEnd();
 		const bool timeout = practice::AllowTimeout(m_curPhaseFrame >= 1000);
 		if (hit || timeout) {
 			SmallExplosion(NW_SE);

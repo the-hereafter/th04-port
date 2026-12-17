@@ -66,6 +66,15 @@ public:
 	void ClampLaserOnMiss();
 	void Step();
 	void Draw();
+	template<class Visit> void VisitShotSprites(const Visit& visit) const
+	{
+		for (int i = CHARA_BULLET_N_RECORD - 1; i >= 0; --i)
+		{
+			const auto& shot = m_bullets[i];
+			const int pat = DrawPattern(shot);
+			if (pat >= 0) visit(int(shot.curX) >> 4, int(shot.curY) >> 4, pat);
+		}
+	}
 
 public:
 	int GetDamage(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss,bool bReflectAndAddScore=false);

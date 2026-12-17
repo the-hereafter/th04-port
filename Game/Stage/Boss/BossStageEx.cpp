@@ -147,11 +147,11 @@ bool CBossStageEx::AdvanceDamage()
 {
 	++m_curPhaseFrame;
 	if (m_bombGuard && (!m_gengetsu || !m_waveAmplitude)) {
-		GetDmgAndTestCrash(px(48),px(48),10);
+		CheckHits(px(48),px(48),10);
 		return false;
 	}
 	if (!m_curImage || (m_gengetsu?m_waveAmplitude!=0:m_curImage>130)) return false;
-	return GetDmgOnAndCrashChara()!=0;
+	return ApplyDamageAndCheckPhaseEnd();
 }
 
 void CBossStageEx::ScoreBonus(int units)
@@ -860,7 +860,7 @@ void CBossStageEx::Step()
 	m_lastX=m_curX; m_lastY=m_curY;
 	// MAIN:10060 skips the normal foreground damage clear at 10125.
 	// While waving, gengetsu_20202 also skips the hit test. Keep a hit
-	// from the first return-to-center tick until the next normal draw.
+	// from the first return-to-center tick until the next normal foreground pass.
 	if (!m_gengetsu || !m_waveAmplitude) m_bHitThisFrame=false;
 	m_HPLostThisFrame=0;
 	StepExplodeEffect();
@@ -941,15 +941,8 @@ void CBossStageEx::DrawBoss()
 		DrawCel(m_curImage+1,x,y,true,false);
 		return;
 	}
-	// ReC98 th04_main.asm:7555-7578, 10085-10126: toggle flash parity and clear
-	// _boss_damage_this_frame inside fg_render so repeated draws do not re-flash.
-	const bool hadHit=m_bHitThisFrame;
-	bool flash=false;
-	if (hadHit) {
-		m_flash=!m_flash;
-		flash=!m_flash;
-		m_bHitThisFrame=false;
-	}
+	const bool hadHit = m_bHitThisFrame;
+	const bool flash = ConsumeHitFlash(m_bHitThisFrame, m_flash, FlashOn::Even);
 	if (m_gengetsu) {
 		DrawCel(m_curImage,x-48,y,false,flash);
 		DrawCel(m_curImage+1,x,y,false,flash);
@@ -1000,7 +993,7 @@ void CBossStageEx::DrawBackground()
 
 void CBossStageEx::DrawStatistics()
 {
-	DrawHPGaugeAndExtStrEnemy(m_gengetsu?GengetsuHP:MugetsuHP);
+	DrawEnemyGauge(m_gengetsu?GengetsuHP:MugetsuHP);
 }
 
 practice::PhaseTimeout CBossStageEx::GetPhaseTimeout() const

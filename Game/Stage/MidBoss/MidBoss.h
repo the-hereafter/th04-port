@@ -1,4 +1,5 @@
 #pragma once
+#include "../Boss/BossCommon.h"
 #include "../../Practice/PhaseTimeout.h"
 #include "../EnemyBullet/EnemyBullet.h"
 #include "../Item/Item.h"
@@ -30,17 +31,19 @@ protected:
 	float m_velX,m_velY;
 
 protected:
-	int GetDamageAndPlaySoundWhenHit(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx);
-	void AddDefeatScoreAndPopupNumbers(int n1280);
+	int CheckHits(float dmgAreaHalfWidth,float dmgAreaHalfHeight,int soundIdx);
+	void AddDefeatScoreAndPopupNumbers(int bonusUnits);
 	int DeathSequence();
 
 protected:
-	float m_explodeAngle;
 	void DrawExplode();
 protected:
 	int m_lastDrawnHP;
-	void StepHPGauge(int curHP,int fullHP);
-	void DrawHPGaugeAndExtStrEnemy(int fullHP);
+	void StepHPGauge(int curHP, int fullHP)
+	{
+		m_lastDrawnHP = th04boss::NextGauge(m_lastDrawnHP, curHP, fullHP);
+	}
+	void DrawEnemyGauge(int fullHP);
 public:
 	virtual practice::PhaseTimeout GetPhaseTimeout() const {return practice::PhaseTimeout();}
 	virtual void Initialize();

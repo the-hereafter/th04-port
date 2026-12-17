@@ -1,5 +1,5 @@
 #pragma once
-#include "BossStage2.h"
+#include "Boss.h"
 
 namespace th5w{
 

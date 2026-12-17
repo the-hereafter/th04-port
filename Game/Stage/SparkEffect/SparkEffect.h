@@ -34,6 +34,11 @@ public:
 	void Initialize();
 	void Step();
 	void Draw();
+	template<class Visit> void VisitSparks(const Visit& visit) const
+	{
+		for (const auto& spark : m_spark)
+			if (spark.flag == 1) visit(int(spark.curX) >> 4, int(spark.curY) >> 4, spark.age % 8);
+	}
 
 public:
 	CSparkEffect(CStage *pStage);

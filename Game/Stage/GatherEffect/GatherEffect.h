@@ -45,6 +45,20 @@ public:
 	void Step();
 	static bool Point(const GATHER_EFFECT& effect,int dot,int& x,int& y);
 	void Draw();
+	// Reject a whole ring before computing the individual dot positions.
+	template<class Visit> void VisitBorderDots(int top, int bottom, const Visit& visit) const
+	{
+		for (const auto& g : m_gather)
+		{
+			if (g.flag != 1 || (g.curY - g.radius >= top * 16 && g.curY + g.radius < bottom * 16)) continue;
+			for (int i = 0; i < g.nDots; ++i)
+			{
+				int x, y;
+				if (Point(g, i, x, y) && (y < top || y >= bottom))
+					visit(x, y, g.colorR, g.colorG, g.colorB);
+			}
+		}
+	}
 public:
 	CGatherEffect(CStage *pStage);
 	~CGatherEffect(void);

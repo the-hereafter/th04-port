@@ -8,6 +8,7 @@
 #endif
 
 namespace th5w{
+using original::math::SnapToPixel;
 
 CItem::CItem(CStage *pStage)
 {
@@ -209,14 +210,14 @@ void CItem::Draw()
 				const int py = cy + original::math::Y(j, rad);
 				if (px < 0 || px >= 384*16 || py < 0 || py >= 368*16)
 					continue;
-				m_pStage->m_pStageRes->DrawPoint(float((px>>4)*16), float((py>>4)*16), color[0], color[1], color[2]);
+				m_pStage->m_pStageRes->DrawPoint(SnapToPixel(px), SnapToPixel(py), color[0], color[1], color[2]);
 			}
 		}
 	for (int i=0;i<ITEM_N_RECORD;i++)
 		// ReC98 th04/main/item/render.asm:15-25, clip before SAR.
 		if (m_item[i].flag==1 && m_item[i].curY>-8*16)
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_item[i].imgIdx),
-										   float((int(m_item[i].curX)>>4)*16),float((int(m_item[i].curY)>>4)*16));
+										   SnapToPixel(m_item[i].curX),SnapToPixel(m_item[i].curY));
 }
 
 }

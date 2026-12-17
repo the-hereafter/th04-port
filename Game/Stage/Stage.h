@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include "../Original/OriginalMath.h"
 #include "../Original/OriginalFeatures.h"
 #include "../Practice/BossBar.h"
@@ -13,6 +14,7 @@
 #include "../../gameLib/th5DatFile/std/STDFile.h"
 #include "StageResource.h"
 #include "PlayfieldShake.h"
+#include "PlayfieldPages.h"
 
 #include <math.h>
 
@@ -83,22 +85,28 @@ public:
 class CStage : public CScheme
 {
 friend struct PracticeTests;
+	static constexpr int kDreamScoreTable[8] = {0, 100, 200, 400, 600, 800, 1000, 1280};
+	void AppendObjectTrace(std::string& row) const;
+	void AppendBossTrace(std::string& row) const;
+	enum class AuditPoint {
+		BeginFrame, BeforeBoss, AfterBoss, BeforeBomb, AfterForegroundTone,
+		BeginDraw, Bomb, Boss, ThickLasers, PostLaser, Enemies, Player,
+		SpecialBullets, Effects, EnemyBullets, EndDraw
+	};
+	void Audit(AuditPoint point) const;
 	int StepFrame(unsigned short liveInput);
+	bool BeginStageTick();
+	int StepQuit();
+	bool StepIntro(unsigned short liveInput);
+	bool ReadFrameInput(unsigned short liveInput);
+	bool StepDialogue();
+	void StepActors();
 	int FinishFrame();
 	bool m_resumeAfterBossDialogue=false;
 	CPlayfieldShake m_playfieldShake;
-	// Retain only the two entrance sprites that exceed native tile erasure.
-	struct EntrancePage {
-		int frame=-3, left=0, top=0, width=0, height=0;
-		std::vector<unsigned char> pixels;
-	} m_entrancePages[2];
-	struct RetainedPixel { int x,y,color; };
-	std::vector<RetainedPixel> m_retainedPixels;
-	int m_previousScroll=0;
-	bool m_zapEnded=false;
+	CPlayfieldPages m_playfieldPages;
 	void InvalidateTiles();
 	void PrepareEntrance();
-	void UpdateYuukaBorder(CBossStage6& boss);
 	int m_shakeFromFrame = -1, m_shakeUntilFrame = -1;
 	void StartPlayfieldShake(int frames) {
 		// ReC98 th04_main.asm:382,403 and th04/main/playfld.cpp:58-64:

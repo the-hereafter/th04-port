@@ -9,6 +9,7 @@
 #include <initializer_list>
 
 namespace th5w {
+using original::math::SnapToPixel;
 namespace {
 constexpr int FREE=0, ALIVE=1, HIT=2, HIT_FRAMES=4, REMOVE=HIT+4*HIT_FRAMES;
 constexpr int REIMU=28, HOMING=30, NEEDLE=32, MARISA=34, MISSILE=36, HIT_PAT=40, RING=70;
@@ -288,8 +289,8 @@ void CCharaBullet::DrawBullets(const CHARA_BULLET* bullets)
 		const int pat=DrawPattern(shot);
 		if (pat<0) continue;
 		// ReC98 th04_main.asm:7073-7091: integer pixel coordinates via arithmetic right shift.
-		const float drawX=float((int(shot.curX)>>4)*16);
-		const float drawY=float((int(shot.curY)>>4)*16);
+		const float drawX=SnapToPixel(shot.curX);
+		const float drawY=SnapToPixel(shot.curY);
 		res.DrawStageObjectImage(res.m_patternArray.GetImagePtr(pat),drawX,drawY);
 	}
 }

@@ -37,9 +37,6 @@ void CBossStage1::Initialize()
 	m_curImage = 128; // TH04 ST00.BFT Orange base patnum 128
 	m_bossDmgAreaHalfWidth = 24.0f * 16.0f;
 	m_bossDmgAreaHalfHeight = 16.0f * 16.0f;
-	m_imgStay = 132;
-	m_imgGoLeft = 132;
-	m_imgGoRight = 132;
 	m_lastMode = -1;
 	m_curMode = 0;
 	m_nModeChange = 0;
@@ -85,7 +82,7 @@ void CBossStage1::Phase0()
 			m_lastMode = -1;
 		}
 	}
-	GetDmgAndTestCrash(16.0f * 16.0f, 16.0f * 16.0f, 10);
+	CheckHits(16.0f * 16.0f, 16.0f * 16.0f, 10);
 	m_bHitThisFrame = false;
 }
 
@@ -119,7 +116,7 @@ void CBossStage1::Phase1()
 		}
 		m_pStage->m_bPlaySound[6] = true;
 	}
-	GetDmgAndTestCrash(16.0f * 16.0f, 16.0f * 16.0f, 10);
+	CheckHits(16.0f * 16.0f, 16.0f * 16.0f, 10);
 	m_bHitThisFrame = false;
 }
 
@@ -317,7 +314,7 @@ void CBossStage1::Phase2()
 	}
 
 	m_curPhaseFrame++;
-	if (GetDmgOnAndCrashChara())
+	if (ApplyDamageAndCheckPhaseEnd())
 	{
 		AddDefeatScoreAndPopupNumbers(5);
 		TransitionPhase2To3();
@@ -392,7 +389,7 @@ void CBossStage1::Phase3()
 	if (!timedOut)
 	{
 		m_curPhaseFrame++;
-		hitEnd = (GetDmgOnAndCrashChara() != 0);
+		hitEnd = ApplyDamageAndCheckPhaseEnd();
 	}
 	if (hitEnd || timedOut)
 	{
@@ -507,7 +504,7 @@ void CBossStage1::Phase4()
 	if (!timedOut)
 	{
 		m_curPhaseFrame++;
-		hitEnd = (GetDmgOnAndCrashChara() != 0);
+		hitEnd = ApplyDamageAndCheckPhaseEnd();
 	}
 	if (hitEnd || timedOut)
 	{
@@ -752,7 +749,7 @@ void CBossStage1::DrawBackground()
 
 void CBossStage1::DrawStatistics()
 {
-	DrawHPGaugeAndExtStrEnemy(3050);
+	DrawEnemyGauge(3050);
 }
 
 practice::PhaseTimeout CBossStage1::GetPhaseTimeout() const {

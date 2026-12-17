@@ -23,9 +23,11 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/Boss/BossStage3.h"
 #include "Game/Stage/FloatingText/FloatingText.h"
 #include "Game/Stage/TextOverlay/TextOverlay.h"
+#include "Game/Stage/Boss/BossStage2.h"
 #include "Game/Stage/Boss/BossStage4.h"
 #include "Game/Stage/EnemyBullet/EnemyBullet.h"
 #include "Game/Stage/Boss/BossStage6.h"
+#include "Game/Stage/Boss/BossStageEx.h"
 #include "Game/Stage/StageResource.h"
 #include "portable/Graphics.hpp"
 
@@ -33,6 +35,18 @@ namespace th5w {
 struct PracticeTests {
  static void test(){
     CGame g; CGame::s_pCurGame=&g; g.m_globalVar.m_playStage=0;
+    static_assert(th04boss::NextGauge(0, 128, 128) == 1);
+    static_assert(th04boss::NextGauge(128, 64, 128) == 65);
+    static_assert(th04boss::NextGauge(128, 127, 128) == 128);
+    static_assert(th04boss::NextGauge(128, 0, 128) == 0);
+    static_assert(th04boss::NextGauge(128, -1, 128) == 0);
+    static_assert(original::math::SnapToPixel(-17)==-32);
+    static_assert(original::math::SnapToPixel(-1)==-16);
+    static_assert(original::math::SnapToPixel(15)==0);
+    static_assert(original::math::SnapToPixel(16)==16);
+    static_assert(CEnemyBullet::HostSlot(239)==239);
+    static_assert(CEnemyBullet::HostSlot(240)==ENEMY_BULLET_N_RECORD_DOT);
+    static_assert(CEnemyBullet::HostSlot(439)==ENEMY_BULLET_N_RECORD_DOT+199);
     CStage s;
     {
         CPopupNumber numbers(&s);
@@ -110,10 +124,9 @@ struct PracticeTests {
     {
         // A spark crossing the first 16x8 half-tile only clears that
         // half on the page that was displayed two bodies earlier.
-        auto& page=real.m_entrancePages[0];
-        page.frame=0; page.left=128; page.top=64;
-        page.width=32; page.height=16;
-        page.pixels.assign(32*16,7);
+        auto& pages = real.m_playfieldPages;
+        pages.StampEntrance(0, 128, 64, 0, 32, 16, true, std::vector<unsigned char>(32*16,7));
+        const auto& page = pages.m_entrancePages[0];
         auto& spark=real.m_pSparkEffect->m_spark[0];
         spark.flag=1; spark.lastX=136*16; spark.lastY=68*16;
         real.m_curFrame=1;
@@ -125,7 +138,7 @@ struct PracticeTests {
         assert(page.pixels[16]==7 && page.pixels[8*32]==7);
         real.m_curFrame=-1;
         spark.flag=0;
-        page={};
+        pages.Reset();
         puts("two-page sprite erasure verified");
     }
     ENEMY e{};
@@ -363,6 +376,41 @@ struct PracticeTests {
         web::graphics::Flush();
     }
     puts("music room four mask steps verified");
+    {
+        CBossStage6 yuuka;
+        yuuka.m_pStage = &real;
+        yuuka.Initialize();
+        yuuka.m_clone = 2;
+        yuuka.m_bHitThisFrame = yuuka.m_cloneHit = true;
+        yuuka.Step(); // A skipped foreground must leave both parities alone.
+        assert(!yuuka.m_hitParity && !yuuka.m_cloneHitParity);
+        yuuka.m_bHitThisFrame = yuuka.m_cloneHit = true;
+        for (int i = 0; i < 4; ++i) yuuka.DrawBoss();
+        assert(!yuuka.m_bHitThisFrame && !yuuka.m_cloneHit);
+        assert(yuuka.m_hitParity && yuuka.m_cloneHitParity);
+        yuuka.m_bHitThisFrame = true;
+        yuuka.DrawBoss();
+        assert(!yuuka.m_hitParity && yuuka.m_cloneHitParity);
+
+        CBossStageEx extra;
+        extra.m_pStage = &real;
+        extra.m_curPhase = 0;
+        extra.m_curImage = 128;
+        extra.m_curX = 192 * 16;
+        extra.m_curY = 80 * 16;
+        extra.m_bHitThisFrame = true;
+        extra.m_gengetsu = true;
+        extra.m_waveAmplitude = 4;
+        extra.DrawBoss();
+        assert(!extra.m_flash && extra.m_bHitThisFrame);
+        extra.m_waveAmplitude = 0;
+        for (int i = 0; i < 4; ++i) extra.DrawBoss();
+        assert(extra.m_flash && !extra.m_bHitThisFrame);
+        extra.m_bHitThisFrame = true;
+        extra.DrawBoss();
+        assert(!extra.m_flash && !extra.m_bHitThisFrame);
+        puts("Yuuka, clone and Extra hit consumption across redraws and skipped draws verified");
+    }
     CBossStage6 boss;
     boss.m_pStage=&real;
     boss.Initialize();

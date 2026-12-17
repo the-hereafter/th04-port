@@ -1,5 +1,6 @@
 #pragma once
-#include "BossStage2.h" // Shared TH04 explosion and gauge rendering
+#include "../PlayfieldPages.h"
+#include "Boss.h"
 
 namespace th5w {
 
@@ -35,8 +36,7 @@ class CBossStage6 : public CBoss
 	bool m_orb = false, m_hitParity = false, m_cloneHitParity = false, m_cloneHit = false;
 	bool m_finalPellets = true;
 	bool m_drawBombTiles = false;
-	// Four lines above and below the field on each GVRAM page.
-	unsigned char m_border[2][8][384]={};
+	CPlayfieldBorder m_border;
 	int m_bgState = 0, m_bgClock = 0, m_bgPattern = 120, m_bgSpeed = 16, m_checkerOffset = 0;
 	int m_checkerDrawOffset = 0; // Pre-update checker position for DrawBackground.
 	int m_bgDrawColor = 8;
@@ -70,6 +70,7 @@ class CBossStage6 : public CBoss
 	void AimShapes(int speed);
 	bool CheckerVisible() const;
 	void StepBackground();
+	void UpdateBorder();
 
 public:
 	void Initialize() override;
