@@ -6,6 +6,6 @@ class CPlayfieldShake {
 	unsigned int m_texture = 0;
 public:
 	~CPlayfieldShake();
-	void Draw(int left, int top, int dx, int dy);
+	void Draw(int left, int top, int dx, int dy, int scrollLine);
 };
 }

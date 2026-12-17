@@ -188,6 +188,15 @@ void Explosions::ApplyBigTone(int& tone) const
 
 void Explosions::Draw(CStageResource& res) const
 {
+	VisitSprites([&](int pat,int x,int y) {
+		if (pat==3) DrawPattern(res,pat,float(x*P),float(y*P),false);
+		else if (auto* image=res.m_patternArray.GetImagePtr(pat))
+			res.DrawStageObjectImage(image,float(x*P),float(y*P));
+	});
+}
+
+void Explosions::VisitSprites(const std::function<void(int,int,int)>& put) const
+{
 	// ReC98 th04/main/boss/explode.cpp:85-88,133-139 & th02/main/playfld.hpp:110-134
 	const auto draw = [&](const Ring& ring, int count, int pat) {
 		if (ring.age >= 32) return;
@@ -201,12 +210,11 @@ void Explosions::Draw(CStageResource& res) const
 			if (pat == 3) {
 				const int left = x, top = y - 16;
 				if (left < 0 || left > 384 || top < 0 || top > 336) continue;
-				DrawPattern(res, pat, float(x * P), float(y * P), false);
+				put(pat,x,y);
 			} else {
 				const int left = x + 32 - 8, top = y + 16 - 8;
 				if (left <= 16 || left >= 416 || top <= 0 || top >= 384) continue;
-				if (auto* image = res.m_patternArray.GetImagePtr(pat))
-					res.DrawStageObjectImage(image, float(x * P), float(y * P));
+				put(pat,x,y);
 			}
 		}
 	};

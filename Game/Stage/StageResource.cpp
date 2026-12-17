@@ -239,6 +239,14 @@ void CStageResource::LoadStageDataFiles()
 
 void CStageResource::InitSpecificImages()
 {
+	// Stage 6 retains the alpha masks for sprites crossing the shake border.
+	const auto upload8=[](C2DImage* image) {
+		if (StageIndex()==5) {
+			image->m_planeBits.resize(64);
+			for (int i=0;i<64;i++) image->m_planeBits[i]=image->GetDataPointer()[i*4+3];
+		}
+		image->UploadToTexture();
+	};
 	//generate a dot bullet image and dot bullet shadow image
 	//this image was obtained from screen shot of PC98 ver
 	unsigned char img[]={0,0,1,1,1,1,0,0,
@@ -258,7 +266,7 @@ void CStageResource::InitSpecificImages()
 				ptr[i*8*4+j*4]=ptr[i*8*4+j*4+1]=ptr[i*8*4+j*4+2]=ptr[i*8*4+j*4+3]=255;
 			else
 				ptr[i*8*4+j*4]=ptr[i*8*4+j*4+1]=ptr[i*8*4+j*4+2]=ptr[i*8*4+j*4+3]=0;
-	m_pImgDotBullet->UploadToTexture();
+	upload8(m_pImgDotBullet);
 
 	m_pImgDotBulletShadow=C2DImage::Create2DImage(8,8);
 	ptr=m_pImgDotBulletShadow->GetDataPointer();
@@ -268,7 +276,7 @@ void CStageResource::InitSpecificImages()
 				ptr[i*8*4+j*4]=ptr[i*8*4+j*4+1]=ptr[i*8*4+j*4+2]=ptr[i*8*4+j*4+3]=255;
 			else
 				ptr[i*8*4+j*4]=ptr[i*8*4+j*4+1]=ptr[i*8*4+j*4+2]=ptr[i*8*4+j*4+3]=0;
-	m_pImgDotBulletShadow->UploadToTexture();
+	upload8(m_pImgDotBulletShadow);
 
 	//generate spark images
 	//these bitmasks were obtained from data segment of main.exe
@@ -293,7 +301,7 @@ void CStageResource::InitSpecificImages()
 					ptr[0]=ptr[1]=ptr[2]=ptr[3]=0;
 				ptr+=4;
 			}
-		m_pImgSpark[i]->UploadToTexture();
+		upload8(m_pImgSpark[i]);
 	}
 
 	//generate number images (0..9 plus TH04 POINTNUM_TIMES & POINTNUM_TIMES_2 from pointnum.bmp)
@@ -402,7 +410,7 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 		const auto* pixels=data+offset+cel*stride;
 		// Slot 120 is the bomb star. Stage 6 shapes use mono masks through 127.
 		const int slot=m_patternArray.NImage();
-		const bool keepMask=(StageIndex()==3 || StageIndex()==5) && slot>=128;
+		const bool keepMask=(StageIndex()==3 && slot>=128) || (StageIndex()==5 && slot>=120);
 		if (keepMask) image->m_planeBits.resize(w*h);
 		const bool mono=slot==120 || (StageIndex()==5 && slot>=121 && slot<=127);
 		auto& colors=m_patternColors[slot];
@@ -427,7 +435,7 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 	}
 }
 
-C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette)
+C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette,bool keepIndices)
 {
 	if (!palette) palette=m_palette;
 	const auto file=ReadMember(name);
@@ -439,13 +447,16 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsig
 	const int layout=data[11],stride=plane*(layout==2?1:layout==1?5:4);
 	if (data[10]>(file.size-16)/stride) return nullptr;
 	auto* image=C2DImage::Create2DImage(w,h);
-	if (layout==1 && noAlpha) {
+	if (noAlpha && (layout==1 || (layout==0 && keepIndices))) {
 		// No-alpha puts ignore the mask but must skip it in the file.
-		const auto* colors=data+16+cel*stride+plane;
+		const auto* colors=data+16+cel*stride+(layout==1?plane:0);
+		// The stage 6 hit flash can set the red plane over the bomb CDG.
+		if (keepIndices) image->m_planeBits.resize(w*h);
 		auto* px=image->GetDataPointer();
 		for (int i=0;i<w*h;i++,px+=4) {
 			int index=0;
 			for (int p=0;p<4;p++) index|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
+			if (keepIndices) image->m_planeBits[i]=static_cast<unsigned char>(index);
 			memcpy(px,palette+index*3,3);
 			px[3]=255;
 		}
@@ -568,7 +579,7 @@ void CStageResource::ReloadBombBackdrop()
 	// for every entry, not just the temporary pink in slot 14.
 	unsigned char palette[48];
 	for (int c=0;c<48;c++) palette[c]=Palette4To8(m_palette[c]>>4);
-	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true,palette));
+	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true,palette,StageIndex()==5));
 #ifdef __EMSCRIPTEN__
 	RefreshSpriteAtlas();
 #endif
@@ -737,7 +748,7 @@ void CStageResource::InitImages()
 		return LoadSprite(name,0,true);
 	};
 
-	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true));
+	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true,nullptr,StageIndex()==5));
 	LoadSpriteBank(Marisa()?"KAO1.CD2":"KAO0.CD2",2,8);
 	LoadBossFaces();
 	m_spriteArray.SetImage(16,loadBackdropTransparent0(StageIndex()==3 && !Marisa()?"ST03BK2.CDG":backdrop));
@@ -1205,7 +1216,7 @@ void CStageResource::DrawDialogueFace(C2DImage* image,int x,int y)
 		0x0f);
 }
 void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,
-	unsigned char planeOrMask,const unsigned char* backdropIndices)
+	unsigned char planeOrMask,const std::function<int(int,int)>& backdropIndex)
 {
 	// ReC98 libs/master.lib/super_put_1plane.asm:54-91 (PLANE_PUT | GC_BI):
 	// ORs the selected PC-98 bitplanes onto underlying VRAM pixels wherever the sprite is opaque.
@@ -1257,8 +1268,8 @@ void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoor
 			// Foreground pixels can still override it (Bomb, other sprites).
 			const int bx=x0+px-m_pStage->m_playAreaUpperLeftX;
 			const int by=screenTopY-m_pStage->m_playAreaUpperLeftY;
-			const int base=(backdropIndices && unsigned(bx)<384 && unsigned(by)<368)
-				? backdropIndices[by*384+bx] : 0;
+			const int base=(backdropIndex && unsigned(bx)<384 && unsigned(by)<368)
+				? backdropIndex(bx,by) : 0;
 			int bestIdx=base, bestDist=0x7fffffff;
 			for (int n=0;n<16;n++) {
 				const int i=(base+n)&15;

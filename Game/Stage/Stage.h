@@ -87,6 +87,18 @@ friend struct PracticeTests;
 	int FinishFrame();
 	bool m_resumeAfterBossDialogue=false;
 	CPlayfieldShake m_playfieldShake;
+	// Retain only the two entrance sprites that exceed native tile erasure.
+	struct EntrancePage {
+		int frame=-3, left=0, top=0, width=0, height=0;
+		std::vector<unsigned char> pixels;
+	} m_entrancePages[2];
+	struct RetainedPixel { int x,y,color; };
+	std::vector<RetainedPixel> m_retainedPixels;
+	int m_previousScroll=0;
+	bool m_zapEnded=false;
+	void InvalidateTiles();
+	void PrepareEntrance();
+	void UpdateYuukaBorder(CBossStage6& boss);
 	int m_shakeFromFrame = -1, m_shakeUntilFrame = -1;
 	void StartPlayfieldShake(int frames) {
 		// ReC98 th04_main.asm:382,403 and th04/main/playfld.cpp:58-64:

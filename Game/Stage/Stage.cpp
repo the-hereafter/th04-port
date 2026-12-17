@@ -295,6 +295,10 @@ void CStage::Initialize()
 	m_bInCharaBombForItem=false;
 	m_bInBossBattle=false;
 	m_resumeAfterBossDialogue=false;
+	m_previousScroll=0;
+	m_zapEnded=false;
+	m_retainedPixels.clear();
+	for (auto& page:m_entrancePages) page.frame=-3;
 
 	m_nMiss=0;
 	m_nBomb=0;
@@ -1210,6 +1214,7 @@ int CStage::StepFrame(unsigned short liveInput)
 	// dialogue starts (including an odd frame when scroll speed already reached 0).
 	original::Frame(!m_bInBossBattle,m_curScore);
 	m_curFrame++;
+	InvalidateTiles();
 
 	CheckMidBoss();
 #ifdef TH04_DETAIL_AUDIT
@@ -1229,6 +1234,11 @@ int CStage::StepFrame(unsigned short liveInput)
 	m_pSparkEffect->Step();
 	if (m_bDebugInvuln && m_pChara && m_pChara->m_invulnerableTimeLeft < 100)
 		m_pChara->m_invulnerableTimeLeft = 255;
+	// dialog/shared.cpp:109-115,327-344. The defeat dialogue copies the
+	// displayed playfield to the back page before the new shots render.
+	m_pCharaBullet->m_copyDialogPage=m_pBoss && m_pBoss->GetCurPhase()==0xff &&
+		m_pBoss->GetCurPhaseFrame()==0 && CGame::GVar().m_playStage!=5;
+	if (m_pCharaBullet->m_copyDialogPage) m_pCharaBullet->SaveDialogShots();
 	m_pChara->Step();
 	m_pCharaBullet->Step();
 	m_pLaser->Step();
@@ -1293,6 +1303,7 @@ int CStage::FinishFrame()
 	// tone. Apply it here even on logical frames without a GL draw.
 	if (m_pBoss) m_pBoss->ApplyForegroundTone(m_curScrFade);
 	m_pEnemy->PrepareRender();
+	PrepareEntrance();
 	if (m_curScrFade!=100) m_pStageRes->m_holdDialoguePalette=false;
 #ifdef TH04_DETAIL_AUDIT
 	detail_audit::palette(5,int(m_curScrFade),m_pStageRes->m_palette);
@@ -1316,6 +1327,8 @@ int CStage::FinishFrame()
 	// the next draw, even though the frame-end clear timer is already 20.
 	m_pEnemyBullet->m_drawPelletsAsSprites =
 		m_pEnemyBullet->m_noEnemyBullet || m_pEnemyBullet->GetClearBulletTimeLeft()!=0;
+	if (m_pBoss && CGame::GVar().m_playStage==5)
+		UpdateYuukaBorder(*static_cast<CBossStage6*>(m_pBoss));
 	m_pLaser->FinishFrame();
 	m_pTextOverlay->Step();
 	m_pFloatingText->Step();
@@ -1376,6 +1389,15 @@ void CStage::Draw()
 	else
 		m_pBoss->DrawBackground();
 
+	for (const auto& p:m_retainedPixels) {
+		const auto* rgb=m_pStageRes->m_palette+p.color*3;
+		const float x=float(m_playAreaUpperLeftX+p.x),y=float(m_playAreaUpperLeftY+p.y);
+		CCommonFunctionGraphic::DrawRectangle(x,y,x,y,rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+	}
+	if (m_pCharaBullet->m_copyDialogPage && !m_pDialogue->IsRunning()) {
+		m_pCharaBullet->DrawBullets(m_pCharaBullet->m_dialogShots);
+		m_pDialogue->DrawBoxBackground(2);
+	}
 #ifdef TH04_DETAIL_AUDIT
 	detail_audit::layer=2;
 #endif
@@ -1457,7 +1479,11 @@ void CStage::Draw()
 		const int phase = m_curFrame;
 		const int dx = shake ? ((phase & 1) ? shake : -shake) : 0;
 		const int dy = (shake ? ((phase & 3) <= 1 ? -shake : shake) : 0) + dialogueShakeY;
-		m_playfieldShake.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, dx, dy);
+		// MAIN:6650-6654,6706-6708. The bomb CDG uses VRAM origin 0
+		// even while the stage keeps advancing its logical scroll.
+		const int scrollLine = m_bInCharaBomb && m_pChara->BombHidesBackground()
+			? 0 : m_pBackground->m_renderScrollLine;
+		m_playfieldShake.Draw(m_playAreaUpperLeftX, m_playAreaUpperLeftY, dx, dy, scrollLine);
 	}
 	// The unshaken TRAM border masks the shifted graphics. Keep the hidden
 	// tile rows until after the EGC copy so no black seams enter the field.
@@ -1471,7 +1497,7 @@ void CStage::Draw()
 	if (bombTone<=100) PlayAreaFade(float(displayTone));
 	// TRAM is not affected by the hardware palette (ReC98 th04_main.asm:420-423).
 	if (bombTone<=100) {
-		m_pTextOverlay->DrawDemoPlay();
+		m_pTextOverlay->DrawTextLayer();
 		m_pDialogue->DrawText();
 	}
 
@@ -1480,7 +1506,7 @@ void CStage::Draw()
 	// ReC98 th04_main.asm:420-423 applies PaletteTone to all GVRAM, HUD too.
 	if (bombTone>100) {
 		m_pStageRes->ApplyBombPaletteTone(bombTone);
-		m_pTextOverlay->DrawDemoPlay();
+		m_pTextOverlay->DrawTextLayer();
 		m_pDialogue->DrawText();
 	}
 

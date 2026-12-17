@@ -13,6 +13,7 @@ class CMidBossStage4 : public CMidBoss
 	int m_angle = 0;
 	int m_stackPasses = 1;
 
+	bool SpriteVisible() const;
 	void StartEncounter(bool second);
 	void Attack();
 	void CrossPlayfield();

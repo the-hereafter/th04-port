@@ -5,6 +5,7 @@
 #include "BossStage5.h" // Shared Yuuka sprite and charge-effect adapters
 #include "../Stage.h"
 #include "../Background/Background.h"
+#include "../Chara/Chara.h"
 #include "../CharaBullet/CharaBullet.h"
 #include "../../Game.h"
 #include "../../Practice/Practice.h"
@@ -47,6 +48,7 @@ void CBossStage6::Initialize()
 	m_safety = {};
 	m_explosions = {};
 	m_shapes = {};
+	for (auto& page:m_border) for (auto& row:page) std::fill_n(row,384,0);
 	m_bgState = m_bgClock = 0;
 	m_checkerOffset = m_checkerDrawOffset = 0; // First checker frame starts full top row + half bottom row.
 	m_bgPattern = 120;
@@ -889,6 +891,12 @@ void CBossStage6::StepBackground()
 	}
 }
 
+bool CBossStage6::CheckerVisible() const
+{
+	return !m_drawBombTiles && m_backgroundPhase >= 1 && m_backgroundPhase < 0xfe &&
+		(m_backgroundPhase != 1 || m_backgroundFrame >= 32);
+}
+
 void CBossStage6::DrawBoss()
 {
 	auto& res = *m_pStage->m_pStageRes;
@@ -907,12 +915,20 @@ void CBossStage6::DrawBoss()
 	const int sf = m_pStage->GetCurFrameCount();
 	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, pixel(m_curX) + 8 * P, pixel(m_curY) - 8 * P);
 	if (m_curImage) {
+		// MAIN:8208-8240 sets the red plane over the moving checkerboard.
+		// Entries 0 and 1 can both be black, but flash as 2 and 3 respectively.
+		const auto* bomb = m_pStage->m_bInCharaBomb && m_pStage->m_pChara->BombHidesBackground()
+			? m_pStage->m_pChara : nullptr;
+		const auto backdrop = [this, bomb](int x, int y) {
+			if (bomb) return bomb->BombBackdropIndex(x, y);
+			return CheckerVisible() ? 1 - ((x / 32 + (y + m_checkerDrawOffset) / 32) & 1) : 1;
+		};
 		const auto draw = [&](float x, float y, bool flash) {
 			for (int i = 0; i < 2; ++i) {
 				const float left = x + (i ? 32 : -16) * P, top = y - 32 * P;
 				if (!flash) th04boss::PutPattern(res, m_curImage + i, left, top);
 				else if (auto* img = res.m_patternArray.LoadedImage(m_curImage + i))
-					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02);
+					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02, backdrop);
 			}
 		};
 		// ReC98 th04_main.asm:8208: consume hit state and flip parity on render.
@@ -966,7 +982,24 @@ void CBossStage6::DrawBackground()
 	auto& res = *m_pStage->m_pStageRes;
 	const auto* palette = res.DisplayPalette();
 	const auto* blue = palette + 3;
-	const bool checker = m_backgroundPhase >= 1 && m_backgroundPhase < 0xfe && (m_backgroundPhase != 1 || m_backgroundFrame >= 32);
+	const bool checker = CheckerVisible();
+	if (m_curPhase==0xfe && m_curPhaseFrame==1) {
+		const int frame=m_pStage->GetCurFrameCount();
+		const bool up=(frame&3)<=1;
+		const int top=m_pStage->m_playAreaUpperLeftY+(up ? H : -4);
+		for (int row=0;row<4;row++) {
+			const auto& pixels=m_border[frame&1][row+(up ? 4 : 0)];
+			for (int x=0;x<W;) {
+				const int left=x;
+				const auto color=pixels[x++];
+				while (x<W && pixels[x]==color) ++x;
+				const auto* rgb=palette+color*3;
+				const int origin=m_pStage->m_playAreaUpperLeftX;
+				CCommonFunctionGraphic::DrawRectangle(float(origin+left),float(top+row),
+					float(origin+x-1),float(top+row),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+			}
+		}
+	}
 	res.ClearPlayArea(blue[0] / 255.f, blue[1] / 255.f, blue[2] / 255.f);
 	if (checker) {
 		for (int row = 0; row * 32 - m_checkerDrawOffset < H; ++row) {

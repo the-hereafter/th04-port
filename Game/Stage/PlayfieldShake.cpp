@@ -9,7 +9,7 @@ CPlayfieldShake::~CPlayfieldShake()
 	if (m_texture) glDeleteTextures(1, &m_texture);
 }
 
-void CPlayfieldShake::Draw(int left, int top, int dx, int dy)
+void CPlayfieldShake::Draw(int left, int top, int dx, int dy, int scrollLine)
 {
 	if (!dx && !dy) return;
 	// ReC98 th04/main/playfld.cpp:38-55,66-85: shift all graphics planes
@@ -48,11 +48,23 @@ void CPlayfieldShake::Draw(int left, int top, int dx, int dy)
 		// OpenGL's Y axis is the opposite of the PC-98's.
 		const int x0 = std::max(0, x), x1 = std::min(384, 384 + x);
 		const int y0 = std::max(0, -y), y1 = std::min(400, 400 - y);
+		// playfld.cpp:40-55 shifts physical VRAM rows 0..399, before the
+		// display wraps at scrollLine. The exposed rows inside the visible
+		// field retain their X-shifted pixels. GL numbers rows from below.
+		const auto strip = [&](int lo, int hi) {
+			if (lo>=hi) return;
+			glTexCoord2f(float(x0-x)/512, float(lo+y)/512); glVertex2f(float(left+x0), float(bottom+lo));
+			glTexCoord2f(float(x1-x)/512, float(lo+y)/512); glVertex2f(float(left+x1), float(bottom+lo));
+			glTexCoord2f(float(x1-x)/512, float(hi+y)/512); glVertex2f(float(left+x1), float(bottom+hi));
+			glTexCoord2f(float(x0-x)/512, float(hi+y)/512); glVertex2f(float(left+x0), float(bottom+hi));
+		};
 		glBegin(GL_QUADS);
-		glTexCoord2f(float(x0-x)/512, float(y0+y)/512); glVertex2f(float(left+x0), float(bottom+y0));
-		glTexCoord2f(float(x1-x)/512, float(y0+y)/512); glVertex2f(float(left+x1), float(bottom+y0));
-		glTexCoord2f(float(x1-x)/512, float(y1+y)/512); glVertex2f(float(left+x1), float(bottom+y1));
-		glTexCoord2f(float(x0-x)/512, float(y1+y)/512); glVertex2f(float(left+x0), float(bottom+y1));
+		if (y && scrollLine) {
+			strip(y0, std::min(y1, scrollLine-std::max(y, 0)));
+			strip(std::max(y0, scrollLine-std::min(y, 0)), y1);
+		} else {
+			strip(y0, y1);
+		}
 		glEnd();
 	};
 	if (dx) shift(dx, 0);

@@ -75,7 +75,11 @@ protected:
 
 protected:
 	void StepBullets();
-	void DrawBullets();
+	void DrawBullets(const CHARA_BULLET* bullets);
+	CHARA_BULLET m_dialogShots[CHARA_BULLET_N_RECORD];
+	bool m_copyDialogPage=false;
+	void SaveDialogShots();
+	static int DrawPattern(const CHARA_BULLET& shot);
 
 public:
 	CCharaBullet(CStage *pStage);

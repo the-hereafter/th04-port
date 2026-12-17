@@ -123,17 +123,20 @@ void CTextOverlay::DrawStageFadeOut()
 
 void CTextOverlay::StepStageNameBGMName()
 {
-	if (++m_stageNameBGMNameTimer>=DISSOLVE_END) SetMode(TEXT_OVERLAY_NONE);
+	// TH04 overlay.cpp:321-345,377-390 draws all 16 outgoing cels twice.
+	// Draw uses timer - 1, so timer 224 still draws cel 15 (frame 223).
+	if (++m_stageNameBGMNameTimer>DISSOLVE_END) SetMode(TEXT_OVERLAY_NONE);
 }
 
-void CTextOverlay::DrawStageNameBGMName()
+void CTextOverlay::DrawStageNameBGMName(bool textLayer)
 {
 	// overlay.cpp:310-365. Stage enter installs this routine for the next
 	// frame. The first dissolve cel lasts five calls, subsequent cels four.
 	const int frame=m_stageNameBGMNameTimer-1;
 	if (frame<0) return;
 	const int cel=frame<=32 ? 16+std::max(0,frame-1)/4 : frame>=DISSOLVE_OUT ? (frame-DISSOLVE_OUT)/2 : -1;
-	auto* mask=m_pStage->m_pStageRes->m_txtBBArray.GetImagePtr(cel);
+	if (textLayer ? (m_stageNameBGMNameTimer<25 || m_stageNameBGMNameTimer>=DISSOLVE_OUT) : cel<0) return;
+	auto* mask=textLayer ? nullptr : m_pStage->m_pStageRes->m_txtBBArray.GetImagePtr(cel);
 	const int dx=m_pStage->m_playAreaUpperLeftX-32,dy=m_pStage->m_playAreaUpperLeftY-16;
 	const auto dissolve=[&](int x,int y,int cells,bool yellow) {
 		if (!mask) return;
@@ -143,10 +146,6 @@ void CTextOverlay::DrawStageNameBGMName()
 		for (int i=0;i<cells;i++) mask->DrawColorScaled(float(x+dx-8+i*16),float(y+dy-8),
 			c[0]/255.f,c[1]/255.f,c[2]/255.f);
 	};
-	// TRAM glyph writes are visible one scanout before the associated
-	// back-page GVRAM dissolve. Leave the mask on its own clock.
-	const int textFrame=frame+1;
-	const bool show=textFrame>=25 && textFrame<DISSOLVE_OUT;
 	if (m_showStageTitle) {
 		const int stage=std::clamp(CGame::GVar().m_playStage,0,6);
 		const unsigned char numbered[]={0xbc,0xbd,0xaa,0xb0,0xae,2,static_cast<unsigned char>(0xa1+stage)};
@@ -155,26 +154,31 @@ void CTextOverlay::DrawStageNameBGMName()
 		const int cells=stage<5?7:11;
 		const int x=224-cells*8;
 		dissolve(x,176,cells,true);
-		if (show) CTh5ExtFont::DrawExtString(stage<5?numbered:stage==5?final:extra,cells,x+dx,176+dy,1,1,0);
+		if (textLayer) CTh5ExtFont::DrawExtString(stage<5?numbered:stage==5?final:extra,cells,x+dx,176+dy,1,1,0);
 		const int len=int(strlen(m_stageName));
 		const int titleX=224-len*4;
 		dissolve(titleX,208,(len+1)/2,false);
-		if (show) CPC98Font::DrawString(m_stageName,len,titleX+dx,208+dy,1,1,1);
+		if (textLayer) CPC98Font::DrawString(m_stageName,len,titleX+dx,208+dy,1,1,1);
 	}
 	if (*m_bgmName) {
 		const int len=int(strlen(m_bgmName));
 		const int x=(51-len)*8;
 		dissolve(x-24,368,1,true);
 		dissolve(x,368,(len+1)/2,false);
-		if (show) {
+		if (textLayer) {
 			CTh5ExtFont::DrawExtChar(3,x-24+dx,368+dy,1,1,0);
 			CPC98Font::DrawString(m_bgmName,len,x+dx,368+dy,1,1,1);
 		}
 	}
 }
 
-void CTextOverlay::DrawDemoPlay()
+void CTextOverlay::DrawTextLayer()
 {
+	// overlay.cpp:243-246,269-297. TRAM stays above GVRAM palette
+	// changes and shake. Its writes lead the back-page mask by one scanout.
+	if (m_curMode==TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME && !m_pStage->BrowserDialogue())
+		DrawStageNameBGMName(true);
+
 	// ReC98 th04/main/hud/overlay.cpp:145-162 & dialog/shared.cpp:257:
 	// DEMO PLAY is written once to TRAM with hardware TX_BLINK at frame 72,
 	// and permanently erased when dialogue finishes (overlay_wipe).
@@ -203,7 +207,7 @@ void CTextOverlay::Draw()
 	if (m_pStage->BrowserDialogue()) return;
 	switch (m_curMode) {
 	case TEXT_OVERLAY_STAGE_FADE_IN: DrawStageFadeIn(); break;
-	case TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME: DrawStageNameBGMName(); break;
+	case TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME: DrawStageNameBGMName(false); break;
 	case TEXT_OVERLAY_STAGE_FADE_OUT: DrawStageFadeOut(); break;
 	}
 }

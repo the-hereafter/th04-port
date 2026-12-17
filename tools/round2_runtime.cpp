@@ -16,10 +16,13 @@
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
 #include "Game/Stage/Enemy/Enemy.h"
+#include "Game/Stage/SparkEffect/SparkEffect.h"
 #include "Game/Stage/PopupNumber/PopupNumber.h"
+#include "Game/Stage/Chara/Chara.h"
 #include "Game/Stage/CharaBullet/CharaBullet.h"
 #include "Game/Stage/Boss/BossStage3.h"
 #include "Game/Stage/FloatingText/FloatingText.h"
+#include "Game/Stage/TextOverlay/TextOverlay.h"
 #include "Game/Stage/Boss/BossStage4.h"
 #include "Game/Stage/EnemyBullet/EnemyBullet.h"
 #include "Game/Stage/Boss/BossStage6.h"
@@ -49,12 +52,16 @@ struct PracticeTests {
         CCharaBullet shots(&s);
         auto& shot=shots.m_bullets[0];
         shot.flag=1; shot.imgIdx=28; shot.curX=shot.curY=512;
+        shots.SaveDialogShots();
         shots.ConvertToHitRecord(0);
+        assert(CCharaBullet::DrawPattern(shots.m_dialogShots[0])==28);
+        assert(CCharaBullet::DrawPattern(shot)==40);
         for(int i=0;i<=16;++i){
             assert(shot.flag==2+i && shot.imgIdx==40+i/4);
             shots.StepBullets();
         }
-        assert(shot.flag==0);
+        assert(shot.flag==0 && CCharaBullet::DrawPattern(shot)==-1);
+        assert(CCharaBullet::DrawPattern(shots.m_dialogShots[0])==28);
         puts("popup render list and shot hit animation verified");
     }
     s.m_bContinueScr=false;
@@ -100,6 +107,27 @@ struct PracticeTests {
     v.OnBeginGame();
     CStage real;
     real.Initialize();
+    {
+        // A spark crossing the first 16x8 half-tile only clears that
+        // half on the page that was displayed two bodies earlier.
+        auto& page=real.m_entrancePages[0];
+        page.frame=0; page.left=128; page.top=64;
+        page.width=32; page.height=16;
+        page.pixels.assign(32*16,7);
+        auto& spark=real.m_pSparkEffect->m_spark[0];
+        spark.flag=1; spark.lastX=136*16; spark.lastY=68*16;
+        real.m_curFrame=1;
+        real.InvalidateTiles();
+        assert(page.pixels[0]==7);
+        real.m_curFrame=2;
+        real.InvalidateTiles();
+        assert(page.pixels[0]==0xff && page.pixels[15]==0xff);
+        assert(page.pixels[16]==7 && page.pixels[8*32]==7);
+        real.m_curFrame=-1;
+        spark.flag=0;
+        page={};
+        puts("two-page sprite erasure verified");
+    }
     ENEMY e{};
     unsigned char loop[769]{};
     for(int i=0;i<768;i+=3){loop[i]=0x81;loop[i+2]=255;}
@@ -186,6 +214,29 @@ struct PracticeTests {
         pixel(ox+1,oy+14,0,0);
         pixel(ox+1,oy+15,255,0);
         pixel(ox+4,oy+16,255,0);
+        // A VRAM origin of 296 puts the physical page boundary at
+        // screen row 104 (playfield row 88). EGC leaves exposed rows intact.
+        for (int dy : {-2,2}) {
+            const int edge=dy<0 ? 87 : 88;
+            glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+            res.DrawGrcgLine(8,edge,12,edge,red);
+            res.DrawGrcgLine(8,110,12,110,red);
+            real.m_playfieldShake.Draw(ox,oy,0,dy,296);
+            pixel(ox+10,oy+edge,255,0);
+            pixel(ox+10,oy+edge+dy,255,0);
+            pixel(ox+10,oy+110,0,0);
+            pixel(ox+10,oy+110+dy,255,0);
+        }
+    }
+    {
+        CTextOverlay title(&real);
+        for (bool boss : {false,true}) {
+            title.SetMode(TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME,nullptr,boss ? "Test" : nullptr);
+            for (int i=0;i<224;++i) title.Step();
+            assert(title.m_curMode==TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME);
+            title.Step();
+            assert(title.m_curMode==TEXT_OVERLAY_NONE);
+        }
     }
     glClearColor(0,0,1,1);glClear(GL_COLOR_BUFFER_BIT);
     auto* img=C2DImage::Create2DImage(32,1);
@@ -201,10 +252,27 @@ struct PracticeTests {
     pixel(real.m_playAreaUpperLeftX+80,real.m_playAreaUpperLeftY+90,255,255);
     glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
     res.m_palette[6]=0;
-    std::vector<unsigned char> backdrop(384*368,2);
-    res.DrawStageObjectImagePlaneOR(img,80*16,90*16,9,backdrop.data());
+    res.DrawStageObjectImagePlaneOR(img,80*16,90*16,9,[](int,int){ return 2; });
+    pixel(real.m_playAreaUpperLeftX+80,real.m_playAreaUpperLeftY+90,255,255);
+    // Yuuka's red flash crosses a boundary between two identical blacks.
+    glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+    res.m_palette[6]=255;
+    res.m_palette[5]=0;
+    res.DrawStageObjectImagePlaneOR(img,80*16,90*16,2,[](int x,int y){ return x>=80 && y==90; });
+    pixel(real.m_playAreaUpperLeftX+79,real.m_playAreaUpperLeftY+90,255,0);
     pixel(real.m_playAreaUpperLeftX+80,real.m_playAreaUpperLeftY+90,255,255);
     img->Destroy();
+    {
+        // Reimu A, stage 6 frame 12489. The flash at screen (249,119)
+        // covers index 1 from BB0.CDG. Check both the row origin and the fill.
+        const int stage=v.m_playStage;
+        v.m_playStage=5;
+        res.ReloadBombBackdrop();
+        assert(real.m_pChara->BombBackdropIndex(217,103)==1);
+        assert(real.m_pChara->BombBackdropIndex(217,39)==15);
+        v.m_playStage=stage;
+        res.ReloadBombBackdrop();
+    }
     CDialogue& dlg=*real.m_pDialogue;
     dlg.m_bRunning=true;
     dlg.m_dialogBGFadeTimer=36;

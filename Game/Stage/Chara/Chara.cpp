@@ -587,6 +587,18 @@ void CChara::StepBomb()
 	}
 }
 
+// MAIN:6454,6526 puts slot 0 at (32,56), 40 rows below the playfield top.
+static constexpr int BombBackdropTop=40;
+
+int CChara::BombBackdropIndex(int x,int y) const
+{
+	const auto* image=m_pStage->m_pStageRes->m_spriteArray.LoadedImage(0);
+	y-=BombBackdropTop;
+	if (image && !image->m_planeBits.empty() && x>=0 && x<image->m_width && y>=0 && y<image->m_height)
+		return image->m_planeBits[(image->m_height-1-y)*image->m_width+x];
+	return CGame::GVar().m_playChara==1 ? 1 : 15;
+}
+
 void CChara::DrawBomb()
 {
 	const int frame=m_bombDrawFrame;
@@ -609,7 +621,7 @@ void CChara::DrawBomb()
 		const auto backing=color(marisa?1:15);
 		res.ClearPlayArea(backing[0],backing[1],backing[2]);
 		if (auto* backdrop=res.m_spriteArray.LoadedImage(0))
-			backdrop->Draw(float(stage.m_playAreaUpperLeftX),float(stage.m_playAreaUpperLeftY+40),1,1,false);
+			backdrop->Draw(float(stage.m_playAreaUpperLeftX),float(stage.m_playAreaUpperLeftY+BombBackdropTop),1,1,false);
 		const auto tint=color(marisa?8:14);
 		if (auto* sprite=res.m_patternArray.LoadedImage(120)) {
 			for (const auto& star:m_bombStars) res.DrawStageObjectImageColorScaled(sprite,

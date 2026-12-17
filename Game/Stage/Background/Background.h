@@ -25,6 +25,7 @@ protected:
 	int m_curPos;
 	// Position displayed for the current body, before its end-of-frame scroll.
 	int m_renderPos;
+	int m_renderScrollLine;
 	int m_curSpeed;
 	int m_curDeltaPixel;
 	unsigned char m_scrollFraction;

@@ -112,6 +112,17 @@ void CGatherEffect::Step()
 	}
 }
 
+bool CGatherEffect::Point(const GATHER_EFFECT& effect,int dot,int& x,int& y)
+{
+	const int angle=(int(effect.baseAngle)+dot*256/effect.nDots)&255;
+	x=int(effect.curX)+original::math::X(angle,int(effect.radius));
+	y=int(effect.curY)+original::math::Y(angle,int(effect.radius));
+	if (x<=-4*16 || x>=(384+4)*16 || y<=-4*16 || y>=(368+4)*16) return false;
+	x>>=4;
+	y>>=4;
+	return true;
+}
+
 void CGatherEffect::Draw()
 {
 	for (int i=0;i<GATHER_EFFECT_N_RECORD;i++)
@@ -120,14 +131,9 @@ void CGatherEffect::Draw()
 			continue;
 		for (int j=0;j<m_gather[i].nDots;j++)
 		{
-			const int angle=(int(m_gather[i].baseAngle)+j*256/m_gather[i].nDots)&255;
-			const int x=int(m_gather[i].curX)+original::math::X(angle,int(m_gather[i].radius));
-			const int y=int(m_gather[i].curY)+original::math::Y(angle,int(m_gather[i].radius));
-			// vector2_at and the sprite conversion both use integer Q12.4,
-			// with arithmetic shifts, not floating-point sin/cos or filtering.
-			const float drawX=float((x>>4)*16), drawY=float((y>>4)*16);
-			if (x<=-4*16 || x>=(384+4)*16 || y<=-4*16 || y>=(368+4)*16) continue;
-			//image of gather effect is a solid circle which.which is the same as dot bullet without shadow
+			int x,y;
+			if (!Point(m_gather[i],j,x,y)) continue;
+			const float drawX=float(x*16),drawY=float(y*16);
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBullet,drawX,
 													  drawY,m_gather[i].colorR,m_gather[i].colorG,m_gather[i].colorB);
 		}

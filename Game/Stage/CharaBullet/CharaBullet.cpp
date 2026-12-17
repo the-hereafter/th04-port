@@ -251,7 +251,7 @@ void CCharaBullet::StepBullets()
 void CCharaBullet::Draw()
 {
 	DrawLaser();
-	DrawBullets();
+	DrawBullets(m_bullets);
 }
 
 void CCharaBullet::DrawLaser()
@@ -269,13 +269,24 @@ void CCharaBullet::DrawLaser()
 			rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,true,1.0f);
 }
 
-void CCharaBullet::DrawBullets()
+void CCharaBullet::SaveDialogShots()
+{
+	std::copy_n(m_bullets,CHARA_BULLET_N_RECORD,m_dialogShots);
+}
+
+int CCharaBullet::DrawPattern(const CHARA_BULLET& shot)
+{
+	if (shot.flag==FREE || shot.flag>=REMOVE) return -1;
+	return shot.imgIdx+(shot.flag==ALIVE ? (shot.age&1) : 0);
+}
+
+void CCharaBullet::DrawBullets(const CHARA_BULLET* bullets)
 {
 	auto& res=*m_pStage->m_pStageRes;
 	for (int i=CHARA_BULLET_N_RECORD-1;i>=0;i--) {
-		const auto& shot=m_bullets[i];
-		if (shot.flag==FREE || shot.flag>=REMOVE) continue;
-		const int pat=shot.imgIdx+(shot.flag==ALIVE ? (shot.age&1) : 0);
+		const auto& shot=bullets[i];
+		const int pat=DrawPattern(shot);
+		if (pat<0) continue;
 		// ReC98 th04_main.asm:7073-7091: integer pixel coordinates via arithmetic right shift.
 		const float drawX=float((int(shot.curX)>>4)*16);
 		const float drawY=float((int(shot.curY)>>4)*16);

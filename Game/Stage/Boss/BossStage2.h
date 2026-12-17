@@ -1,6 +1,7 @@
 #pragma once
 #include "Boss.h"
 #include <array>
+#include <functional>
 
 namespace th5w{
 
@@ -24,6 +25,7 @@ public:
 	void Step();
 	void ApplyBigTone(int& tone) const;
 	void Draw(CStageResource& res) const;
+	void VisitSprites(const std::function<void(int,int,int)>& put) const;
 	static void DrawMidboss(CStageResource& res, int frame, int pat, float x, float y, int baseAngle = 0);
 };
 }

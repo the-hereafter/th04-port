@@ -43,6 +43,7 @@ public:
 						  float velX=0.0f,float velY=0.0f);
 	void Initialize();
 	void Step();
+	static bool Point(const GATHER_EFFECT& effect,int dot,int& x,int& y);
 	void Draw();
 public:
 	CGatherEffect(CStage *pStage);

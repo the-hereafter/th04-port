@@ -35,6 +35,8 @@ class CBossStage6 : public CBoss
 	bool m_orb = false, m_hitParity = false, m_cloneHitParity = false, m_cloneHit = false;
 	bool m_finalPellets = true;
 	bool m_drawBombTiles = false;
+	// Four lines above and below the field on each GVRAM page.
+	unsigned char m_border[2][8][384]={};
 	int m_bgState = 0, m_bgClock = 0, m_bgPattern = 120, m_bgSpeed = 16, m_checkerOffset = 0;
 	int m_checkerDrawOffset = 0; // Pre-update checker position for DrawBackground.
 	int m_bgDrawColor = 8;
@@ -66,6 +68,7 @@ class CBossStage6 : public CBoss
 	void StepSafetyCircle();
 	void ResetShapes(int angle, int speed, int angleRange = 0);
 	void AimShapes(int speed);
+	bool CheckerVisible() const;
 	void StepBackground();
 
 public:

@@ -30,10 +30,10 @@ protected:
 	void StepStageFadeIn();
 	void DrawStageFadeIn();
 	void StepStageNameBGMName();
-	void DrawStageNameBGMName();
+	void DrawStageNameBGMName(bool textLayer);
 	void StepStageFadeOut();
 	void DrawStageFadeOut();
-	void DrawDemoPlay();
+	void DrawTextLayer();
 	bool m_showStageTitle=false;
 	bool m_demoLabelActive=false;
 

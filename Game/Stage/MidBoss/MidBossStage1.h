@@ -8,7 +8,6 @@ class CMidBossStage1 : public CMidBoss
 protected:
 	bool m_bHitThisFrame;
 	unsigned char m_phase3ShootAngle;
-	int m_bottomImage;
 
 protected:
 	void Phase0();

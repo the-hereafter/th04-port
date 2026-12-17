@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 #include "../../gameLib/Graphic/2DImageArray.h"
@@ -86,6 +87,9 @@ public:
 	void InitTranslation();
 	void AppendStagePatterns(const char* name);
 	void RefreshPatternColors();
+	const std::vector<unsigned char>& PatternIndices(unsigned char slot) const {
+		return m_patternColors[slot].indices;
+	}
 	void ClearStagePatterns();
 	void ReleaseDialoguePatterns();
 	void ClearStageSprites();
@@ -125,7 +129,7 @@ private:
 	unsigned char m_safeScrollSpeeds[256]{};
 	unsigned char m_safeMap[32*320]{};
 	void LoadPatterns(const char* name,int limit,bool applyPalette);
-	C2DImage* LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette=nullptr);
+	C2DImage* LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette=nullptr,bool keepIndices=false);
 	void LoadSpriteBank(const char* name,int first,int end);
 
 public:
@@ -140,7 +144,7 @@ public:
 	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawDialogueFace(C2DImage* image,int x,int y);
 	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask,
-		const unsigned char* backdropIndices=nullptr);
+		const std::function<int(int,int)>& backdropIndex={});
 	void ClearPlayArea(float colorR,float colorG,float colorB);
 	void DrawCircle(float gameCoordX,float gameCoordY,float radius,
 					float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);

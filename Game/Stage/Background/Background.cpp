@@ -11,6 +11,9 @@ namespace {
 // first mod4==0 advances empty cel 0 immediately, hence the minus 4.
 constexpr int CARPET_LIGHTING_START=1664;
 constexpr int CARPET_LIGHTING_END=CARPET_LIGHTING_START+2*8*4-4;
+// stage5_render rolls over all 400 VRAM rows. A boss shake can expose
+// four rows behind either edge of the 368-line TRAM window.
+constexpr int STAR_PAD=4, STAR_ROWS=368+2*STAR_PAD;
 // ReC98 th04_main.asm: CARPET_TILE_IMAGE_VOS, converted from VRAM offsets
 // with the same x*25+y mapping as the MAP loader below (25 tiles per column).
 constexpr unsigned char CARPET_TILE_INDICES[3][24]={
@@ -88,7 +91,7 @@ void CBackground::Initialize()
 	}
 	m_curDeltaPixel=0;
 	m_scrollFraction=0;
-	m_scrollLine=m_previousTileRow=m_tileRowInSection=0;
+	m_renderScrollLine=m_scrollLine=m_previousTileRow=m_tileRowInSection=0;
 	m_speedCursor=4;
 	m_bDraw=true;
 	m_bForceDraw=false;
@@ -98,11 +101,11 @@ void CBackground::Initialize()
 	const int starY[3]={320,40,190}; // th04_main.asm's stage initialization.
 	for (int i=0;i<3;i++) m_stage5StarY[i]=starY[i]<<4;
 	if (CGame::GVar().m_playStage==4 && m_pStage->m_pStageRes->m_hasStage5StarMask) {
-		m_stage5StarPixels.assign(384*368*4,0);
+		m_stage5StarPixels.assign(384*STAR_ROWS*4,0);
 		if (!m_stage5StarComposite) {
-			m_stage5StarComposite=C2DImage::Create2DImage(384,368);
-			memset(m_stage5StarComposite->GetDataPointer(),0,384*368*4);
-			// C2DImage allocates a 512x512 POT texture, retaining 384x368 UVs.
+			m_stage5StarComposite=C2DImage::Create2DImage(384,STAR_ROWS);
+			memset(m_stage5StarComposite->GetDataPointer(),0,m_stage5StarPixels.size());
+			// C2DImage allocates a 512x512 POT texture, retaining the image UVs.
 			m_stage5StarComposite->UploadToTexture();
 		}
 	}
@@ -268,6 +271,7 @@ void CBackground::Step()
 	// sub_AB88 renders body f with the old scroll_line; sub_CCD6 then
 	// advances gameplay scroll for body f+1. Draw may run after this Step.
 	m_renderPos=m_curPos;
+	m_renderScrollLine=m_scrollLine;
 	UpdateStage4CarpetLighting();
 	if (CGame::GVar().m_playStage==4) {
 		const bool bossBackdrop=m_pStage->m_pBoss!=NULL &&
@@ -452,7 +456,7 @@ void CBackground::DrawStage5Stars(const C2DImage* backdrop, int baseRow, int yOf
 	const auto& res=*m_pStage->m_pStageRes;
 	if (!m_stage5StarComposite || !res.m_hasStage5StarMask) return;
 	if (backdrop ? backdrop->m_planeBits.empty() : res.m_stage5TileIndices.empty()) return;
-	constexpr int starW=96,starH=80,playW=384,playH=368;
+	constexpr int starW=96,starH=80,playW=384;
 	constexpr int margin=(playW-starW*3)/6,stride=margin*2+starW;
 	std::fill(m_stage5StarPixels.begin(),m_stage5StarPixels.end(),0);
 	for (int s=0;s<3;s++) {
@@ -465,9 +469,10 @@ void CBackground::DrawStage5Stars(const C2DImage* backdrop, int baseRow, int yOf
 			const int localTop=top-16+wrapOffset;
 			for (int sy=0;sy<starH;sy++) {
 				const int py=localTop+sy;
-				if (py<0 || py>=playH) continue;
+				if (py < -STAR_PAD || py >= STAR_ROWS-STAR_PAD) continue;
 				// Invert the tile quads using the same pre-scroll baseRow/yOff.
 				const int tileY=py+16-yOff;
+				if (!backdrop && tileY<0) continue;
 				const int mapRow=baseRow+24-tileY/16;
 				const int pixelY=15-tileY%16; // CMPNFile's bottom-up rows.
 				for (int sx=0;sx<starW;sx++) {
@@ -486,7 +491,7 @@ void CBackground::DrawStage5Stars(const C2DImage* backdrop, int baseRow, int yOf
 						const int tile=m_mapTileIdxArray[mapRow*24+px/16];
 						idx=res.m_stage5TileIndices[tile*256+pixelY*16+px%16];
 					}
-					auto* out=m_stage5StarPixels.data()+((playH-1-py)*playW+px)*4;
+					auto* out=m_stage5StarPixels.data()+((STAR_ROWS-1-STAR_PAD-py)*playW+px)*4;
 					memcpy(out,res.m_palette+((idx|8)*3),3);
 					out[3]=255;
 				}
@@ -495,10 +500,10 @@ void CBackground::DrawStage5Stars(const C2DImage* backdrop, int baseRow, int yOf
 	}
 	glBindTexture(GL_TEXTURE_2D,m_stage5StarComposite->GetTexID());
 	// Packed rows are 384 pixels, not the backing texture's POT width 512.
-	glTexSubImage2D(GL_TEXTURE_2D,0,0,0,playW,playH,GL_RGBA,GL_UNSIGNED_BYTE,
+	glTexSubImage2D(GL_TEXTURE_2D,0,0,0,playW,STAR_ROWS,GL_RGBA,GL_UNSIGNED_BYTE,
 		m_stage5StarPixels.data());
 	m_stage5StarComposite->Draw(float(m_pStage->m_playAreaUpperLeftX),
-		float(m_pStage->m_playAreaUpperLeftY));
+		float(m_pStage->m_playAreaUpperLeftY-STAR_PAD));
 }
 
 void CBackground::SnapshotPreActor()

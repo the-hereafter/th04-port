@@ -1088,7 +1088,7 @@ void CBossStage4::DrawBoss()
 			// ReC98 th04_main.asm:9917-9933: super_put_1plane(PLANE_PUT | GC_BI) sets B+I bitplanes (0x09).
 			if (auto* image = res.m_patternArray.LoadedImage(m_curImage))
 				res.DrawStageObjectImagePlaneOR(image, snap(m_lastX), snap(m_lastY), 0x09,
-					m_backdropIndices.empty() ? nullptr : m_backdropIndices.data());
+					[this](int x, int y) { return m_backdropIndices.empty() ? 0 : m_backdropIndices[y * 384 + x]; });
 		}
 		const int pat = m_reimu && m_curImage == 136 ? 136 + (frame & 15) / 4 : m_curImage;
 		DrawPattern(pat, snap(m_curX), snap(m_curY), m_bHitThisFrame);

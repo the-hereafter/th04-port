@@ -12,7 +12,6 @@ CMidBossStage1::CMidBossStage1(void)
 {
 	m_bHitThisFrame=false;
 	m_phase3ShootAngle=1;
-	m_bottomImage=146;
 }
 
 CMidBossStage1::~CMidBossStage1(void)
@@ -29,7 +28,6 @@ void CMidBossStage1::Initialize()
 	m_velY=-16.0f; // -1 px/frame ascending in phase 0
 	m_curHP=800;   // TH04 HP 800, HUD denominator 620
 	m_curImage=136;
-	m_bottomImage=146;
 	m_curPhase=0;
 	m_curPhaseFrame=0;
 	m_phase3ShootAngle=1;
@@ -104,7 +102,6 @@ void CMidBossStage1::Phase2()
 	int pair = m_curPhaseFrame / 8;
 	if (pair > 3) pair = 3;
 	m_curImage = 140 + pair * 2;
-	m_bottomImage = m_curImage + 1;
 	GetDamageAndPlaySoundWhenHit(24.0f*16.0f,16.0f*16.0f,10);
 	if (m_curPhaseFrame>=25)
 	{
@@ -112,7 +109,6 @@ void CMidBossStage1::Phase2()
 		m_curPhaseFrame=0;
 		// ReC98 th04_main.asm:10450-10466,1544-1549: transition immediately renders Phase 3 frame-indexed top cel.
 		m_curImage = 147 + ((m_pStage->GetCurFrameCount() >> 3) % 5);
-		m_bottomImage=146;
 		m_phase3ShootAngle=1;
 	}
 }
@@ -123,7 +119,6 @@ void CMidBossStage1::Phase3()
 	m_lastY=m_curY;
 	m_curY+=m_velY;
 	m_curImage = 147 + ((m_pStage->GetCurFrameCount() >> 3) % 5);
-	m_bottomImage = 146;
 
 	const int scrollSpd = m_pStage->m_pBackground->GetCurScrollSpeed();
 	if (scrollSpd <= 2)
@@ -222,7 +217,10 @@ void CMidBossStage1::Draw()
 	else if (m_curPhase == 2 || m_curPhase == 3)
 	{
 		C2DImage *pTop=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_curImage);
-		C2DImage *pBot=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bottomImage);
+		// MAIN:1507-1526 uses sprite + 1 even on the first phase 2 draw
+		// immediately after 10415-10421. Phase 3 uses a fixed lower cel.
+		const int bottomImage=m_curPhase==2 ? m_curImage+1 : 146;
+		C2DImage *pBot=m_pStage->m_pStageRes->m_patternArray.GetImagePtr(bottomImage);
 		if (pTop)
 		{
 			if (m_bHitThisFrame)

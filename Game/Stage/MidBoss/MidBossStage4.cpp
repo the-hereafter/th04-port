@@ -19,6 +19,7 @@ CMidBossStage4::~CMidBossStage4(void) = default;
 
 void CMidBossStage4::Initialize()
 {
+	m_hit = false;
 	m_stackPasses = 1; // byte_22B9E is initialized to 1, not zero.
 	StartEncounter(m_pStage->GetCurFrameCount() >= 5600);
 }
@@ -44,7 +45,6 @@ void CMidBossStage4::StartEncounter(bool second)
 	m_curImage = m_curPhase = m_curPhaseFrame = 0;
 	if (!second) m_lastDrawnHP = 0;
 	m_mode = m_pass = m_angle = 0;
-	m_hit = false;
 }
 
 void CMidBossStage4::Attack()
@@ -212,8 +212,11 @@ int CMidBossStage4::Step()
 	m_pStage->m_bHomingEnemyExist = true;
 	m_pStage->m_homingEnemyX = m_curX;
 	m_pStage->m_homingEnemyY = m_curY;
+	// MAIN:12363-12368,12426-12446 keeps the last hit through defeat
+	// and rearm. midboss.hpp:69-76 consumes it only on a visible sprite.
+	// Retire the previous draw here so paused redraws stay identical.
+	if (m_curPhase<=2 && SpriteVisible()) m_hit = false;
 	++m_curPhaseFrame;
-	m_hit = false;
 	m_pStage->m_pEnemy->m_noAddEnemy = true;
 	if (m_curPhase == 0xfe) {
 		if (m_curPhaseFrame % 16 == 0 && ++m_curImage == 12) {
@@ -243,7 +246,7 @@ int CMidBossStage4::Step()
 		else Attack();
 		const bool escaped = m_curX <= 0 || m_curX >= Sp(384) || m_curY >= Sp(368);
 		const int damage = GetDamageAndPlaySoundWhenHit(Sp(24), Sp(24), 4);
-		m_hit = damage != 0;
+		if (damage) m_hit = true;
 		m_curHP -= damage;
 		if (m_curHP <= 0) Defeat();
 		else if (escaped) m_curPhase = 0xff;
@@ -252,13 +255,16 @@ int CMidBossStage4::Step()
 	return 0;
 }
 
+bool CMidBossStage4::SpriteVisible() const
+{
+	// ReC98 th04/main/midboss/m4.cpp:24-28 clips before testing damage.
+	return m_curY > 0 && m_curY < Sp(368) && m_curX > Sp(-32) && m_curX < Sp(416);
+}
+
 void CMidBossStage4::Draw()
 {
 	const float drawX=float((int(m_curX)>>4)*16), drawY=float((int(m_curY)>>4)*16);
-	if (m_curPhase == 0xff) return;
-	// ReC98 th04/main/midboss/m4.cpp:24-28: playfield_clip_point_yx_small_roll(cur, 64, 64)
-	// clips the whole 64x64 sprite when center Y <= 0 or outside playfield margins.
-	if (m_curY <= 0 || m_curY >= Sp(368) || m_curX <= Sp(-32) || m_curX >= Sp(416)) return;
+	if (m_curPhase == 0xff || !SpriteVisible()) return;
 	// ReC98 th04/main/midboss/m4.cpp:37-38 calls the shared sixteen-cel
 	// defeat renderer, not a single kill cel at the actor center.
 	if (m_curPhase == 0xfe) { DrawExplode(); return; }
