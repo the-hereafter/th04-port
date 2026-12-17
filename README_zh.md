@@ -6,7 +6,11 @@
 
 从标题菜单的 **Practice** 可以直接练习指定难度和首领阶段，**Replay** 可以从录像中的指定关卡开始播放。游戏提供日语、英语、简体中文和繁体中文。进入 **Option** 后，在第一页的 **Language** 切换语言。
 
-本文介绍主线 `main`。[Classic 分支](https://github.com/the-hereafter/th04-port/tree/classic) 以尽量还原原版 TH04 为目标，也可作为后续开发的参考。想玩这个版本可以下载 [Classic Windows x64 试玩包](https://github.com/the-hereafter/th04-port/releases/tag/win64-29f4ecf)。
+本文介绍主线 `main`。
+
+[Classic 分支](https://github.com/the-hereafter/th04-port/tree/classic)参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。Classic 的移植代码经过两轮重构，可供后续开发参考。Classic 试玩包不含下文介绍的多语言选项和 Windows 快照存档功能。
+
+[下载 Classic Windows x64 试玩包（ZIP）](https://github.com/the-hereafter/th04-port/releases/download/win64-600a0ac/th04-port-win64-600a0ac.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-600a0ac)
 
 ## 运行
 

@@ -6,7 +6,11 @@ A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web brow
 
 Choose **Practice** on the title screen to start at a specific difficulty and boss phase, or **Replay** to watch a recorded stage. Select **Language** on the first **Option** page for Japanese, English, Simplified Chinese or Traditional Chinese.
 
-This guide covers `main`. The [Classic branch](https://github.com/the-hereafter/th04-port/tree/classic) aims to reproduce the original TH04 as closely as possible and serves as a reference for development. To play that version, download the [Classic Windows x64 build](https://github.com/the-hereafter/th04-port/releases/tag/win64-29f4ecf).
+This guide covers `main`.
+
+The [Classic branch](https://github.com/the-hereafter/th04-port/tree/classic) uses the TH04 disassembly and reconstructed source code from [ReC98](https://github.com/nmlgc/ReC98) as references to reproduce the gameplay and visuals of the PC-98 original as closely as possible. Classic has been refactored twice and serves as a reference for further development. The Classic build does not include the language options or Windows save states described below.
+
+[Download Classic for Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-600a0ac/th04-port-win64-600a0ac.zip) · [Release notes and checksum](https://github.com/the-hereafter/th04-port/releases/tag/win64-600a0ac)
 
 ## Run
 
