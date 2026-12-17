@@ -4,6 +4,10 @@
 
 《東方幻想郷 〜 Lotus Land Story》（TH04）的 Windows 和浏览器移植版。
 
+本分支（`classic`）参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。移植代码经过两轮重构，可供后续开发参考。
+
+[下载 Classic Windows x64 试玩包（ZIP）](https://github.com/the-hereafter/th04-port/releases/download/win64-600a0ac/th04-port-win64-600a0ac.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-600a0ac)
+
 ## 运行
 
 仓库和试玩包都不含原版游戏资源。请自行准备以下两个文件，保留原文件名。
@@ -15,7 +19,7 @@
 
 ### Windows
 
-如果使用 [Releases](https://github.com/the-hereafter/th04-port/releases) 中的 Windows x64 试玩包，请完整解压到可写目录，把原版文件放进包内的 `GENSO` 文件夹，然后运行 `th04-port.exe`。两个 DLL 请留在程序旁边。
+请将 Classic Windows x64 试玩包完整解压到可写目录，把原版文件放进包内的 `GENSO` 文件夹，然后运行 `th04-port.exe`。两个 DLL 请留在程序旁边。
 
 也可以在启动时指定原版文件所在的目录。
 
@@ -73,6 +77,7 @@ python scripts/serve-web.py
 安装 NumPy 后，可运行 `python -B -m unittest discover -s tools`。运行游戏的[回归测试](tools/README_trace.md#runtime-regression-checks)还需要原版文件和参考录像。
 
 - [逐帧对照方法与历次结果](tools/audit/README.md)
+- [第一轮重构记录](tools/audit/fix-results-r14.md)和[第二轮重构记录](tools/audit/fix-results-r15.md)
 - [原版录制](tools/README_recorder.md)和[双窗对照](tools/README_side_by_side.md)
 - [代码核对记录](docs/rec98-audit-status.md)和[第二轮复查](docs/rec98-audit-round2.md)
 

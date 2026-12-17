@@ -4,6 +4,10 @@ English | [简体中文](README_zh.md)
 
 A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web browsers.
 
+This branch (`classic`) uses the TH04 disassembly and reconstructed source code from [ReC98](https://github.com/nmlgc/ReC98) as references to reproduce the gameplay and visuals of the PC-98 original as closely as possible. The port has been refactored twice and serves as a reference for further development.
+
+[Download Classic for Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-600a0ac/th04-port-win64-600a0ac.zip) · [Release notes and checksum](https://github.com/the-hereafter/th04-port/releases/tag/win64-600a0ac)
+
 ## Run
 
 Neither the repository nor the Windows package includes the original game data. You'll need these two files from your copy of TH04. Keep the original filenames.
@@ -15,7 +19,7 @@ You can also include `MIKO.CFG` and `GENSOU.SCR` to import the original settings
 
 ### Windows
 
-If you're using a Windows x64 package from [Releases](https://github.com/the-hereafter/th04-port/releases), extract the whole ZIP to a writable directory. Put the game files in the included `GENSO` folder and run `th04-port.exe`. Leave both DLLs next to the executable.
+Extract the Classic Windows x64 ZIP to a writable directory. Put the game files in the included `GENSO` folder and run `th04-port.exe`. Leave both DLLs next to the executable.
 
 You can also specify the game data directory at launch.
 
@@ -73,6 +77,7 @@ Open [the local page](http://127.0.0.1:8044/).
 With NumPy installed, run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
 
 - [Frame comparisons and results](tools/audit/README.md)
+- Refactoring and regression tests, [round 1](tools/audit/fix-results-r14.md) and [round 2](tools/audit/fix-results-r15.md)
 - [Recording the original](tools/README_recorder.md) and [side-by-side comparison](tools/README_side_by_side.md)
 - [Code review notes](docs/rec98-audit-status.md) and [second review](docs/rec98-audit-round2.md)
 
