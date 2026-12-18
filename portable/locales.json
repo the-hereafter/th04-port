@@ -806,12 +806,6 @@
     "鎖殘開啟時正常扣殘機，最後一命後不再進入 Game Over。"
   ],
   [
-    "TH05 原速为 56 fps；此项调整游戏运行速度，音乐保持原速。",
-    "TH05 runs at 56 fps. This changes game speed while preserving music speed.",
-    "TH05 の標準速度は 56 fps です。ゲーム速度を変更し、音楽の速度は維持します。",
-    "TH05 原速為 56 fps；此項調整遊戲運行速度，音樂保持原速。"
-  ],
-  [
     "练习中 Miss 后自动重试；Shift+F 可手动触发。",
     "Retry after a miss in Practice. Press Shift+F to retry manually.",
     "練習中のミスで自動リトライ。Shift+F で手動リトライ。",

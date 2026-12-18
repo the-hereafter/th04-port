@@ -155,7 +155,7 @@ With NumPy installed, run `python -B -m unittest discover -s tools`. The [runtim
 
 ## Credits and licensing
 
-Touhou Project and the original *Lotus Land Story* belong to ZUN. This project is unaffiliated with the original author.
+Touhou Project and the original *Lotus Land Story* belong to ZUN. The application icon uses the cover art of *Lotus Land Story*. This project is unaffiliated with the original author.
 
 Thanks to the authors and contributors of ReC98 and eagler-touhou. The practice interface draws on [thprac](https://github.com/touhouworldcup/thprac). The port uses [ymfm](https://github.com/aaronsgiles/ymfm) for sound synthesis, [Dear ImGui](https://github.com/ocornut/imgui) for the practice menu and [SDL3](https://github.com/libsdl-org/SDL) on Windows.
 

@@ -155,7 +155,7 @@ python scripts/serve-web.py
 
 ## 致谢与许可
 
-《东方Project》和《东方幻想乡》原作版权归 ZUN 所有。本项目与原作者无关联。
+《东方Project》和《东方幻想乡》原作版权归 ZUN 所有。应用图标取自《东方幻想乡》封面。本项目与原作者无关联。
 
 感谢 ReC98 和 eagler-touhou 的作者与贡献者。练习界面参考了 [thprac](https://github.com/touhouworldcup/thprac)，音频合成使用 [ymfm](https://github.com/aaronsgiles/ymfm)，练习菜单使用 [Dear ImGui](https://github.com/ocornut/imgui)，Windows 版使用 [SDL3](https://github.com/libsdl-org/SDL)。
 
