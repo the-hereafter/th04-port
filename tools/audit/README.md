@@ -10,6 +10,8 @@
 
 [第五阶段交叉审计](cross-audit-attacks.md) 记录各面 Boss 的攻击、难度和超时判定，以及退场消弹、胡桃环弹模板两处修正。
 
+[第六、七轮交叉审计](cross-audit-flow.md) 汇总游戏流程、结算、成绩、音效、画面和结局的检查结果与修正。
+
 适用于本机提供的零售版和 ReC98 GAME=4 b6ba5b0。使用 Python 3.10+、NumPy、Visual Studio 2022 C++ x64 工具链，工作目录为 th04-port。只在本地使用原版文件和采集结果，不随工具发布。
 
 ## Windows 逻辑复核和重绘回归

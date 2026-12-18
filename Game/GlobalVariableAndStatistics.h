@@ -88,6 +88,7 @@ public:
 	//loaded from score file (TH04 GENSOU.SCR: 2 chars x 5 ranks x 10 rows)
 	unsigned char m_highScoreName[4][5][10][10];
 	int m_highScore[4][5][10];
+	unsigned char m_highScoreContinues[4][5][10]{}; // TH04 _score[0], below the 10-point units
 	unsigned char m_highScoreFlag[4][5][10];
 	void LoadHighScore();
 	bool SaveHighScore();

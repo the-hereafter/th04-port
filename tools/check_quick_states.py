@@ -119,7 +119,7 @@ def check(exe, assets):
         print('PASS restored after continue')
 
         # Load from the title in a fresh process, decline Continue, then finish
-        # name entry. The clean run should replace tenth place without any stars.
+        # name entry. The clean run should take first place without any stars.
         run(2702, '--stage', '0', '--seed', '1234', '--key', '155-2800:90',
             '--key', '2700-2701:113')
         finish = ('--key', '20-23:90', '--key', '395-396:115',
@@ -127,12 +127,13 @@ def check(exe, assets):
         run(2450, *finish)
         scores = root / 'th04_score.dat'
         data = scores.read_bytes()
-        assert struct.unpack_from('<i', data, 19*15+10)[0]*10 == 106650
+        assert struct.unpack_from('<i', data, 10*15+10)[0]*10 == 106650
+        assert struct.unpack_from('<i', data, 11*15+10)[0]*10 == 100000
         assert data[-10:] == bytes(10)
-        # Reset tenth place in this scratch profile so the same score would qualify.
+        # Reset first place in this scratch profile so the same score would qualify.
         # Even a brief use of invincibility before the save must still count.
         data = bytearray(data)
-        struct.pack_into('<i', data, 19*15+10, 10000)
+        struct.pack_into('<i', data, 10*15+10, 10000)
         scores.write_bytes(data)
         run(2702, '--stage', '0', '--seed', '1234', '--key', '155-2800:90',
             '--key', '4-12:162', '--key', '5-6:112', '--key', '10-11:112', '--key', '2700-2701:113')

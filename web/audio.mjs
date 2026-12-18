@@ -94,7 +94,7 @@ export async function createAudio() {
         return {
             context, analyser, akyuAvailable,
             get albumTrack(){return recording ? album : 0;},
-            bank(bytes) { transfer(bytes, true); },
+            bank(bytes, kind = 1) { transfer(bytes, kind); },
             song(bytes,number=0,level=1) {
                 stopRecording();
                 album=number;
@@ -123,7 +123,7 @@ export async function createAudio() {
                 }
                 node.port.postMessage({ command, value, generation });
             },
-            sound(id) { this.action(7, id); },
+            sound(id, beep = false) { this.action(beep ? 9 : 7, id); },
             focus(active) {
                 if (context.state !== 'closed') return active ? context.resume() : context.suspend();
             },

@@ -117,6 +117,11 @@ def main():
         page.evaluate('th04.audio.sound(1)')
         page.wait_for_function('(window.effectPeak=samplePeak())>0.0001')
         print('Isolated EFC peak',page.evaluate('effectPeak'))
+        page.wait_for_function('samplePeak()===0')
+        page.evaluate('th04.audio.sound(3,true)')
+        page.wait_for_function('(window.beepPeak=samplePeak())>0.0001')
+        print('Isolated EFS peak',page.evaluate('beepPeak'))
+        page.wait_for_function('samplePeak()===0')
         page.click('#play')
         page.wait_for_function('th04.m._th05_scene()===4 && th04.m._th05_replay_frame()>5')
         assert page.evaluate('th04.m._th05_practice_enabled()')
@@ -206,6 +211,7 @@ def main():
             decoded=bytes((a+rec[0]+((((b>>3)|(b<<5))&255)^rec[1]))&255 for a,b in zip(rec[4:],rec[5:]))
             score=sum(max(0,d-160)*10**i for i,d in enumerate(decoded[90:98]))//10
             assert page.evaluate('new DataView(th04.store.read("th04_score.dat").buffer).getInt32(10,true)')==score
+            assert page.evaluate('th04.store.read("th04_score.dat")[9]')==(decoded[90]-160)%10
             print('Four-file drop and native imports',actual,score)
         assert not errors, errors
         print('Web smoke passed')
