@@ -6,11 +6,11 @@
 
 本分支（`classic`）参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。移植代码经过两轮重构，可供后续开发参考。
 
-[下载 Classic Windows x64 试玩包（ZIP）](https://github.com/the-hereafter/th04-port/releases/download/win64-0d788d7/th04-port-win64-0d788d7.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-0d788d7)
+[下载 Classic Windows x64 压缩包（ZIP）](https://github.com/the-hereafter/th04-port/releases/download/win64-0d788d7/th04-port-win64-0d788d7.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-0d788d7)
 
 ## 运行
 
-仓库和试玩包都不含原版游戏资源。请自行准备以下两个文件，保留原文件名。
+仓库和压缩包都不含原版游戏资源。请自行准备以下两个文件，保留原文件名。
 
 - `東方幻想.郷`
 - `幻想郷ED.DAT`
@@ -19,7 +19,7 @@
 
 ### Windows
 
-请将 Classic Windows x64 试玩包完整解压到可写目录，把原版文件放进包内的 `GENSO` 文件夹，然后运行 `th04-port.exe`。两个 DLL 请留在程序旁边。
+请将 Classic Windows x64 压缩包完整解压到可写目录，把原版文件放进包内的 `GENSO` 文件夹，然后运行 `th04-port.exe`。两个 DLL 请留在程序旁边。
 
 也可以在启动时指定原版文件所在的目录。
 
