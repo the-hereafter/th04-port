@@ -393,6 +393,13 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 {
 	RememberSpreadAngle(*shootInfo);
 	SyncSharedTemplate(*shootInfo);
+	// TH04 MAIN:26705,26801: the caller writes the shared turns/speed
+	// byte even if zap, clear time or clipping suppresses this volley.
+	const bool setsSpecialParam = (bSpecialBullet && shootInfo->bulletMoveType!=0 &&
+	    shootInfo->bulletMoveType!=EBMT04_SLOW_DOWN_AND_TURN &&
+	    shootInfo->bulletMoveType!=EBMT10_STRAIGHT);
+	if (setsSpecialParam && original::BossGeometryEnabled())
+		m_globalSpecialTurnsMax=shootInfo->specialMoveVar;
 	if (m_noEnemyBullet!=0)
 		return;
 
@@ -514,12 +521,8 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		m_bullets[freeRecIdx[i]].fixedPoint=originalPattern;
 	}
 
-	if (bSpecialBullet && shootInfo->bulletMoveType!=0 &&
-	    shootInfo->bulletMoveType!=EBMT04_SLOW_DOWN_AND_TURN &&
-	    shootInfo->bulletMoveType!=EBMT10_STRAIGHT)
-	{
+	if (setsSpecialParam && !original::BossGeometryEnabled())
 		m_globalSpecialTurnsMax=shootInfo->specialMoveVar;
-	}
 
 	//calculate speed and angle of all bullets that are shot
 	FillRecordSpeedAndAngle(freeRecIdx,shootInfo,originalPattern);
@@ -545,8 +548,11 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		}
 		// ReC98 th04/main/bullet/add.cpp:489-500 copies patnum for both pools.
 		m_bullets[freeRecIdx[i]].imgIdx=startRec==0 ? shootInfo->pelletPatnum : shootInfo->bulletImg;
-		if (m_bullets[freeRecIdx[i]].imgIdx>=52)
-			m_bullets[freeRecIdx[i]].imgIdx=AdjustBulletImageBasedOnAngle(m_bullets[freeRecIdx[i]].imgIdx,m_bullets[freeRecIdx[i]].curAngle);
+		// TH04 add.cpp:496-500 adds the orientation to the supplied base.
+		auto& b=m_bullets[freeRecIdx[i]];
+		if (originalPattern) {
+			if (b.imgIdx>=76) b.imgIdx+=((int(b.curAngle)+3)&127)/8;
+		} else b.imgIdx=AdjustBulletImageBasedOnAngle(b.imgIdx,b.curAngle);
 	}
 
 	shootInfo->bulletSpeed=bulletSpeedBackup;
@@ -555,6 +561,7 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 void CEnemyBullet::SpecialMove(int recordIdx)
 {
 	ENEMY_BULLET &pBul=m_bullets[recordIdx];
+	// bullet/update.cpp:48-54: bullet_update_patnum is empty in GAME=4.
 	const bool nativeMotion=original::BossGeometryEnabled();
 
 	bool bTurnToChara=false;
@@ -571,7 +578,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 				pBul.curAngle=m_pStage->m_pChara->AngleToChara(pBul.curX,pBul.curY,nativeMotion);
 			else
 				pBul.curAngle+=pBul.delta;
-			pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
+			if (!nativeMotion) pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 			pBul.curSpeed=pBul.origSpeed;
 			if (pBul.accumulator>=m_globalSpecialTurnsMax)
 				pBul.dieStageAndMoveType=2;
@@ -653,7 +660,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 	if ((pBul.curX<=m_bounceXLow&&bBounceXLow==true)||(pBul.curX>=m_bounceXHigh&&bBounceXHigh==true))
 	{
 		pBul.curAngle=128.0f-pBul.curAngle;
-		pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
+		if (!nativeMotion) pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		UpdateVelXYFromSpeedAngle(recordIdx);
 		pBul.accumulator++;
 		if (pBul.accumulator>=m_globalSpecialTurnsMax)
@@ -662,7 +669,7 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 	if ((pBul.curY<=m_bounceYLow&&bBounceYLow==true)||(pBul.curY>=m_bounceYHigh&&bBounceYHigh==true))
 	{
 		pBul.curAngle=-pBul.curAngle;
-		pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
+		if (!nativeMotion) pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		UpdateVelXYFromSpeedAngle(recordIdx);
 		pBul.accumulator++;
 		if (pBul.accumulator>=m_globalSpecialTurnsMax)
@@ -784,7 +791,10 @@ void CEnemyBullet::Step()
 					m_bullets[i].flag=2;						//outside play area, remove
 					continue;
 				}
-				if (m_clearEnemyBulletTimeLeft==0 && !(nativeMotion&&m_pStage->m_pChara->m_invulnerableTimeLeft!=0))
+				// TH04 update.cpp:323-325 skips both hits and the normal pellet
+				// list, even on the tick that decrements clear_time to zero.
+				if (m_clearEnemyBulletTimeLeft!=0) continue;
+				if (!(nativeMotion&&m_pStage->m_pChara->m_invulnerableTimeLeft!=0))
 				{
 					float charaX=m_pStage->m_pChara->GetCurX();
 					float charaY=m_pStage->m_pChara->GetCurY();
@@ -816,7 +826,7 @@ void CEnemyBullet::Step()
 
 					}
 				}
-				if (m_pStage->m_collisionOverlay.enabled && !m_clearEnemyBulletTimeLeft &&
+				if (m_pStage->m_collisionOverlay.enabled &&
 				    m_bullets[i].dieStageAndMoveType < 4)
 					m_pStage->m_collisionOverlay.bullets.push_back({int(m_bullets[i].curX) >> 4, int(m_bullets[i].curY) >> 4, &m_bullets[i]});
 				// ReC98 th04/main/bullet/update.cpp:366-374: snapshot updated pellets for
@@ -850,10 +860,7 @@ void CEnemyBullet::Step()
 				}
 				int curBonus=(3*nAvailBullet*nAvailBullet-nAvailBullet)/2+1;
 				if (curBonus>maxSingleBonus) curBonus=maxSingleBonus;
-				m_pStage->m_pPopupNumber->AddNumber(m_bullets[i].curX,m_bullets[i].curY,curBonus*10,
-													m_pStage->m_pStageRes->m_palette[15*3]/255.0f,
-													m_pStage->m_pStageRes->m_palette[15*3+1]/255.0f,
-													m_pStage->m_pStageRes->m_palette[15*3+2]/255.0f);
+				m_pStage->m_pPopupNumber->AddNumber(m_bullets[i].curX,m_bullets[i].curY,curBonus*10,CPopupNumber::Color::White);
 				totalBonus+=curBonus;
 				m_bullets[i].flag=2;
 				nAvailBullet++;

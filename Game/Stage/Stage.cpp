@@ -288,12 +288,17 @@ void CStage::Initialize()
 	m_pCharaBullet = new CCharaBullet(this);
 	if (carry.valid) {
 		m_pCharaBullet->m_originalHitCounter = static_cast<unsigned char>(carry.shotHitCounter);
+		m_pCharaBullet->m_tailUsed = carry.ShotTailUsed();
+		// MAIN.EXE keeps word_2598C and _score_delta_frame between stages.
+		m_pChara->m_originalLastDirection = carry.LastDirection();
+		m_drawScoreDelta = carry.scoreStep;
 		m_bHomingEnemyExist = (carry.flags & 1) != 0;
 		m_homingEnemyX = carry.homingX;
 		m_homingEnemyY = carry.homingY;
 		m_hiscorePopupShown = (carry.flags & 4) != 0;
 	} else if (g.m_bReplayMode && g.m_pendingStage == g.m_playStage) {
 		m_pCharaBullet->m_originalHitCounter = static_cast<unsigned char>(g.m_pendingCarry.shotHitCounter);
+		m_pCharaBullet->m_tailUsed = g.m_pendingCarry.ShotTailUsed();
 	}
 	g.m_pendingStage = -1;
 	m_pEnemyBullet = new CEnemyBullet(this);
@@ -450,7 +455,8 @@ void CStage::UpdateScoreExtend()
 	// ReC98 score_extend_update_and_render checks digits independently.
 	// Internal scores omit the displayed trailing zero.
 	const int millions=(m_drawScore/100000)%10;
-	const int tenMillions=(m_drawScore/1000000)%10;
+	// scoreupd.asm leaves the most significant byte unnormalized at 100M.
+	const int tenMillions=m_drawScore/1000000;
 	bool extend=false;
 	switch (m_extendsGained) {
 	case 0: extend=millions>=3; break;
@@ -723,6 +729,7 @@ void CStage::PrepareNextStage()
 			// Pre-TCR4: the counter controls spark creation and randring consumption.
 			c = {};
 			c.shotHitCounter = m_pCharaBullet->m_originalHitCounter;
+			c.SetShotTailUsed(m_pCharaBullet->m_tailUsed);
 			game.m_pendingStage = next;
 		}
 		return;
@@ -745,6 +752,9 @@ void CStage::PrepareNextStage()
 		c.optionY = m_pChara->GetOptionY();
 	}
 	c.flags = (m_bHomingEnemyExist ? 1 : 0) | (optionValid ? 2 : 0) | (m_hiscorePopupShown ? 4 : 0);
+	c.SetShotTailUsed(m_pCharaBullet->m_tailUsed);
+	c.SetLastDirection(m_pChara->m_originalLastDirection);
+	c.scoreStep = static_cast<unsigned short>(m_drawScoreDelta);
 	game.m_pendingStage = next;
 }
 

@@ -34,6 +34,8 @@ def check(exe, assets):
         assert data[53:55] == bytes([2, 1]) and data[-288:-284] == b'TCR4'
         assert live == play('live')
         second = [r for r in live if r['stage'] == 1]
+        last = [r for r in live if r['stage'] == 0][-1]
+        assert second[0]['score_delta_frame'] == last['score_delta_frame'] > 0
         direct = play('live', 1)
         assert len(second) == len(direct) > 1000 and second[0]['type'] == 'stage_init'
         # Direct entry counts misses and bombs from that stage onward.
@@ -42,6 +44,19 @@ def check(exe, assets):
                 actual[k] += second[0][k]
             assert expected == actual, expected['frame']
         print('PASS live / continuous / direct', len(live), len(direct))
+
+        # First stage-2 input holds left and right. MAIN retries without
+        # the previous direction, so the opposite key moves by 4 pixels.
+        count, = struct.unpack_from('<I', data, 340)
+        first_key = 344 + count * 2 + 4
+        for previous, delta in ((4, 64), (8, -64), (0, 0)):
+            conflict = bytearray(data)
+            conflict[-280 + 40 + 9] = previous  # TCR4 stage 2, movement byte
+            struct.pack_into('<H', conflict, first_key, 12)
+            (work / 'conflict.rpy').write_bytes(conflict)
+            initial, body = play('conflict', 1)[:2]
+            assert body['px'] - initial['px'] == delta, (previous, initial['px'], body['px'])
+        print('PASS opposing directions on the first input of stage 2')
 
         # Check the boundary independently of perfectly matching previous results.
         # Change the recorded starting stock and dynamic difficulty in a scratch copy.

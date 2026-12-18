@@ -61,7 +61,7 @@ void CBoss::AddDefeatScoreAndPopupNumbers(int bonusUnits)
 	// TH04 boss_score_bonus awards 1,280 internal units (12,800 displayed) per unit
 	// and clamps popup X to [0, 384px] before drawing Y.
 	m_pStage->AddScore(static_cast<unsigned short>(bonusUnits * 1280)); // TH04 midboss/defeat.cpp: 16-bit product
-	th04boss::ShowDefeatNumbers(*m_pStage->m_pPopupNumber, m_pStage->m_pStageRes->m_palette,
+	th04boss::ShowDefeatNumbers(*m_pStage->m_pPopupNumber,
 	                            m_curX, m_curY, bonusUnits);
 	m_bTimeoutPhaseEnd = false;
 }

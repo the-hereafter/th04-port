@@ -19,10 +19,15 @@
 #include "Game/SchemeSwitcher.h"
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
+#include "Game/Stage/Item/Item.h"
+#include "Game/Stage/Circle/Circle.h"
+#include "Game/Stage/GatherEffect/GatherEffect.h"
+#include "Game/Stage/Laser/Laser.h"
 #include "Game/Stage/Enemy/Enemy.h"
 #include "Game/Stage/PopupNumber/PopupNumber.h"
 #include "Game/Stage/CharaBullet/CharaBullet.h"
 #include "Game/Stage/SparkEffect/SparkEffect.h"
+#include "Game/Stage/Boss/BossCommon.h"
 #include "Game/Stage/Boss/BossStage1.h"
 #include "Game/Stage/Boss/BossStage3.h"
 #include "Game/Stage/FloatingText/FloatingText.h"
@@ -131,11 +136,11 @@ struct PracticeTests {
     {
         CPopupNumber numbers(&s);
         numbers.Step();
-        numbers.AddNumber(512,512,100,1,1,1);
+        numbers.AddNumber(512,512,100,CPopupNumber::Color::White);
         assert(numbers.m_visibleCount==0);
         numbers.Step();
         assert(numbers.m_visibleCount==1 && numbers.m_visibleSlots[0]==0);
-        numbers.AddNumber(512,512,100,1,1,0);
+        numbers.AddNumber(512,512,100,CPopupNumber::Color::Yellow);
         assert(numbers.m_visibleCount==1);
         numbers.Step();
         assert(numbers.m_visibleCount==2 && numbers.m_visibleSlots[1]==200);
@@ -197,6 +202,284 @@ struct PracticeTests {
     v.OnBeginGame();
     CStage real;
     real.Initialize();
+    {
+        const auto savedDemo=original::Demo();
+        auto& rng=original::Demo();
+        rng.ringIndex=0;
+        CEnemy enemies(&real);
+        for (auto& enemy:enemies.m_enemy) enemy.flag=2;
+        enemies.AddEnemy(0,0,999*16,999*16,0);
+        assert(rng.ringIndex==0);
+        enemies.Step();
+        enemies.m_enemy[0].th04BulletPat=76;
+        enemies.AddEnemy(0,0,999*16,999*16,0);
+        const auto& spawned=enemies.m_enemy[0];
+        assert(rng.ringIndex==3 && spawned.flag==3 && spawned.autoShootTimer==rng.ring[2]);
+        assert(spawned.curX==(rng.ring[0]+256*rng.ring[1])%(384*16));
+        assert(spawned.curY==(rng.ring[1]+256*rng.ring[2])%(368*16));
+        assert(spawned.shootInfo.pelletPatnum==76);
+        original::Demo()=savedDemo;
+
+        CCircle circles(&real);
+        CGatherEffect gathers(&real);
+        for (int i=0;i<17;++i) {
+            circles.AddCircle(100+i,200,true);
+            gathers.AddEffect(100+i,200,1024,2,1,1,1,8);
+        }
+        assert(circles.m_circle[0].ctrX==100 && circles.m_circle[15].ctrX==115);
+        assert(gathers.m_gather[0].curX==100 && gathers.m_gather[15].curX==115);
+        for (int i=0;i<17;++i) circles.Step();
+        for (int i=0;i<32;++i) gathers.Step();
+        assert(circles.m_circle[0].flag==2 && gathers.m_gather[0].flag==2);
+        circles.Step();
+        gathers.Step();
+        assert(circles.m_circle[0].flag==0 && gathers.m_gather[0].flag==0);
+
+        CLaser lasers(&real);
+        for (int i=0;i<3;++i) lasers.AddTh04ThickLaser(1,100+i,200,32,48,8,64,6);
+        assert(lasers.m_th04Laser[0].origX==100 && lasers.m_th04Laser[1].origX==101);
+        lasers.m_th04Laser[0].flag=TH04_TF_SHRINK;
+        lasers.m_th04Laser[0].radiusCur=7;
+        lasers.StepTh04ThickLasers();
+        assert(!lasers.IsTh04ThickLaserActive(0) && lasers.IsTh04ThickLaserActive(1));
+        real.ResetSound();
+        puts("enemy reuse, effect retirement and thick laser admission");
+    }
+    {
+        const auto savedDemo=original::Demo();
+        CPopupNumber numbers(&real);
+        // MAIN uses the yellow ring even if the palette maps both colors to white.
+        auto& blue=real.m_pStageRes->m_palette[11*3+2];
+        const auto savedBlue=blue;
+        blue=255;
+        numbers.AddNumber(512,512,100,CPopupNumber::Color::White);
+        th04boss::ShowDefeatNumbers(numbers,100*16,100*16,201);
+        blue=savedBlue;
+        assert(numbers.m_whiteCursor==1 && numbers.m_yellowCursor==1);
+        assert(numbers.m_numbers[0].curX==512 && numbers.m_numbers[399].flag==1);
+        original::Demo()=savedDemo;
+        puts("independent white and yellow popup rings");
+    }
+    {
+        const auto savedDemo=original::Demo();
+        const auto savedStats=original::Stats();
+        auto& rng=original::Demo();
+        rng.ringIndex=255;
+        rng.ring[255]=0x37;
+        rng.ring[0]=0x12;
+        const int tail=original::Random();
+        assert(tail==0xff37 && rng.ringIndex==0);
+
+        CItem items(&real);
+        for (auto& item:items.m_item) item.flag=2;
+        items.AddMissItems(100,200,1,1,true);
+        assert(rng.ringIndex==0);
+        items.m_item[5].flag=items.m_item[31].flag=0;
+        items.AddMissItems(100,200,1,1,true);
+        assert(rng.ringIndex==1 && items.m_item[5].itemType==ITEM_FULLPOWER);
+        assert(items.m_item[31].itemType==ITEM_FULLPOWER && items.m_item[31].velX==-12);
+        items.m_itemSplash[0].flag=2;
+        items.AddSplash(100,200);
+        assert(items.m_splashLastId==1 && items.m_itemSplash[0].flag==2);
+        items.Step();
+        items.AddItem(100,200,ITEM_POINT,0,0);
+        assert(items.m_item[0].flag==1 && items.m_itemSplash[1].flag==1);
+
+        CSparkEffect sparks(&real);
+        sparks.m_nativeRingOffset=95;
+        sparks.m_spark[95].flag=2;
+        sparks.AddEffect(-1,0,32,2,false);
+        assert(sparks.m_nativeRingOffset==95);
+        sparks.AddEffect(384*16,368*16,32,2,false);
+        assert(sparks.m_nativeRingOffset==1 && sparks.m_spark[0].flag==1);
+        assert(rng.ringIndex==2);
+        sparks.AddEffect(0,0,32,8,true);
+        assert(rng.ringIndex==2);
+
+        auto& pool=*real.m_pEnemyBullet;
+        for (int i=0;i<240;i++) pool.m_bullets[i].flag=2;
+        ENEMY_SHOOT_INFO sp{};
+        sp.shootOrigX=96*16; sp.shootOrigY=80*16;
+        sp.shootType=EST13_RANDOM_BASE_SPEED_32;
+        sp.bulletSpeed=64; sp.nWay=4;
+        pool.Shoot(&sp,false,false);
+        assert(rng.ringIndex==2);
+        pool.m_bullets[17].flag=pool.m_bullets[29].flag=0;
+        pool.Shoot(&sp,false,false);
+        assert(rng.ringIndex==6 && pool.m_bullets[29].curAngle==rng.ring[2]);
+        assert(pool.m_bullets[17].curAngle==rng.ring[4]);
+        pool.Initialize();
+        original::Demo()=savedDemo;
+        original::Stats()=savedStats;
+        puts("ring wrap and RNG consumption under pool pressure");
+    }
+    {
+        auto& pool=*real.m_pEnemyBullet;
+        ENEMY_SHOOT_INFO sp{};
+        sp.shootOrigX=96*16; sp.shootOrigY=80*16;
+        sp.bulletImg=64; sp.bulletSpeed=48;
+        sp.bulletMoveType=EBMT03_SPEED_UP;
+        sp.specialMoveVar=1;
+        pool.Shoot(&sp,true,false);
+        auto& live=pool.m_bullets[pool.HostSlot(439)];
+        assert(live.flag==1);
+        pool.SetClearBulletTimeLeft(10);
+        sp.bulletMoveType=EBMT01_SLOW_DOWN_THEN_TURN_TO_CHARA;
+        sp.specialMoveVar=3;
+        pool.Shoot(&sp,true,false);
+        assert(pool.m_bullets[pool.HostSlot(438)].flag==0);
+        pool.SpecialMove(pool.HostSlot(439));
+        assert(live.curSpeed==51);
+        pool.Initialize();
+        puts("clipped special volley still updates shared speed delta");
+    }
+    {
+        auto& pool=*real.m_pEnemyBullet;
+        const int score=real.m_curScore;
+        auto& pellet=pool.m_bullets[239];
+        pellet.flag=1;
+        pellet.curX=pellet.curY=100*16;
+        pellet.dieStageAndMoveType=4;
+        pellet.imgIdx=108;
+        pool.SetClearBulletTimeLeft(1);
+        pool.Step();
+        assert(pool.GetClearBulletTimeLeft()==0 && pellet.flag==1);
+        assert(pool.m_pelletRenderCount==0 && real.m_curScore==score);
+        pool.Step();
+        assert(pool.m_pelletRenderCount==1 && pool.m_pelletRenderSlots[0]==239);
+        pool.Initialize();
+        puts("last clear frame skips normal pellet list");
+    }
+    {
+        // TH04 selects a directional sprite at spawn and keeps it on turns.
+        auto& pool=*real.m_pEnemyBullet;
+        ENEMY_SHOOT_INFO sp{};
+        sp.shootOrigX=96*16; sp.shootOrigY=80*16;
+        sp.bulletImg=76; sp.bulletSpeed=48; sp.shootAngle=16;
+        sp.bulletMoveType=EBMT02_SLOW_DOWN_THEN_TURN;
+        sp.specialBulletDelta=64; sp.specialMoveVar=2;
+        pool.Shoot(&sp,true,false);
+        const int slot=pool.HostSlot(439);
+        auto& b=pool.m_bullets[slot];
+        assert(b.flag==1 && b.imgIdx==78);
+        b.curSpeed=0;
+        pool.SpecialMove(slot);
+        assert(b.curAngle==80 && b.imgIdx==78 && b.velX<0 && b.velY>0);
+        b.specialMoveType=EBMT05_BOUNCE_X;
+        b.curX=0;
+        pool.SpecialMove(slot);
+        assert(b.curAngle==48 && b.imgIdx==78 && b.velX>0);
+        pool.Initialize();
+        puts("TH04 directional sprite survives a turn and a bounce");
+    }
+    {
+        // Play both scripts through their white fade and first Yuuka face.
+        // The MPN and the dialogue BB2 bank assign different colors to 14.
+        auto* saved=real.m_pStageRes;
+        const auto oldFade=real.m_curScrFade;
+        web::graphics::BeginFrame();
+        for (int stage:{4,5}) for (int player:{0,1}) {
+            v.m_playStage=stage;
+            v.m_playChara=player;
+            CStageResource bank(&real);
+            real.m_pStageRes=&bank;
+            CDialogue box(&real);
+            box.Run();
+            for (int tick=0;tick<5000 && box.m_face[1]!=8;++tick) {
+                if (box.m_waiting) { box.m_waitReleased=true; box.m_charDelay=1; }
+                box.StepWithInput(0);
+            }
+            assert(box.m_face[1]==8);
+            bank.RefreshPatternColors();
+            const unsigned char pink[]={bank.DisplayPalette()[42],bank.DisplayPalette()[43],bank.DisplayPalette()[44]};
+            assert(pink[0]==0xf0 && pink[1]==(stage==4?0xb0:0xa0) && pink[2]==(stage==4?0xc0:0xb0));
+            const auto countPink=[&](C2DImage* face) {
+                assert(face && face->m_width==128 && face->m_height==128);
+                glClearColor(0,0,0,1);
+                glClear(GL_COLOR_BUFFER_BIT);
+                bank.DrawDialogueFace(face,96,128);
+                web::graphics::Flush();
+                std::vector<unsigned char> pixels(128*128*4);
+                glReadPixels(96,480-128-128,128,128,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+                int count=0;
+                for (size_t i=0;i<pixels.size();i+=4)
+                    if (pixels[i]==255 && pixels[i+1]==CStageResource::Palette4To8(pink[1]>>4) &&
+                        pixels[i+2]==CStageResource::Palette4To8(pink[2]>>4)) ++count;
+                return count;
+            };
+            // Count opaque index-14 pixels in each BSS4/BSS5 cel.
+            constexpr int counts[][4]={{1868,1874,2181,2051},{2958,2955}};
+            for (int i=0;i<(stage==4?4:2);++i) {
+                auto* face=bank.m_spriteArray.LoadedImage(8+i);
+                assert(countPink(face)==counts[stage-4][i]);
+            }
+            auto* face=bank.m_spriteArray.LoadedImage(8);
+            bank.ClearStageSprites(); // the front page keeps the last portrait
+            const int expected=counts[stage-4][0];
+            bank.m_palette[43]=255;
+            bank.m_palette[44]=255;
+            if (stage==5) {
+                assert(bank.m_holdDialoguePalette && countPink(face)==expected);
+                bank.m_holdDialoguePalette=false;
+            }
+            assert(countPink(face)==0);
+            bank.m_palette[43]=stage==4?0xb0:0xa0;
+            bank.m_palette[44]=stage==4?0xc0:0xb0;
+            assert(countPink(face)==expected);
+            std::printf("Yuuka stage %d player %d: all portrait palettes verified\n",stage+1,player);
+            real.m_pStageRes=saved;
+        }
+        v.m_playStage=3;
+        v.m_playChara=0;
+        real.m_curScrFade=oldFade;
+    }
+    {
+        // Real shots stay bounded even when the native cursor runs past 68.
+        CCharaBullet pool(&real);
+        v.m_playShotType=1;
+        for (auto& b:pool.m_bullets) b.flag=1;
+        pool.ShootOriginal(0,9,18,3072,5632);
+        assert(!pool.m_tailUsed && !pool.m_allocated);
+        for (int i=59;i<68;++i) pool.m_bullets[i].flag=0;
+        pool.ShootOriginal(0,9,18,3072,5632);
+        assert(pool.m_tailUsed==2 && pool.m_allocated==11);
+        assert(pool.m_tail[0].velX==18 && pool.m_tail[1].velX==37);
+        assert(pool.m_tail[1].damage==8 && pool.m_tail[1].imgIdx==28);
+        pool.StepBullets();
+        assert(pool.m_tail[0].age==0 && !pool.m_tail[1].inHitSnapshot);
+        for (auto& b:pool.m_bullets) b.flag=1;
+        pool.m_bullets[0].flag=0;
+        pool.ShootOriginal(0,9,18,3072,5632);
+        assert(pool.m_tailUsed==2 && pool.m_allocated==1);
+        CBossStage6 bg;
+        auto* oldBoss=real.m_pBoss;
+        real.m_pBoss=&bg;
+        v.m_playStage=5;
+        CCharaBullet fresh(&real);
+        for (int i=0;i<67;++i) fresh.m_bullets[i].flag=1;
+        bg.m_shapes[11].speed=77;
+        bg.m_bgClock=123;
+        fresh.ShootOriginal(0,9,18,3072,5632);
+        assert(fresh.m_tailUsed==10 && fresh.m_allocated==11);
+        assert(bg.m_bgState==8 && bg.m_bgClock==123 && bg.m_shapes[0].x==1);
+        assert(bg.m_shapes[11].speed==77 && bg.m_shapes[11].angle==8);
+        real.m_pBoss=oldBoss;
+        v.m_playStage=3;
+        v.m_playShotType=0;
+        CReplay::StageCarryState carry{};
+        carry.flags=7;
+        carry.SetShotTailUsed(10);
+        for(unsigned short key:{0x0004,0x000a,0x0100,0x0800}) {
+            carry.SetLastDirection(key);
+            assert(carry.LastDirection()==key);
+        }
+        carry.scoreStep=6112;
+        assert(!carry.ValidCounters());
+        carry.scoreStep=6111;
+        assert(carry.ValidCounters() && sizeof(carry)==40);
+        assert(carry.ShotTailUsed()==10 && (carry.flags&7)==7);
+        puts("bounded shot allocation and background overlap verified");
+    }
     ENEMY e{};
     unsigned char loop[769]{};
     for(int i=0;i<768;i+=3){loop[i]=0x81;loop[i+2]=255;}
@@ -616,6 +899,10 @@ struct PracticeTests {
         }
         popup.Step();
         assert(popup.m_popup==FLOATING_TEXT_FULLPOWER && !popup.m_popupFrame);
+        real.m_extendsGained=4;
+        real.m_drawScore=10000000;
+        real.UpdateScoreExtend();
+        assert(real.m_extendsGained==5 && real.m_nCurLife==5);
         puts("same-frame score extend, popup replacement and expiry verified");
     }
     checkDialogueScripts(real);

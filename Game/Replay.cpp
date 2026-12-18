@@ -111,7 +111,8 @@ bool TransferCarry(State& c, Transfer transfer)
 	static_assert(sizeof(int) == 4 && sizeof(unsigned int) == 4 && sizeof(float) == 4);
 	return transfer(c.valid) && transfer(c.bulletTemplateAngle) &&
 	       transfer(c.midbossExplodeAngle) && transfer(c.flags) && transfer(c.liveSeed) &&
-	       transfer(c.shotHitCounter) && transfer(c.sparkRingOffset) &&
+	       transfer(c.shotHitCounter) && transfer(c.movement) && transfer(c.scoreStep) &&
+	       transfer(c.sparkRingOffset) &&
 	       transfer(c.itemMissRankProgress) && transfer(c.extendsGained) &&
 	       transfer(c.homingX) && transfer(c.homingY) && transfer(c.optionX) && transfer(c.optionY);
 }
@@ -181,7 +182,7 @@ bool ReadChunks(FILE* fp, CReplay& replay)
 				if (!TransferCarry(c, [fp](auto& field) {
 					return fread(&field, sizeof(field), 1, fp) == 1;
 				})) return false;
-				if (c.valid > 1 || c.flags > 7 || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
+				if (c.valid > 1 || !c.ValidCounters() || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
 				    !std::isfinite(c.optionX) || !std::isfinite(c.optionY))
 					return false;
 			}

@@ -22,15 +22,14 @@ int HitDamage(CStage& stage, float x, float y, float halfWidth, float halfHeight
 	return damage;
 }
 
-void ShowDefeatNumbers(CPopupNumber& popups, const unsigned char* palette, float x, float y, int count)
+void ShowDefeatNumbers(CPopupNumber& popups, float x, float y, int count)
 {
 	// ReC98 th04/main/midboss/defeat.cpp:12-41. Consume X before Y
 	// for each popup. Only X is clamped to the visible field.
-	const auto* rgb = palette + 11 * 3;
 	for (int i = 0; i < count; ++i) {
 		const float drawX = std::clamp(x - 64 * P + float(original::Random() % 2048), 0.f, 384.f * P);
 		const float drawY = y - 64 * P + float(original::Random() % 2048);
-		popups.AddNumber(drawX, drawY, 1280 * 10, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f);
+		popups.AddNumber(drawX, drawY, 1280 * 10, CPopupNumber::Color::Yellow);
 	}
 }
 

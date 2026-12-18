@@ -18,7 +18,7 @@ constexpr int NextGauge(int drawn, int hp, int fullHP)
 }
 
 int HitDamage(CStage& stage, float x, float y, float halfWidth, float halfHeight, int sound);
-void ShowDefeatNumbers(CPopupNumber& popups, const unsigned char* palette, float x, float y, int count);
+void ShowDefeatNumbers(CPopupNumber& popups, float x, float y, int count);
 void DrawBackdrop(CStageResource& res, CBackground& background, int left, int top,
                   int imageY, float red, float blue, int dissolveFrame);
 void DrawPattern(CStageResource& res, int pat, float x, float y, bool hit);
