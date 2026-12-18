@@ -41,8 +41,7 @@ CHighScoreScreen::~CHighScoreScreen()
 
 std::int64_t CHighScoreScreen::Points(const Entry& entry)
 {
-    // The port stores points in tens, including imported GENSOU.SCR rows.
-    return std::int64_t(entry.score) * 10;
+    return std::int64_t(entry.score) * 10 + entry.continues;
 }
 
 void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
@@ -59,6 +58,7 @@ void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
             for (int row = 0; row < Rows; ++row) {
                 auto& entry = m_table[chara][rank][row];
                 entry.score = g.m_highScore[chara][rank][row];
+                entry.continues = g.m_highScoreContinues[chara][rank][row];
                 entry.stage = g.m_highScoreFlag[chara][rank][row];
                 std::copy_n(g.m_highScoreName[chara][rank][row], 10, entry.name);
             }
@@ -67,7 +67,7 @@ void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
     if (!m_viewMode) {
         m_entryChara = g.m_playChara & 1;
         auto& entries = m_table[m_entryChara][m_rank];
-        const auto points = std::int64_t(g.m_curScore) * 10;
+        const auto points = std::int64_t(g.m_curScore) * 10 + g.m_nContinueUsed;
         if ((!g.m_runTurboMode && m_rank != 4) ||
             (practice::Assisted() && !clearFlag) || points < Points(entries[Rows - 1])) {
             m_entryRow = -1;
@@ -77,6 +77,7 @@ void CHighScoreScreen::Initialize(bool bViewMode, bool clearFlag)
             std::move_backward(entries + m_entryRow, entries + Rows - 1, entries + Rows);
             auto& entry = entries[m_entryRow];
             entry.score = g.m_curScore;
+            entry.continues = static_cast<unsigned char>(g.m_nContinueUsed);
             entry.stage = static_cast<unsigned char>(clearFlag ? 128 : g.m_playStage + 1);
             std::fill_n(entry.name, 8, 0xc4); // Native entry starts with eight dots.
             entry.name[8] = entry.name[9] = 0;
@@ -109,6 +110,7 @@ void CHighScoreScreen::SaveEntry()
         for (int row = 0; row < Rows; ++row) {
             const auto& entry = m_table[m_entryChara][m_rank][row];
             g.m_highScore[m_entryChara][m_rank][row] = entry.score;
+            g.m_highScoreContinues[m_entryChara][m_rank][row] = entry.continues;
             g.m_highScoreFlag[m_entryChara][m_rank][row] = entry.stage;
             std::copy_n(entry.name, 10, g.m_highScoreName[m_entryChara][m_rank][row]);
         }

@@ -326,7 +326,13 @@ void CStage::Initialize()
 	}
 	m_drawScore=m_curScore-(start.valid ? int(start.PendingScore()) : 0);
 	m_drawScoreDelta=0;
-	m_drawHighScore=(std::max)(CGame::GVar().m_curHighScore,m_drawScore);
+	const auto& scores=CGame::GVar();
+	m_drawHighScore=(std::max)(scores.m_curHighScore,m_drawScore);
+	const int ch=scores.m_playChara & 1, rk=scores.m_playDifficulty;
+	m_drawHighScoreContinues=m_drawHighScore==scores.m_highScore[ch][rk][0]
+		? scores.m_highScoreContinues[ch][rk][0] : m_nContinueUsed;
+	if (m_drawScore==m_drawHighScore)
+		m_drawHighScoreContinues=(std::max)(m_drawHighScoreContinues,m_nContinueUsed);
 	m_hiscorePopupShown=false;
 
 	m_playAreaUpperLeftX=CGame::s_pCurGame->m_playArea.left;
@@ -613,9 +619,11 @@ void CStage::StepScore()
 	// ReC98 th04/main/scoreupd.asm:150-158,267-295:
 	// First tie or beat of hiscore during score step sets _hiscore_popup_shown
 	// and enqueues POPUP_ID_HISCORE_ENTRY.
-	if (m_drawScore>=m_drawHighScore)
+	if (m_drawScore>m_drawHighScore ||
+	    (m_drawScore==m_drawHighScore && m_nContinueUsed>=m_drawHighScoreContinues))
 	{
 		m_drawHighScore=m_drawScore;
+		m_drawHighScoreContinues=m_nContinueUsed;
 		if (!m_hiscorePopupShown)
 		{
 			m_hiscorePopupShown=true;
@@ -1375,18 +1383,21 @@ void CStage::CommitContinueAccept()
 		for (int i=9;i>=0;--i) {
 			// TH04 hiscore.cpp:23-49 compares the rolled digits. Ties
 			// continue up the table, including a tie for the last place.
-			if (m_drawScore>=g.m_highScore[ch][rk][i]) place=i;
+			if (m_drawScore>g.m_highScore[ch][rk][i] ||
+				(m_drawScore==g.m_highScore[ch][rk][i] && m_nContinueUsed>=g.m_highScoreContinues[ch][rk][i])) place=i;
 			else break;
 		}
 		if (place<10) {
 			for (int i=8;i>=place;--i) {
 				memcpy(g.m_highScoreName[ch][rk][i+1],g.m_highScoreName[ch][rk][i],10);
 				g.m_highScore[ch][rk][i+1]=g.m_highScore[ch][rk][i];
+				g.m_highScoreContinues[ch][rk][i+1]=g.m_highScoreContinues[ch][rk][i];
 				g.m_highScoreFlag[ch][rk][i+1]=g.m_highScoreFlag[ch][rk][i];
 			}
 			static const unsigned char gContinue[10]={0xAC,0xB8,0xB7,0xBD,0xB2,0xB7,0xBE,0xAE,0,0};
 			memcpy(g.m_highScoreName[ch][rk][place],gContinue,10);
 			g.m_highScore[ch][rk][place]=m_drawScore;
+			g.m_highScoreContinues[ch][rk][place]=static_cast<unsigned char>(m_nContinueUsed);
 			g.m_highScoreFlag[ch][rk][place]=static_cast<unsigned char>(
 				g.m_playStage!=6 ? (0xA1+g.m_playStage) : 0xA1);
 			// ReC98 th04/main/hiscore.cpp:50-100 & scoredat/encode.cpp:7-23:
@@ -1738,7 +1749,7 @@ void CStage::DrawStatistics()
 	CTh5ExtFont::DrawExtString(extHiScore,100,0x3c*8,3*16+40,1,1,0);
 	unsigned char extScore[]={0xd7,0xd8,0xd9,0};
 	CTh5ExtFont::DrawExtString(extScore,100,0x3d*8,5*16+40,1,1,0);
-	m_pStageRes->DrawNumber(0x38*8,4*16+40,m_drawHighScore*10,8,true,false,1,1,1);
+	m_pStageRes->DrawNumber(0x38*8,4*16+40,m_drawHighScore*10+m_drawHighScoreContinues,8,true,false,1,1,1);
 	m_pStageRes->DrawNumber(0x38*8,6*16+40,m_drawScore*10+m_nContinueUsed,8,true,false,1,1,1);
 
 	if (CGame::GVar().m_playChara==0)

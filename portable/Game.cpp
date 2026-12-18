@@ -62,6 +62,20 @@ bool CGame::Initialize(bool){
    web::ReportError("Failed to load GAMEFT.BFT");return false;
   }
  }
+ // TH04 snd/load.cpp selects MIKO.EFS for the PC-98 speaker.
+ for(auto* pack:{&m_th5Dat2,&m_th5Dat1}){
+  const int id=pack->GetChildFileIndex("MIKO.EFS");
+  if(id<0)continue;
+  const auto* bank=pack->GetChildFileContentPointer(id);
+  const int length=pack->GetChildFileLength(id);
+  if(!bank || length<=0 || length>65534)continue;
+#ifdef __EMSCRIPTEN__
+  EM_ASM({Module['eaglerAudio']?.bank(HEAPU8.slice($0,$0+$1),2);},bank,length);
+#else
+  if(!th04_desktop::LoadEfsBank(bank,length))continue;
+#endif
+  break;
+ }
 #ifdef __EMSCRIPTEN__
  // Archive members are decoded by the shared loader. Transfer only the bank.
  for(auto* pack:{&m_th5Dat2,&m_th5Dat1}){

@@ -3,6 +3,7 @@
 
 #include "audio_driver.hpp"
 #include "pmd_synth.hpp"
+#include "efs_beeper.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -68,6 +69,7 @@ bool g_muted = false;
 bool g_unpaced = false;
 int g_win_rect[4] = {0,0,0,0};
 
+th04::EfsBeeper g_beeper(th04::AudioDriver::kSampleRate);
 th04::PmdSynth g_synth(th04::AudioDriver::kSampleRate);
 th04::AudioDriver g_audio;
 bool g_audio_ready = false;
@@ -340,6 +342,7 @@ bool InitAudio() {
     if (g_audio_ready) return true;
     g_audio_ready = g_audio.init([](std::int16_t* out, std::size_t frames) {
         g_synth.render_stereo_i16(out, frames);
+        g_beeper.mix(out, frames);
     });
     if (!g_audio_ready) {
         std::cerr << "[th04-port] Audio device initialization failed: " << SDL_GetError() << "\n";
@@ -352,6 +355,11 @@ void ShutdownAudio() noexcept {
         g_audio.shutdown();
         g_audio_ready = false;
     }
+}
+
+bool LoadEfsBank(const unsigned char* data, int size) {
+    std::lock_guard<std::mutex> lock(g_audio.mutex());
+    return size > 0 && g_beeper.load(data, size);
 }
 
 bool LoadEfcBank(const unsigned char* data, int size) {
@@ -419,10 +427,16 @@ void AudioFadeOut(int speed) noexcept {
     g_synth.start_fadeout(4.7f / static_cast<float>(speed));
 }
 
-void AudioPlaySe(int id) noexcept {
+void AudioPlaySe(int id, bool beep) noexcept {
     if (id <= 0 || id > 15) return;
     std::lock_guard<std::mutex> lock(g_audio.mutex());
-    g_synth.play_se_id(id);
+    if (beep) {
+        g_synth.play_se_id(0);
+        g_beeper.play(id);
+    } else {
+        g_beeper.stop();
+        g_synth.play_se_id(id);
+    }
 }
 
 void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_rgba_bottom_up, int width) {

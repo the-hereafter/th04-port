@@ -13,6 +13,9 @@
 #include "Game/SelectCharaScreen/SelectCharaScreen.h"
 #include "Game/Stage/Dialogue/Dialogue.h"
 #include "Game/SchemeSwitcher.h"
+#include "Game/ED/Ending.h"
+#include "efs_beeper.hpp"
+#include "Game/HighScoreScreen/HighScoreScreen.h"
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
 #include "Game/Stage/Summary/Summary.h"
@@ -43,6 +46,146 @@ extern "C" void th05_key(int,int);
 
 namespace th5w {
 struct PracticeTests {
+ static void checkBeeper() {
+    auto& pack=CGame::s_pCurGame->m_th5Dat2;
+    const int id=pack.GetChildFileIndex("MIKO.EFS");
+    assert(id>=0);
+    const auto* bytes=pack.GetChildFileContentPointer(id);
+    const auto size=pack.GetChildFileLength(id);
+    for (int rate:{44100,48000}) {
+        th04::EfsBeeper beeper(rate);
+        assert(beeper.load(bytes,size));
+        assert(!beeper.load(bytes,0));
+        std::array<std::int16_t,256> pcm{};
+        for (int effect=1;effect<=15;++effect) {
+            beeper.play(effect);
+            bool heard=false;
+            for (int i=0;i<16;++i) {
+                pcm.fill(0);
+                beeper.mix(pcm.data(),128);
+                for (int j=0;j<256;j+=2) {
+                    assert(pcm[j]==pcm[j+1]);
+                    heard|=pcm[j]!=0;
+                }
+            }
+            assert(heard);
+        }
+        beeper.volume(0);
+        pcm.fill(0);
+        beeper.play(1);
+        for (int i=0;i<8;++i) beeper.mix(pcm.data(),128);
+        for (auto sample:pcm) assert(!sample);
+    }
+    puts("MIKO.EFS effects 1-15 at 44.1/48 kHz and mute verified");
+ }
+ static void checkClearBonus() {
+    auto stage=std::make_unique<CStage>();
+    stage->Initialize();
+    auto& g=CGame::GVar();
+    const int rank=g.m_playDifficulty;
+    assert(!stage->m_pBoss);
+    stage->m_pBoss=new CBossStage4;
+    stage->m_pBoss->m_pStage=stage.get();
+    CSummary::Snapshot bonus{};
+    bonus.raw=123457;
+    // MAIN 24783-24903 multiplies and truncates separately after each modifier.
+    constexpr int lives[]={10,7,5,3}, credit[]={10,8,6,4}, difficulty[]={5,10,12,14,10};
+    for (int l=0;l<4;++l) for (int c=0;c<4;++c) for (int d=0;d<5;++d) {
+        stage->m_nLifeOnContinue=l+3;
+        stage->m_nContinueUsed=c;
+        g.m_playDifficulty=d;
+        stage->m_pBoss->m_bSuccessDefeat=true;
+        const auto expected=bonus.raw*lives[l]/10*credit[c]/10*difficulty[d]/10;
+        assert(stage->m_pSummary->ApplyModifiers(bonus)==expected);
+        stage->m_pBoss->m_bSuccessDefeat=false;
+        assert(stage->m_pSummary->ApplyModifiers(bonus)==0);
+    }
+    g.m_playDifficulty=rank;
+    auto scores=std::make_unique<CGlobalVariableAndStatistics>();
+    std::memset(scores->m_bExtraPlayable,0,sizeof(scores->m_bExtraPlayable));
+    for (int r=0;r<5;++r) for (int bits=0;bits<=3;++bits) {
+        std::memset(scores->m_clearFlags,0,sizeof(scores->m_clearFlags));
+        scores->m_clearFlags[1][r]=bits;
+        for (int shot=0;shot<2;++shot) {
+            assert(!scores->ExtraUnlocked(0,shot));
+            assert(scores->ExtraUnlocked(1,shot)==(r>=1 && r<=3 && (bits&(1<<shot))));
+        }
+    }
+    puts("clear bonus modifiers, timeout and per-shot unlocks verified");
+ }
+ static void checkEndings() {
+    auto& g=CGame::GVar();
+    const int bgm=g.m_bgmMode, ch=g.m_playChara, shot=g.m_playShotType, rank=g.m_playDifficulty;
+    g.m_playDifficulty=1;
+    for (int style=0;style<4;++style) for (int good=0;good<2;++good) {
+        g.m_playChara=style/2;
+        g.m_playShotType=style%2;
+        g.m_bgmMode=0;
+        CEnding ending;
+        ending.Initialize(good);
+        assert(ending.m_scene==CEnding::Scene::Script);
+        int steps=0;
+        while (ending.m_scene==CEnding::Scene::Script && steps<30000) {
+            th05_key(90,(steps++/3)&1);
+            ending.Step();
+        }
+        th05_key(90,0);
+        assert(ending.m_scene==CEnding::Scene::Staff);
+        int cues=0;
+        while (ending.m_scene==CEnding::Scene::Staff && steps<40000) {
+            cues|=1<<ending.m_staffCue;
+            if (ending.m_staffAge==1) ending.Draw();
+            ending.Step();
+            ++steps;
+        }
+        assert(cues==0x7ff && ending.m_scene==CEnding::Scene::Done);
+        assert(ending.m_staffPage==1 && ending.m_staffVisible==(1u<<8));
+    }
+    {
+        // input_s.asm keeps Shift separate and never puts Ctrl into key_det.
+        CEnding text;
+        text.Initialize(1);
+        text.m_waitKey=true;
+        text.m_waitReleased=false;
+        text.m_wait=10;
+        th05_key(17,1);
+        th05_key(16,1);
+        text.Step();
+        assert(text.m_waitReleased && text.m_wait==10);
+        th05_key(16,0);
+        th05_key(17,0);
+        text.Step();
+        th05_key(17,1);
+        text.Step();
+        th05_key(17,0);
+        assert(text.m_wait==8);
+    }
+    // Simulate an unavailable PMD device despite a nonzero BGM setting.
+    CEnding silent;
+    silent.Initialize(1);
+    g.m_bgmMode=1;
+    silent.m_waitMeasure=3;
+    silent.m_wait=3;
+    silent.Step();
+    assert(silent.m_wait==2);
+    g.m_bgmMode=0;
+    assert(silent.StartStaff()==0);
+    g.m_bgmMode=1;
+    assert(!silent.m_musicLoaded);
+    int frames=0;
+    while (frames<5000 && silent.m_scene!=CEnding::Scene::Done) {
+        silent.Step();
+        ++frames;
+    }
+    // Initial fade, 11 waits sharing a transition tick, 15 dissolves, three fades.
+    assert(frames==205+64+10*160-11+15*126+3*69);
+    assert(silent.m_scene==CEnding::Scene::Done);
+    g.m_bgmMode=bgm;
+    g.m_playChara=ch;
+    g.m_playShotType=shot;
+    g.m_playDifficulty=rank;
+    puts("all eight endings, eleven staff cues and unavailable audio verified");
+ }
  static void checkBossAttackLimits() {
     auto stage=std::make_unique<CStage>();
     stage->Initialize();
@@ -385,6 +528,40 @@ struct PracticeTests {
     g.Run();
     assert(g.m_pCurScheme);
     auto &v=g.m_globalVar;
+    // ReC98 th04/formats/scoredat/recreate.cpp, OP and MAINE.
+    for (int ch=0;ch<2;++ch) for (int rank=0;rank<5;++rank) {
+        if (v.m_scoreSegmentValid[ch][rank]) continue;
+        for (int row=0;row<10;++row) {
+            assert(v.m_highScore[ch][rank][row]*10==(10-row)*10000);
+            assert(v.m_highScoreFlag[ch][rank][row]==5-row/2);
+        }
+    }
+    if (!v.m_scoreSegmentValid[0][1]) {
+        v.m_playChara=v.m_playShotType=v.m_playStage=0;
+        v.m_playDifficulty=1;
+        v.m_runTurboMode=true;
+        for (int units:{999,1000,10000}) {
+            v.m_curScore=units;
+            CHighScoreScreen screen;
+            screen.Initialize(false,false);
+            assert(screen.m_entryRow==(units<1000 ? -1 : units==1000 ? 9 : 0));
+        }
+        puts("native default score cutoffs and equal-score placement verified");
+    }
+    {
+        const bool turbo=v.m_runTurboMode;
+        for (int rank=0;rank<4;++rank) for (int perf:{4,16,32}) {
+            const int limit=24+perf+rank*8;
+            for (bool fast:{false,true}) for (int frame:{100,101}) for (int count:{limit-1,limit}) {
+                v.m_runTurboMode=fast;
+                original::BeginTimingFrame();
+                original::BulletSlowdown(count,frame,rank,perf);
+                assert(original::FrameDelay()==(!fast && frame==100 && count>=limit ? 2 : 1));
+            }
+        }
+        v.m_runTurboMode=turbo;
+        original::BeginTimingFrame();
+    }
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
     {
@@ -434,6 +611,52 @@ struct PracticeTests {
         assert(original::Demo().seed==(seed*0x015a4e35u+1u)*0x015a4e35u+1u);
         assert(v.m_highScoreName[0][1][9][0]==0xac);
         puts("continue uses rolled score, awards ties and consumes two encoding keys");
+    }
+    {
+        // _continues_used aliases _score[0]. MAINE ranks all eight digits.
+        v.m_playStage=0;
+        v.OnBeginGame();
+        v.m_runTurboMode=true;
+        auto stage=std::make_unique<CStage>();
+        stage->Initialize();
+        const int top=v.m_highScore[0][1][0];
+        stage->m_drawScore=stage->m_curScore=top+1;
+        stage->m_nContinueUsed=1;
+        stage->CommitContinueAccept();
+        v.LoadHighScore();
+        v.m_curScore=top+1;
+        v.m_nContinueUsed=0;
+        CHighScoreScreen lower;
+        lower.Initialize(false,false);
+        assert(lower.m_entryRow==1);
+        assert(CHighScoreScreen::Points(lower.m_table[0][1][0])==(top+1)*10+1);
+        v.m_nContinueUsed=2;
+        const auto stats=original::Stats();
+        original::EndStage(0,v.m_curScore,false,true);
+        assert(original::Stats().finalScore==(top+1)*10+2);
+        original::Stats()=stats;
+        CHighScoreScreen higher;
+        higher.Initialize(false,false);
+        assert(higher.m_entryRow==0);
+        higher.SaveEntry();
+        v.LoadHighScore();
+        CHighScoreScreen saved;
+        saved.Initialize(true,false);
+        assert(CHighScoreScreen::Points(saved.m_table[0][1][0])==(top+1)*10+2);
+        assert(CHighScoreScreen::Points(saved.m_table[0][1][1])==(top+1)*10+1);
+        v.OnBeginGame();
+        stage=std::make_unique<CStage>();
+        stage->Initialize();
+        assert(stage->m_drawHighScore==top+1 && stage->m_drawHighScoreContinues==2);
+        stage->m_drawScore=top;
+        stage->m_curScore=top+1;
+        stage->StepScore();
+        assert(!stage->m_hiscorePopupShown);
+        stage->m_drawScore=top;
+        stage->m_nContinueUsed=2;
+        stage->StepScore();
+        assert(stage->m_hiscorePopupShown);
+        puts("continue digit ranks and survives score save/reload");
     }
     for (int late:{0,1}) {
         v.m_playStage=0;
@@ -551,6 +774,9 @@ struct PracticeTests {
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
     v.OnBeginGame();
+    checkBeeper();
+    checkClearBonus();
+    checkEndings();
     checkBossAttackLimits();
     v.OnBeginGame();
     checkBossDefeatZap();
@@ -1232,6 +1458,7 @@ struct PracticeTests {
         real.m_hiscorePopupShown=false;
         real.m_drawScore=299999;
         real.m_curScore=real.m_drawHighScore=300000;
+        real.m_drawHighScoreContinues=real.m_nContinueUsed=0;
         real.m_nCurLife=3;
         real.StepScore();
         assert(real.m_hiscorePopupShown && real.m_drawScore==300000);

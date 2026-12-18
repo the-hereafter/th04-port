@@ -37,7 +37,7 @@ export async function createAudio() {
         }
         return {
             context, analyser,
-            bank(bytes) { transfer(bytes, true); },
+            bank(bytes, kind = 1) { transfer(bytes, kind); },
             song(bytes) { transfer(bytes, false); },
             select(name, title) { this.track = { name, title }; },
             measure() { return context.state === 'running' ? bar : -1; },
@@ -45,7 +45,7 @@ export async function createAudio() {
                 if (command === 0) { generation++; bar = -1; }
                 node.port.postMessage({ command, value, generation });
             },
-            sound(id) { this.action(7, id); },
+            sound(id, beep = false) { this.action(beep ? 9 : 7, id); },
             focus(active) {
                 if (context.state !== 'closed') return active ? context.resume() : context.suspend();
             },

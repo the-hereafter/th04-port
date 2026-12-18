@@ -16,6 +16,7 @@ void ToggleFullscreen() noexcept;
 
 bool InitAudio();
 void ShutdownAudio() noexcept;
+bool LoadEfsBank(const unsigned char* data, int size);
 bool LoadEfcBank(const unsigned char* data, int size);
 bool LoadPmdSong(const unsigned char* data, int size);
 void AudioPlay() noexcept;
@@ -25,7 +26,7 @@ void AudioStop() noexcept;
 int AudioMeasure() noexcept;
 void AudioSetVolume(float vol_0_1) noexcept;
 void AudioFadeOut(int speed) noexcept;
-void AudioPlaySe(int id) noexcept;
+void AudioPlaySe(int id, bool beep) noexcept;
 
 // Dynamic on-demand Win32 GDI text rasterization (bottom-up RGBA8888, 16px tall).
 // No prebaked glyph bitmaps; handles CP932 (Shift-JIS), CP936 (GBK), UTF-8, and UTF-32 (12000).

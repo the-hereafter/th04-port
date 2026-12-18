@@ -340,6 +340,7 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 {
 	memset(m_clearFlags, 0, sizeof(m_clearFlags));
 	memset(m_scoreSegmentValid, 0, sizeof(m_scoreSegmentValid));
+	memset(m_highScoreContinues, 0, sizeof(m_highScoreContinues));
 	for (int i=0;i<4;i++)
 		for (int j=0;j<5;j++)
 			for (int k=0;k<10;k++)
@@ -348,7 +349,8 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 				memset(m_highScoreName[i][j][k], 0xC4, 8);
 				m_highScoreName[i][j][k][8]=0;
 				m_highScoreName[i][j][k][9]=0;
-				m_highScore[i][j][k]=(10-k)*10000;
+				// TH04 scoredat_recreate: 100,000 through 10,000 points, stored here in tens.
+				m_highScore[i][j][k]=(10-k)*1000;
 				m_highScoreFlag[i][j][k]=(unsigned char)(5 - (k / 2));
 			}
 
@@ -405,6 +407,7 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 							}
 							// GENSOU.SCR stores all 8 visible digits; th04-port stores score in 10-point units
 							m_highScore[ch][rk][r] = (int)(scoreVal / 10);
+							m_highScoreContinues[ch][rk][r] = static_cast<unsigned char>(scoreVal % 10);
 							m_highScoreFlag[ch][rk][r] = dec[172 + r];
 						}
 						// ReC98 th04/hiscore/view.cpp:491-497: SCOREDAT_NOT_CLEARED = 25; any value > 3 means not cleared.
@@ -463,6 +466,8 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 					{
 						memcpy(m_highScoreName[i][j][k], names[i][j][k], 10);
 						m_highScoreName[i][j][k][9] = 0;
+						const unsigned char digit = names[i][j][k][9];
+						m_highScoreContinues[i][j][k] = digit <= 9 ? digit : 0;
 						m_highScore[i][j][k] = scores[i][j][k];
 						m_highScoreFlag[i][j][k] = flags[i][j][k];
 					}
@@ -484,7 +489,10 @@ bool CGlobalVariableAndStatistics::SaveHighScore()
 		for (int j=0;j<5;j++)
 			for (int k=0;k<10;k++)
 			{
-				append(m_highScoreName[i][j][k], 10);
+				// Eight name glyphs and NUL. Older builds wrote zero to the
+				// unused tenth byte and ignore it when loading the same row.
+				append(m_highScoreName[i][j][k], 9);
+				append(&m_highScoreContinues[i][j][k], 1);
 				append(&m_highScore[i][j][k], 4);
 				append(&m_highScoreFlag[i][j][k], 1);
 			}
