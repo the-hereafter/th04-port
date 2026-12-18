@@ -559,8 +559,8 @@ void CBossStage6::Defeat()
 	Sound(12);
 	m_pStage->m_pChara->m_invulnerableTimeLeft = 255;
 	m_pStage->m_curScrFade = 150;
+	m_pStage->m_pEnemyBullet->m_noEnemyBullet = m_bSuccessDefeat;
 	if (m_bSuccessDefeat) {
-		m_pStage->m_pEnemyBullet->m_noEnemyBullet = true;
 		AddDefeatScoreAndPopupNumbers(70);
 	}
 }

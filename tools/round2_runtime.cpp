@@ -36,8 +36,10 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/FloatingText/FloatingText.h"
 #include "Game/Stage/Boss/BossStage2.h"
 #include "Game/Stage/Boss/BossStage4.h"
-#include "Game/Stage/EnemyBullet/EnemyBullet.h"
+#include "Game/Stage/Boss/BossStage5.h"
 #include "Game/Stage/Boss/BossStage6.h"
+#include "Game/Stage/Boss/BossStageEx.h"
+#include "Game/Stage/EnemyBullet/EnemyBullet.h"
 #include "Game/Stage/StageResource.h"
 #include "portable/Graphics.hpp"
 #include "portable/GameText.hpp"
@@ -120,6 +122,208 @@ struct PracticeTests {
         assert(checked == 301);
     }
     locale::GameLanguage() = language;
+ }
+ static void checkBossAttackLimits() {
+    auto stage=std::make_unique<CStage>();
+    stage->Initialize();
+    auto& g=CGame::GVar();
+    const int player=g.m_playChara, rank=g.m_playDifficulty;
+    stage->m_curFrame=101;
+    auto setup=[&](CBoss& boss,int phase,int frame,int mode) {
+        stage->m_pCharaBullet->Initialize();
+        stage->m_pEnemyBullet->Initialize();
+        stage->m_pItem->Initialize();
+        boss.m_pStage=stage.get();
+        boss.Initialize();
+        boss.m_curMode=mode;
+        boss.m_curPhase=phase;
+        boss.m_curPhaseFrame=frame;
+        boss.m_curPhaseEndHP=0;
+        boss.m_curHP=1;
+        boss.m_bSuccessDefeat=false;
+    };
+    auto addShot=[&](CBoss& boss) {
+        auto* shot=stage->m_pCharaBullet->Allocate(boss.m_curX,boss.m_curY,0,1);
+        assert(shot);
+        shot->inHitSnapshot=true;
+    };
+    CBossStage1 orange;
+    CBossStage2 kurumi;
+    CBossStage3 elly;
+    CBossStage4 duel;
+    CBossStage5 yuuka5;
+    CBossStage6 yuuka6;
+    CBossStageEx extra;
+    // Each sample starts just before the original hit-test increment.
+    const auto lastHit=[&](CBoss& boss,int phase,int lastAward,int mode=0) {
+        for (int f:{lastAward-1,lastAward}) {
+            setup(boss,phase,f,mode);
+            if (&boss==&extra) extra.m_gengetsu=phase==8;
+            addShot(boss);
+            boss.Step();
+            assert(boss.m_curHP==0 && boss.m_curPhase==phase+1);
+            assert(boss.m_bSuccessDefeat==(f<lastAward));
+        }
+    };
+    g.m_playChara=1;
+    // Both ring openers explicitly write the outlined blue pattern.
+    for (int phase:{2,4}) {
+        setup(kurumi,phase,96,0);
+        kurumi.m_curHP=4800;
+        stage->m_pEnemyBullet->SharedTemplate().bulletImg=52;
+        kurumi.Step();
+        assert(stage->m_pEnemyBullet->TemplatePatnum()==55);
+    }
+    lastHit(orange,4,600,1);     // MAIN 20542-20555
+    lastHit(kurumi,5,599,1);     // MAIN 19616-19629
+    lastHit(duel,11,999);        // MAIN 27802-27814
+    lastHit(yuuka5,17,999);      // MAIN 14648-14660
+    lastHit(yuuka6,16,2499);     // MAIN 22950-22962
+    lastHit(extra,6,3999);       // MAIN 18309-18321
+    lastHit(extra,8,4999);       // MAIN 29424-29436
+    setup(kurumi,5,698,1);
+    kurumi.Step();
+    assert(kurumi.m_curPhase==5 && kurumi.m_curPhaseFrame==699);
+    kurumi.Step();
+    assert(kurumi.m_curPhase==6 && !kurumi.m_bSuccessDefeat);
+
+    // MAIN 24362-24442. Cycle 32 sets HP to zero and falls through
+    // to the hit test. Cycle 40 bypasses it after the fourth HP gate.
+    for (int tier=0;tier<=4;++tier) {
+        setup(elly,3,32,-1);
+        elly.m_tier=tier;
+        elly.m_nModeChange=8*(tier+1)-1;
+        elly.m_curHP=6000-1500*tier;
+        elly.Step();
+        assert(elly.m_curPhase==(tier>=3?4:3));
+        assert(elly.m_bSuccessDefeat==(tier==3));
+        if (tier<4) assert(elly.m_curHP==6000-1500*(tier+1));
+    }
+    constexpr int spread[] = {255,128,32,8};
+    constexpr int orbs[] = {4,6,8,12};
+    constexpr int radius5[] = {144,160,168,180};
+    constexpr int radius6[] = {48,64,80,96};
+    constexpr int spins[] = {1,1,2,4};
+    for (int d=0;d<4;++d) {
+        g.m_playDifficulty=d;
+        // MAIN 20070-20133. Easy skips every other volley.
+        stage->m_playerPerformance=16;
+        for (int sf:{100,104}) for (int hp:{700,701}) {
+            setup(orange,3,1,1);
+            stage->m_curFrame=sf;
+            orange.m_curX=192*16;
+            orange.m_curY=64*16;
+            orange.m_curHP=hp;
+            orange.Step();
+            int count=0;
+            for (const auto& b:stage->m_pEnemyBullet->m_bullets) count+=b.flag!=0;
+            // Counts after bullet_template_tune and the minimum one spawn.
+            constexpr int highHP[]={1,1,1,2}, lowHP[]={1,2,3,8};
+            const int perSide=hp>700 ? highHP[d] : lowHP[d];
+            assert(count==((d==0 && sf==104) ? 0 : perSide*2));
+        }
+        stage->m_curFrame=101;
+        setup(kurumi,5,16,1);
+        assert(kurumi.m_spreadInterval==spread[d]);
+        setup(duel,4,32,0);
+        duel.Step();
+        int active=0;
+        for (const auto& orb:duel.m_orbs) active+=orb.active;
+        assert(active==orbs[d]);
+        setup(yuuka5,2,1,1);
+        assert(yuuka5.m_laserRadius==radius5[d]);
+        setup(yuuka6,14,48,0);
+        assert(yuuka6.m_laserRadius==radius6[d] && yuuka6.m_spinRing==spins[d]);
+        yuuka6.m_pose=CBossStage6::Shield;
+        original::Demo().ringIndex=0;
+        yuuka6.ShieldAttack();
+        assert(original::Demo().ringIndex==(d==0?0:1));
+        const int end=d>=2?156:144;
+        yuuka6.m_curPhaseFrame=end-1;
+        yuuka6.ShieldAttack();
+        assert(yuuka6.m_curMode==0);
+        yuuka6.m_curPhaseFrame=end;
+        yuuka6.ShieldAttack();
+        assert(yuuka6.m_curMode==-1 && yuuka6.m_curPhaseFrame==0);
+    }
+
+    // Only Mugetsu drops items on the cycle limit.
+    for (bool gengetsu:{false,true}) {
+        setup(extra,2,gengetsu?64:17,-1);
+        extra.m_gengetsu=gengetsu;
+        extra.m_nModeChange=gengetsu?21:35;
+        extra.m_curPhaseEndHP=gengetsu?14700:3700;
+        extra.m_curHP=gengetsu?18700:9400;
+        const auto before=stage->m_curScore;
+        extra.Step();
+        assert(extra.m_curPhase==3 && stage->m_curScore==before);
+        assert(bool(stage->m_pItem->m_item[0].flag)==!gengetsu);
+        assert(bool(stage->m_pItem->m_item[4].flag)==!gengetsu);
+        assert(!stage->m_pItem->m_item[5].flag);
+        assert(stage->m_pEnemyBullet->GetClearBulletTimeLeft()==(gengetsu?0:20));
+    }
+    // MAIN 29392-29406. At 1500 phase advancement skips the hit.
+    for (int f:{1499,1500}) {
+        setup(extra,7,f,-1);
+        extra.m_gengetsu=true;
+        extra.m_curPhaseEndHP=3000;
+        extra.m_curHP=3001;
+        const auto before=stage->m_curScore;
+        addShot(extra);
+        extra.Step();
+        assert(extra.m_curPhase==8 && extra.m_curHP==3000);
+        assert((stage->m_curScore!=before)==(f<1500));
+        assert(bool(stage->m_pItem->m_item[0].flag)==(f<1500));
+    }
+    g.m_playChara=0;
+    setup(duel,2,64,-1);
+    duel.m_nModeChange=51;
+    duel.m_curHP=6000;
+    addShot(duel);
+    duel.Step();
+    assert(duel.m_curHP==6000 && duel.m_curPhase==3 && !duel.m_bSuccessDefeat);
+    g.m_playChara=player;
+    g.m_playDifficulty=rank;
+    puts("final attacks: last eligible hit, timeout and cycle boundaries");
+ }
+ static void checkBossDefeatZap() {
+    auto stage=std::make_unique<CStage>();
+    stage->Initialize();
+    auto& zap=stage->m_pEnemyBullet->m_noEnemyBullet;
+    CBossStageEx extra;
+    const auto run=[&](CBoss& boss,int phase,int units) {
+        boss.m_pStage=stage.get();
+        for (bool success:{false,true}) {
+            stage->m_pEnemyBullet->Initialize();
+            boss.Initialize();
+            if (&boss==&extra) extra.m_gengetsu=phase==9;
+            boss.m_curPhase=phase;
+            boss.m_curPhaseFrame=31;
+            boss.m_bSuccessDefeat=success;
+            // MAIN writes the phase result even when it is zero. Seed a
+            // nonzero zap frame to distinguish overwriting from doing nothing.
+            zap=7;
+            const int score=stage->m_curScore;
+            boss.Step();
+            assert(boss.m_curPhase==0xfe && boss.m_curPhaseFrame==0);
+            assert(zap==int(success));
+            assert(stage->m_curScore-score==(success ? (units*1280)&65535 : 0));
+        }
+    };
+    CBossStage1 orange; run(orange,5,10);
+    CBossStage2 kurumi; run(kurumi,6,20);
+    CBossStage3 elly; run(elly,4,40);
+    CBossStage4 duel;
+    auto& game=CGame::GVar();
+    const int player=game.m_playChara;
+    game.m_playChara=0; run(duel,3,40);
+    game.m_playChara=1; run(duel,12,40);
+    game.m_playChara=player;
+    CBossStage5 yuuka5; run(yuuka5,18,60);
+    CBossStage6 yuuka6; run(yuuka6,17,70);
+    run(extra,7,200);
+    run(extra,9,200);
+    puts("boss defeat writes the zap result and awards only a successful clear");
  }
  static void checkBossDamageAndDrops() {
     auto stage=std::make_unique<CStage>();
@@ -422,6 +626,10 @@ struct PracticeTests {
     v.m_playStage=3;
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
+    v.OnBeginGame();
+    checkBossAttackLimits();
+    v.OnBeginGame();
+    checkBossDefeatZap();
     v.OnBeginGame();
     checkBossDamageAndDrops();
     v.OnBeginGame();
