@@ -52,7 +52,10 @@ void CBoss::AbsorbHits()
 
 bool CBoss::ApplyDamageAndCheckPhaseEnd()
 {
-	const int damage = CheckHits(m_bossDmgAreaHalfWidth, m_bossDmgAreaHalfHeight, 4);
+	// TH04 boss.hpp:32 stores one byte after shots_hittest scores the full word.
+	// Practice fast-forward uses an artificial phase-ending damage value.
+	const int hits = CheckHits(m_bossDmgAreaHalfWidth, m_bossDmgAreaHalfHeight, 4);
+	const int damage = m_pStage->m_practiceSeekDamage ? hits : static_cast<unsigned char>(hits);
 	m_bHitThisFrame = damage != 0;
 	m_curHP -= damage;
 	m_HPLostThisFrame = damage;

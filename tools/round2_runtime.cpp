@@ -21,6 +21,8 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/GatherEffect/GatherEffect.h"
 #include "Game/Stage/Laser/Laser.h"
 #include "Game/Stage/Enemy/Enemy.h"
+#include "Game/Stage/MidBoss/MidBossStage2.h"
+#include "Game/Stage/MidBoss/MidBossStage3.h"
 #include "Game/Stage/SparkEffect/SparkEffect.h"
 #include "Game/Stage/PopupNumber/PopupNumber.h"
 #include "Game/Stage/Chara/Chara.h"
@@ -39,6 +41,64 @@ extern "C" void th05_key(int,int);
 
 namespace th5w {
 struct PracticeTests {
+ static void checkBossDamageAndDrops() {
+    auto stage=std::make_unique<CStage>();
+    stage->Initialize();
+    CBossStage6 boss;
+    boss.m_pStage=stage.get();
+    boss.m_curX=192*16;
+    boss.m_curY=96*16;
+    boss.m_bossDmgAreaHalfWidth=boss.m_bossDmgAreaHalfHeight=16*16;
+    boss.m_curHP=101;
+    boss.m_curPhaseEndHP=100;
+    auto& shots=*stage->m_pCharaBullet;
+    // Synthetic overflow. Score takes the word, boss.damage_this_frame a byte.
+    for (int extra:{1,2}) {
+        shots.Initialize();
+        for (int damage:{255,extra*2}) {
+            auto* shot=shots.Allocate(boss.m_curX,boss.m_curY,0,damage);
+            assert(shot);
+            shot->inHitSnapshot=true;
+        }
+        const int score=stage->m_curScore;
+        const bool ended=boss.ApplyDamageAndCheckPhaseEnd();
+        assert(stage->m_curScore-score==255+extra);
+        assert(boss.m_HPLostThisFrame==extra-1 && boss.m_curHP==102-extra);
+        assert(ended==(extra==2) && boss.m_bHitThisFrame==ended);
+    }
+    stage->m_practiceSeekDamage=1;
+    boss.m_curHP=2400;
+    const bool skipped=boss.ApplyDamageAndCheckPhaseEnd();
+    assert(skipped);
+    stage->m_practiceSeekDamage=0;
+    auto& items=*stage->m_pItem;
+    for (int power:{123,124,127,128}) {
+        items.Initialize();
+        stage->m_pChara->SetPower(power);
+        stage->m_pEnemyBullet->ResetClearBulletTimeLeft(0);
+        original::Demo().ringIndex=0;
+        boss.m_curPhaseFrame=39;
+        boss.m_curMode=boss.m_nModeChange=4;
+        boss.m_bTimeoutPhaseEnd=true;
+        boss.EndPhase(80,0);
+        assert(!items.m_item[0].flag && original::Demo().ringIndex==0);
+        assert(!stage->m_pEnemyBullet->GetClearBulletTimeLeft());
+        assert(boss.m_curPhaseFrame==0 && boss.m_curMode==0 && boss.m_nModeChange==0);
+        const int score=stage->m_curScore;
+        boss.AddDefeatScoreAndPopupNumbers(60);
+        assert(stage->m_curScore-score==11264 && original::Demo().ringIndex==120);
+        boss.EndPhase(40,0);
+        assert(original::Demo().ringIndex==130 && boss.m_bTimeoutPhaseEnd);
+        assert(boss.m_curHP==80 && boss.m_curPhaseEndHP==40);
+        assert(stage->m_pEnemyBullet->GetClearBulletTimeLeft()==20);
+        for (int i=0;i<5;++i) {
+            const int kind=power==128 ? ITEM_POINT : power==123 && i==2 ? ITEM_BIGPOWER : ITEM_POWER;
+            assert(items.m_item[i].flag && items.m_item[i].itemType==kind);
+        }
+        assert(!items.m_item[5].flag);
+    }
+    puts("boss damage width, timeout, score and drop thresholds");
+ }
  static void test(){
     CGame g; CGame::s_pCurGame=&g; g.m_globalVar.m_playStage=0;
     static_assert(th04boss::NextGauge(0, 128, 128) == 1);
@@ -287,8 +347,52 @@ struct PracticeTests {
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
     v.OnBeginGame();
+    checkBossDamageAndDrops();
+    v.OnBeginGame();
     CStage real;
     real.Initialize();
+    {
+        // The last midboss callback still supplies the next Search Shot.
+        const auto savedDemo=original::Demo();
+        CMidBossStage2 second;
+        CMidBossStage3 third;
+        auto checkTarget=[&](CMidBoss& enemy,int phase) {
+            enemy.m_pStage=&real;
+            enemy.Initialize();
+            enemy.m_curPhase=phase;
+            enemy.m_curX=180*16;
+            enemy.m_curY=phase==3 ? -16 : 64*16;
+            real.m_pCharaBullet->Initialize();
+            real.m_bHomingEnemyExist=false;
+            real.m_pEnemy->m_noAddEnemy=true;
+            const auto result=enemy.Step();
+            assert(result==1 && !real.m_pEnemy->m_noAddEnemy);
+            original::Demo().ringIndex=0;
+            // Level 2 also draws once for the main shot, independent of targeting.
+            real.m_pCharaBullet->FireReimu(2,false,18,96*16,320*16);
+            assert(original::Demo().ringIndex==3);
+            assert(real.m_bHomingEnemyExist && real.m_homingEnemyX==enemy.m_curX && real.m_homingEnemyY==enemy.m_curY);
+        };
+        checkTarget(second,3);
+        checkTarget(third,3);
+        checkTarget(third,0xff);
+        real.m_pCharaBullet->Initialize();
+        original::Demo()=savedDemo;
+        puts("final midboss target consumed by next Reimu A volley");
+    }
+    {
+        // MAIN:12884,12917. The template fields are bytes before tuning.
+        ENEMY actor{};
+        unsigned char code[]={
+            0x24, 2, 0x25, 249, 0x26, 1, 0x27, 254, 0x06, 0,
+            0x25, 7, 0x27, 3, 0x06, 0
+        };
+        actor.pScript=actor.pScriptBase=code;
+        real.m_pEnemy->StepEnemyScript(&actor);
+        assert(actor.shootInfo.shootAngle==251 && actor.shootInfo.bulletSpeed==255);
+        real.m_pEnemy->StepEnemyScript(&actor);
+        assert(actor.shootInfo.shootAngle==2 && actor.shootInfo.bulletSpeed==2);
+    }
     {
         CBossStage6 boss;
         boss.m_bSuccessDefeat=true;
