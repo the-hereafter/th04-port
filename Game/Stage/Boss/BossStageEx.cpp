@@ -816,8 +816,8 @@ void CBossStageEx::StepDefeat()
 			m_curPhase=0xfe; m_curPhaseFrame=0; m_curImage=4;
 			m_pStage->m_bPlaySound[12]=true;
 			m_pStage->m_pChara->m_invulnerableTimeLeft=255;
+			m_pStage->m_pEnemyBullet->m_noEnemyBullet = m_bSuccessDefeat;
 			if (m_bSuccessDefeat) {
-				m_pStage->m_pEnemyBullet->m_noEnemyBullet=true;
 				ScoreBonus(200);
 			}
 		}
