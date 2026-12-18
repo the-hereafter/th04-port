@@ -475,9 +475,9 @@
     "F2 は残機を通常通り消費し、最後の残機の後もゲームオーバーにしません。"
   ],
   [
-    "TH05 原速为 56 fps；此项调整游戏运行速度，音乐保持原速。",
-    "TH05 runs at 56 fps. This changes game speed while preserving music speed.",
-    "TH05 の標準速度は 56 fps です。ゲーム速度を変更し、音楽の速度は維持します。"
+    "TH04 原速为 56 fps；此项调整游戏运行速度，音乐保持原速。",
+    "TH04 runs at 56 fps. This changes game speed while preserving music speed.",
+    "TH04 の標準速度は 56 fps です。ゲーム速度を変更し、音楽の速度は維持します。"
   ],
   [
     "练习中 Miss 后自动重试；Shift+F 可手动触发。",

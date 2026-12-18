@@ -244,6 +244,11 @@ double NowMs() noexcept {
 
 bool CreateWindowAndGL(const char* title, int width, int height) {
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
+#ifdef _WIN32
+        // Use the same icon group as Explorer for the taskbar and title bar.
+        SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
+        SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO)) {
             std::cerr << "[th04-port] SDL_Init failed: " << SDL_GetError() << "\n";
             return false;
@@ -902,7 +907,7 @@ int run_desktop(const RunOptions& opt) {
     const int dump_segment=!opt.replay_trace.empty()?opt.segment:opt.demo?opt.demo:1;
     if(!opt.dump_trace.empty()&&!th04_dump_trace(opt.dump_trace.u8string().c_str()))return 1;
     if (!th05_initialize()) {
-        std::cerr << "[th04-port] th05_initialize() failed"
+        std::cerr << "[th04-port] Game initialization failed"
                   << (g_last_error.empty() ? "" : (": " + g_last_error)) << "\n";
 #ifdef _WIN32
         if (!g_smoke_mode && !opt.live_mirror) {
@@ -974,7 +979,7 @@ int run_desktop(const RunOptions& opt) {
                 }
             }
             if (!th05_alive()) {
-                std::cerr << "[th04-port] th05_alive() became false at frame " << f << "\n";
+                std::cerr << "[th04-port] Game stopped at frame " << f << "\n";
                 break;
             }
             if (want_capture) {

@@ -135,7 +135,7 @@ void static KeysRect(ImDrawList* p, ImVec2 pos, ImVec2 size, float border_size, 
 
 void RecordKey(int ver, uint32_t cur_key)
 {
-    // Native TH05 input bits; C and D are not bound in this game.
+    // TH04 input bits; C and D are not bound in this game.
     const uint32_t masks[END]={1,2,4,8,32,16,0,0,128,64};
     for(int i=0;i<END;i++)g_key_mask[i]=masks[i];
     for (int i = 0; i < END; i++) {
