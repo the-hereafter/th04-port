@@ -42,6 +42,7 @@ CGlobalVariableAndStatistics::CGlobalVariableAndStatistics(void)
 	memset(m_clearFlags,0,sizeof(m_clearFlags));
  m_turboMode=m_runTurboMode=true;
 	m_bReplayMode=false;
+	m_bPracticeMode=false;
 	DisableReplaySave();
 	memset(m_practiceUnlocked,0,sizeof(m_practiceUnlocked));
 }
