@@ -166,7 +166,7 @@ void CChara::DropBomb()
 	m_bombTimer=0;
 	m_bombDrawFrame=0;
 	m_invulnerableTimeLeft=m_bombInvulnerableTime;
-	m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(m_bombClearEnemyBulletTime);
+	m_pStage->m_pEnemyBullet->ResetClearBulletTimeLeft(m_bombClearEnemyBulletTime);
 	m_pStage->m_bPlaySound[13]=true;
 	m_pStage->m_bInCharaBombForItem=true;
 	m_pStage->m_nBomb++;original::Bomb();
@@ -403,7 +403,7 @@ void CChara::Step()
 				{
 					if (practice::ConsumeLife(m_pStage->m_nCurLife)) m_pStage->m_nCurLife--;
 					m_pStage->m_nCurBomb=m_pStage->m_nBombOnMiss;
-					m_pStage->m_pEnemyBullet->SetClearBulletTimeLeft(32);
+					m_pStage->m_pEnemyBullet->ResetClearBulletTimeLeft(32);
 				}
 			}
 		}

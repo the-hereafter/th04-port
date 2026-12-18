@@ -493,6 +493,19 @@ bool CGlobalVariableAndStatistics::SaveHighScore()
 	return AtomicWriteBytes(TH05_SAVE("th04_score.dat"), buf.data(), buf.size());
 }
 
+void CGlobalVariableAndStatistics::RestoreReplayStageStart()
+{
+	m_curPower = m_replay.m_curPower[m_playStage];
+	m_powerOverflowLevel = m_replay.m_powerOverflowLevel[m_playStage];
+	m_curDream = m_replay.m_curDream[m_playStage];
+	m_nCurLife = m_replay.m_nCurLife[m_playStage];
+	m_nCurBomb = m_replay.m_nCurBomb[m_playStage];
+	m_curScore = m_replay.m_curScore[m_playStage];
+	m_totalNPointItem = m_replay.m_totalNPointItem[m_playStage];
+	m_playerPerformance = m_replay.m_playerPerformance[m_playStage];
+	m_itemRankProgress = m_replay.m_itemRankProgress[m_playStage];
+}
+
 void CGlobalVariableAndStatistics::OnBeginGame()
 {
 	practice::ResetRun();
@@ -507,17 +520,9 @@ void CGlobalVariableAndStatistics::OnBeginGame()
   m_practiceConfig=m_replay.m_practiceConfig;
 		for (int i=0;i<7;i++)
 			m_randomSeed[i]=m_replay.m_randSeed[i];
-		m_curPower=m_replay.m_curPower[m_playStage];
-		m_powerOverflowLevel=m_replay.m_powerOverflowLevel[m_playStage];
-		m_curDream=m_replay.m_curDream[m_playStage];
-		m_nCurLife=m_replay.m_nCurLife[m_playStage];
-		m_nCurBomb=m_replay.m_nCurBomb[m_playStage];
+		RestoreReplayStageStart();
 		m_nLifeOnContinue=m_replay.m_nInitLife;
 		m_nBombOnMiss=m_replay.m_nInitBomb;
-		m_curScore=m_replay.m_curScore[m_playStage];
-		m_totalNPointItem=m_replay.m_totalNPointItem[m_playStage];
-		m_playerPerformance=m_replay.m_playerPerformance[m_playStage];
-  m_itemRankProgress=m_replay.m_itemRankProgress[m_playStage];
 		m_bPracticeMode=m_replay.m_bPracticeMode;
 		m_playDifficulty=m_replay.m_playDifficulty;
 		m_playChara=m_replay.m_playChara & 1;

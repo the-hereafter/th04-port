@@ -15,6 +15,7 @@
 #include "Game/SchemeSwitcher.h"
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
+#include "Game/Stage/Summary/Summary.h"
 #include "Game/Stage/Item/Item.h"
 #include "Game/Stage/Circle/Circle.h"
 #include "Game/Stage/GatherEffect/GatherEffect.h"
@@ -120,12 +121,194 @@ struct PracticeTests {
     g.Run();
     assert(g.m_pCurScheme);
     auto &v=g.m_globalVar;
+    v.m_playChara=v.m_playShotType=0;
+    v.m_playDifficulty=1;
+    {
+        // MAIN keeps the unpaid part of the tally for the next stage.
+        v.m_playStage=0;
+        v.OnBeginGame();
+        {
+            auto first=std::make_unique<CStage>();
+            first->Initialize();
+            first->SetDream(7);
+            first->m_curScore=450000;
+            first->m_drawScore=299999;
+            first->m_drawScoreDelta=6111;
+            first->m_extendsGained=0;
+            first->SetQuit(STAGE_END_CLEAR);
+            first->m_nQuitFrameLeft=0;
+            const int result=first->StepQuit();
+            assert(result==STAGE_END_CLEAR);
+        }
+        v.m_playStage=1;
+        auto next=std::make_unique<CStage>();
+        next->Initialize();
+        assert(next->GetDream()==0 && next->GetDreamScore()==0 && v.m_replay.m_curDream[1]==0);
+        assert(next->m_curScore==450000 && next->m_drawScore==299999);
+        const int lives=next->m_nCurLife;
+        next->StepScore();
+        assert(next->m_drawScore==306110 && next->m_nCurLife==lives+1);
+        puts("pending stage bonus rolls into an extend after transition");
+    }
+    {
+        // CONTINUE ranks the rolled digits, including a tie at the cutoff.
+        v.m_playStage=0;
+        v.OnBeginGame();
+        v.m_runTurboMode=true;
+        auto stage=std::make_unique<CStage>();
+        stage->Initialize();
+        const int last=v.m_highScore[0][1][9];
+        assert(last>0);
+        stage->m_drawScore=last-1;
+        stage->m_curScore=last+1;
+        const auto seed=original::Demo().seed;
+        stage->CommitContinueAccept();
+        assert(original::Demo().seed==seed && v.m_highScore[0][1][9]==last);
+        stage->m_drawScore=stage->m_curScore=last;
+        stage->m_nContinueUsed=0;
+        stage->CommitContinueAccept();
+        assert(original::Demo().seed==(seed*0x015a4e35u+1u)*0x015a4e35u+1u);
+        assert(v.m_highScoreName[0][1][9][0]==0xac);
+        puts("continue uses rolled score, awards ties and consumes two encoding keys");
+    }
+    for (int late:{0,1}) {
+        v.m_playStage=0;
+        v.OnBeginGame();
+        auto stage=std::make_unique<CStage>();
+        stage->Initialize();
+        auto& player=*stage->m_pChara;
+        auto& bullets=*stage->m_pEnemyBullet;
+        stage->m_curGameKeyState=0;
+        stage->m_nCurLife=3;
+        stage->m_nCurBomb=1;
+        stage->m_playerPerformance=24;
+        stage->SetDream(3);
+        player.SetPower(120);
+        assert(player.m_invulnerableTimeLeft==64);
+        player.m_bMiss=true;
+        player.m_invulnerableTimeLeft=2;
+        player.Step();
+        assert(!player.m_bMiss && player.m_nextLifeComeTimeLeft==0);
+        player.m_bMiss=true;
+        for (int i=0;i<7+late;++i) player.Step();
+        assert(player.m_nextLifeComeTimeLeft==33-late);
+        if (!late) bullets.SetClearBulletTimeLeft(220);
+        stage->m_curGameKeyState=16;
+        player.Step();
+        assert(stage->m_bInCharaBomb==!late && stage->m_nCurBomb==late);
+        stage->m_curGameKeyState=0;
+        if (!late) {
+            assert(player.m_nextLifeComeTimeLeft==0 && player.m_cannotControlTimeLeft==0);
+            assert(player.m_invulnerableTimeLeft==255 && stage->m_nMiss==0);
+            assert(bullets.GetClearBulletTimeLeft()==192);
+            assert(stage->m_bInCharaBombForItem);
+            for (int i=0;i<176;++i) player.StepBomb();
+            assert(stage->m_bInCharaBombForItem);
+            player.StepBomb();
+            assert(!stage->m_bInCharaBombForItem && stage->m_bInCharaBomb);
+            while (player.m_bombTimer<226) player.StepBomb();
+            assert(stage->m_bInCharaBomb);
+            player.StepBomb();
+            assert(!stage->m_bInCharaBomb && stage->GetDream()==3);
+        } else {
+            assert(stage->m_nMiss==1 && stage->m_playerPerformance==17);
+            assert(stage->GetDream()==2 && player.GetPower()==104);
+            bullets.SetClearBulletTimeLeft(90);
+            for (int i=0;i<31;++i) player.Step();
+            assert(player.m_nextLifeComeTimeLeft==0 && player.m_cannotControlTimeLeft==32);
+            assert(stage->m_nCurLife==2 && stage->m_nCurBomb==stage->m_nBombOnMiss);
+            assert(player.m_invulnerableTimeLeft==153);
+            assert(bullets.GetClearBulletTimeLeft()==32);
+        }
+    }
+    puts("deathbomb boundary, miss, respawn and bomb timers");
+    {
+        v.m_playStage=0;
+        v.OnBeginGame();
+        auto stage=std::make_unique<CStage>();
+        stage->Initialize();
+        auto& player=*stage->m_pChara;
+        auto& pool=*stage->m_pEnemyBullet;
+        player.m_invulnerableTimeLeft=0;
+        stage->m_curNGraze=998;
+        auto pellet=[&](int slot,int x,int y) {
+            auto& b=pool.m_bullets[slot];
+            b.flag=1;
+            b.dieStageAndMoveType=2;
+            b.curX=player.m_curX+x;
+            b.curY=player.m_curY+y;
+        };
+        pellet(239,-256,352);
+        pellet(238,320,-352);
+        pellet(237,-257,0);
+        pellet(236,321,0);
+        pellet(235,0,353);
+        pellet(234,64,64);
+        const int before=stage->m_curScore;
+        pool.Step();
+        assert(stage->m_curNGraze==999 && stage->m_curScore==before+250);
+        assert(pool.m_bullets[239].bornStageAndGrazeFlag==1 && pool.m_bullets[238].bornStageAndGrazeFlag==1);
+        for (int i=235;i<=237;++i) assert(pool.m_bullets[i].bornStageAndGrazeFlag==0);
+        assert(!player.m_bMiss && pool.m_bullets[234].bornStageAndGrazeFlag==1);
+        pool.Step();
+        assert(player.m_bMiss && pool.m_bullets[234].flag==2);
+        assert(stage->m_curScore==before+250);
+        for (int rank:{0,1,2,3,4}) {
+            v.m_playDifficulty=rank;
+            pool.Initialize();
+            for (int i=0;i<60;++i) pellet(i,0,0);
+            pool.m_noEnemyBullet=1;
+            const int start=stage->m_curScore;
+            for (int i=1;i<16;++i) pool.Step();
+            assert(stage->m_curScore==start && pool.m_noEnemyBullet==16);
+            int expected=0, reward=1, step=1;
+            const int cap=rank==0 ? 1000 : rank==4 ? 2000 : 1600;
+            for (int i=0;i<60;++i) {
+                expected+=reward;
+                reward=(std::min)(reward+step,cap);
+                step+=3;
+            }
+            pool.Step();
+            assert(stage->m_curScore==start+expected && pool.m_noEnemyBullet==0);
+        }
+        v.m_playDifficulty=1;
+        stage->m_playerPerformance=16;
+        stage->m_itemRankProgress=31;
+        stage->m_itemMissRankProgress=63;
+        stage->m_bInCharaBombForItem=true;
+        player.CaughtItem(100,52*16,ITEM_POINT);
+        assert(stage->m_playerPerformance==17 && stage->m_itemRankProgress==7);
+        stage->m_pItem->OnMissItem(ITEM_POINT);
+        assert(stage->m_playerPerformance==16 && stage->m_itemMissRankProgress==17);
+        v.m_replay.CloseStage();
+        puts("graze bounds, delayed hit, all five zap caps and item rank thresholds");
+    }
     v.m_playStage=3;
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
     v.OnBeginGame();
     CStage real;
     real.Initialize();
+    {
+        CBossStage6 boss;
+        boss.m_bSuccessDefeat=true;
+        auto* saved=real.m_pBoss;
+        const int lives=real.m_nCurLife;
+        real.m_pBoss=&boss;
+        v.m_playStage=5;
+        real.m_nCurLife=1;
+        assert(real.m_pSummary->BuildSnapshot().components[4]==0);
+        real.m_nCurLife=0;
+        assert(real.m_pSummary->BuildSnapshot().components[4]==64536);
+        v.m_playStage=6;
+        v.m_playDifficulty=4;
+        assert(real.m_pSummary->BuildSnapshot().components[4]==62536);
+        real.m_nCurLife=lives;
+        real.m_pBoss=saved;
+        v.m_playStage=3;
+        v.m_playDifficulty=1;
+        puts("all-clear life bonus uses unsigned word arithmetic");
+    }
     {
         const auto savedDemo=original::Demo();
         auto& rng=original::Demo();

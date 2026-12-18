@@ -56,6 +56,7 @@ int shotHitCounterNextStage = -1;
 unsigned char carriedShotHitCounter = 0;
 unsigned char carriedShotTailUsed = 0;
 unsigned short carriedDirection = 0, carriedScoreStep = 0;
+unsigned int carriedPendingScore = 0;
 int carriedSparkRingOffset = 0;
 bool carriedHomingExist = true;
 float carriedHomingX = 0.0f, carriedHomingY = 0.0f;
@@ -128,7 +129,7 @@ void CStage::UploadVarToGlobal()
 	CGame::GVar().m_powerOverflowLevel=m_powerOverflowLevel;
 	CGame::GVar().m_curDream=m_curDream;
 	CGame::GVar().m_curScore=m_curScore;
-	CGame::GVar().m_curHighScore=m_highScore;
+	CGame::GVar().m_curHighScore=m_drawHighScore;
 	CGame::GVar().m_totalNPointItem=m_totalNPointItem;
 	CGame::GVar().m_playerPerformance=m_playerPerformance;
  CGame::GVar().m_itemRankProgress=m_itemRankProgress;
@@ -162,9 +163,12 @@ void CStage::DownloadVarFromGlobal()
 			dst.SetShotTailUsed(carriedShotTailUsed);
 			dst.SetLastDirection(carriedDirection);
 			dst.scoreStep = carriedScoreStep;
-			dst.sparkRingOffset = carriedSparkRingOffset & ~15;
-			dst.itemMissRankProgress = g.m_itemMissRankProgress;
-			dst.extendsGained = g.m_extendsGained;
+			dst.SetPendingScore(carriedPendingScore);
+			dst.sparkRingOffset = static_cast<unsigned short>(carriedSparkRingOffset & ~15);
+			dst.misses = original::Stats().misses;
+			dst.bombs = original::Stats().bombs;
+			dst.itemMissRankProgress = static_cast<unsigned short>(g.m_itemMissRankProgress);
+			dst.extendsGained = static_cast<unsigned short>(g.m_extendsGained);
 			dst.homingX = carriedHomingX;
 			dst.homingY = carriedHomingY;
 			dst.optionX = carriedOptionX;
@@ -191,8 +195,7 @@ void CStage::DownloadVarFromGlobal()
 	m_nCurBomb=CGame::GVar().m_nCurBomb;
 	m_powerOverflowLevel=CGame::GVar().m_powerOverflowLevel;
 	// ReC98 th04_main.asm:319-325,934-945: normal stage entry resets Dream count and bonus cache to 0.
-	m_curDream=(CGame::GVar().m_bPracticeMode || CGame::GVar().m_bReplayMode)
-		? std::clamp(CGame::GVar().m_curDream,0,7) : 0;
+	m_curDream=g.m_curDream;
 	m_dreamScore=kDreamScoreTable[m_curDream];
 	m_curScore=CGame::GVar().m_curScore;
 	m_highScore=CGame::GVar().m_curHighScore;
@@ -263,6 +266,10 @@ void CStage::InitChara()
 
 void CStage::Initialize()
 {
+	// TH04 MAIN resets Dream before the first input of every story stage.
+	auto& g=CGame::GVar();
+	g.m_curDream=g.m_bPracticeMode ? std::clamp(g.m_curDream,0,7) : 0;
+
 	bool replayOpenFailed = false;
 	if (original::DemoActive()) {}
 	else if (CGame::GVar().m_bReplayMode==false)
@@ -308,9 +315,18 @@ void CStage::Initialize()
 	m_nBomb=0;
 
 	DownloadVarFromGlobal();
-	m_drawScore=m_curScore;
+	// TH04 boss/boss.cpp:320-346 carries unpaid points across MAIN stages.
+	// Only StepScore may roll them into the displayed score and award extends.
+	const auto& start=CGame::GVar().m_replay.m_stageCarry[CGame::GVar().m_playStage];
+	// MAIN:25027-25045 uses run totals to award stage-end playperf.
+	// Legacy replays have no totals and keep the counts from continuous play.
+	if (start.valid && (start.misses || start.bombs) && CGame::GVar().m_bReplayMode) {
+		original::Stats().misses=start.misses;
+		original::Stats().bombs=start.bombs;
+	}
+	m_drawScore=m_curScore-(start.valid ? int(start.PendingScore()) : 0);
 	m_drawScoreDelta=0;
-	m_drawHighScore=m_highScore;
+	m_drawHighScore=(std::max)(CGame::GVar().m_curHighScore,m_drawScore);
 	m_hiscorePopupShown=false;
 
 	m_playAreaUpperLeftX=CGame::s_pCurGame->m_playArea.left;
@@ -352,6 +368,10 @@ void CStage::Initialize()
 		m_homingEnemyX = c.homingX;
 		m_homingEnemyY = c.homingY;
 		m_hiscorePopupShown = (c.flags & 4) != 0;
+	}
+	if (!replayCarried && g.m_bReplayMode && shotHitCounterNextStage==curStage) {
+		m_pCharaBullet->m_originalHitCounter = carriedShotHitCounter;
+		m_pCharaBullet->m_tailUsed = carriedShotTailUsed;
 	}
 	shotHitCounterNextStage = -1;
 	m_pEnemyBullet=new CEnemyBullet(this);
@@ -866,6 +886,17 @@ int CStage::StepQuit()
 		     CGame::GVar().m_playStage >= 5))
 			m_quitCode = STAGE_END_REPLAY_END;
 	shotHitCounterNextStage = -1;
+	const auto& game = CGame::GVar();
+	if (game.m_bReplayMode && m_quitCode == STAGE_END_CLEAR && game.m_playStage < 5) {
+		// Pre-TCR4 replays still carry MAIN:7177's hit counter, but use
+		// the recorded stage seed to refill the random ring.
+		const int next = game.m_playStage + 1;
+		if (game.m_replay.m_stageFlag[next] && !game.m_replay.m_stageCarry[next].valid) {
+			carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
+			carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
+			shotHitCounterNextStage = next;
+		}
+	}
 	if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_playStage < 5 &&
 	    !CGame::GVar().m_bPracticeMode && !CGame::GVar().m_bReplayMode && !original::DemoActive() &&
 	    !original::TraceReplayActive())
@@ -874,6 +905,7 @@ int CStage::StepQuit()
 		carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
 		carriedDirection = m_pChara->m_originalLastDirection;
 		carriedScoreStep = static_cast<unsigned short>(m_drawScoreDelta);
+		carriedPendingScore = m_curScore-m_drawScore;
 		carriedSparkRingOffset = m_pSparkEffect ? m_pSparkEffect->m_nativeRingOffset : 0;
 		carriedHomingExist = m_bHomingEnemyExist;
 		carriedHomingX = m_homingEnemyX;
@@ -1341,7 +1373,9 @@ void CStage::CommitContinueAccept()
 		const int rk=std::clamp(g.m_playDifficulty,0,4);
 		int place=10;
 		for (int i=9;i>=0;--i) {
-			if (m_curScore>g.m_highScore[ch][rk][i]) place=i;
+			// TH04 hiscore.cpp:23-49 compares the rolled digits. Ties
+			// continue up the table, including a tie for the last place.
+			if (m_drawScore>=g.m_highScore[ch][rk][i]) place=i;
 			else break;
 		}
 		if (place<10) {
@@ -1352,7 +1386,7 @@ void CStage::CommitContinueAccept()
 			}
 			static const unsigned char gContinue[10]={0xAC,0xB8,0xB7,0xBD,0xB2,0xB7,0xBE,0xAE,0,0};
 			memcpy(g.m_highScoreName[ch][rk][place],gContinue,10);
-			g.m_highScore[ch][rk][place]=m_curScore;
+			g.m_highScore[ch][rk][place]=m_drawScore;
 			g.m_highScoreFlag[ch][rk][place]=static_cast<unsigned char>(
 				g.m_playStage!=6 ? (0xA1+g.m_playStage) : 0xA1);
 			// ReC98 th04/main/hiscore.cpp:50-100 & scoredat/encode.cpp:7-23:

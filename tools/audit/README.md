@@ -4,6 +4,8 @@
 
 [第二阶段交叉审计](cross-audit-pools.md) 记录敌弹、道具、随机数消耗和对象池的核对结果、四项修复与回归范围。
 
+[第三阶段交叉审计](cross-audit-score.md) 记录计分、擦弹、连锁奖励、动态难度、残机、Bomb、死亡、无敌时间和录像转关的复测结果。
+
 适用于本机提供的零售版和 ReC98 GAME=4 b6ba5b0。使用 Python 3.10+、NumPy、Visual Studio 2022 C++ x64 工具链，工作目录为 th04-port。只在本地使用原版文件和采集结果，不随工具发布。
 
 ## Windows 逻辑复核和重绘回归

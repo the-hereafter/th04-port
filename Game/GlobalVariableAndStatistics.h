@@ -122,6 +122,7 @@ public:
 	char m_replaySubDir[100];
 public:
 	void Initialize();
+	void RestoreReplayStageStart();
 	void OnBeginGame();
 public:
 	CGlobalVariableAndStatistics(void);
