@@ -54,6 +54,8 @@ namespace {
 // The port creates a new CStage per level, so hand it over on normal stage clears.
 int shotHitCounterNextStage = -1;
 unsigned char carriedShotHitCounter = 0;
+unsigned char carriedShotTailUsed = 0;
+unsigned short carriedDirection = 0, carriedScoreStep = 0;
 int carriedSparkRingOffset = 0;
 bool carriedHomingExist = true;
 float carriedHomingX = 0.0f, carriedHomingY = 0.0f;
@@ -157,6 +159,9 @@ void CStage::DownloadVarFromGlobal()
 				(carriedOptionValid ? 2 : 0) | (carriedHiscorePopupShown ? 4 : 0));
 			dst.liveSeed = original::Demo().seed;
 			dst.shotHitCounter = carriedShotHitCounter;
+			dst.SetShotTailUsed(carriedShotTailUsed);
+			dst.SetLastDirection(carriedDirection);
+			dst.scoreStep = carriedScoreStep;
 			dst.sparkRingOffset = carriedSparkRingOffset & ~15;
 			dst.itemMissRankProgress = g.m_itemMissRankProgress;
 			dst.extendsGained = g.m_extendsGained;
@@ -329,6 +334,9 @@ void CStage::Initialize()
 	m_pCharaBullet=new CCharaBullet(this);
 	if (carryingOver) {
 		m_pCharaBullet->m_originalHitCounter = carriedShotHitCounter;
+		m_pCharaBullet->m_tailUsed = carriedShotTailUsed;
+		m_pChara->m_originalLastDirection = carriedDirection;
+		m_drawScoreDelta = carriedScoreStep;
 		m_bHomingEnemyExist = carriedHomingExist;
 		m_homingEnemyX = carriedHomingX;
 		m_homingEnemyY = carriedHomingY;
@@ -336,6 +344,10 @@ void CStage::Initialize()
 	} else if (replayCarried) {
 		const auto& c = CGame::GVar().m_replay.m_stageCarry[curStage];
 		m_pCharaBullet->m_originalHitCounter = c.shotHitCounter;
+		m_pCharaBullet->m_tailUsed = c.ShotTailUsed();
+		// MAIN.EXE keeps word_2598C and _score_delta_frame between stages.
+		m_pChara->m_originalLastDirection = c.LastDirection();
+		m_drawScoreDelta = c.scoreStep;
 		m_bHomingEnemyExist = (c.flags & 1) != 0;
 		m_homingEnemyX = c.homingX;
 		m_homingEnemyY = c.homingY;
@@ -599,7 +611,8 @@ void CStage::UpdateScoreExtend()
 	// ReC98 score_extend_update_and_render checks digits independently.
 	// Internal scores omit the displayed trailing zero.
 	const int millions=(m_drawScore/100000)%10;
-	const int tenMillions=(m_drawScore/1000000)%10;
+	// scoreupd.asm leaves the most significant byte unnormalized at 100M.
+	const int tenMillions=m_drawScore/1000000;
 	bool extend=false;
 	switch (m_extendsGained) {
 	case 0: extend=millions>=3; break;
@@ -858,6 +871,9 @@ int CStage::StepQuit()
 	    !original::TraceReplayActive())
 	{
 		carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
+		carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
+		carriedDirection = m_pChara->m_originalLastDirection;
+		carriedScoreStep = static_cast<unsigned short>(m_drawScoreDelta);
 		carriedSparkRingOffset = m_pSparkEffect ? m_pSparkEffect->m_nativeRingOffset : 0;
 		carriedHomingExist = m_bHomingEnemyExist;
 		carriedHomingX = m_homingEnemyX;

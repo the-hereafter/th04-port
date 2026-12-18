@@ -7,6 +7,8 @@ namespace th5w {
 class CBossStage6 : public CBoss
 {
 	friend class CStage;
+	friend class CCharaBullet;
+	friend struct PracticeTests;
 	struct ChaseCross {
 		int hp = 0, age = 0, angle = 0, deathFrame = -1;
 		int deathCel = -1;

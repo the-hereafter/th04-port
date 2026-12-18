@@ -316,6 +316,15 @@ void CStage::AppendObjectTrace(std::string& row) const
 		row += extra;
 		first = false;
 	}
+	if (m_pCharaBullet->m_tailUsed) {
+		row += "],\"shot_tail\":[";
+		for (int i=0;i<m_pCharaBullet->m_tailUsed;++i) {
+			const auto& o=m_pCharaBullet->m_tail[i];
+			snprintf(extra,sizeof(extra),"%s[%d,%.9g,%.9g,%.9g,%.9g,%d,%d]",
+			         i ? "," : "",i,o.curX,o.curY,o.velX,o.velY,o.imgIdx,o.damage);
+			row += extra;
+		}
+	}
 	row += "],\"items\":[";
 	first = true;
 	for (int slot = 0; slot < ITEM_N_RECORD; ++slot)

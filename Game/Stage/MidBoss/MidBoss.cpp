@@ -30,7 +30,7 @@ void CMidBoss::AddDefeatScoreAndPopupNumbers(int bonusUnits)
 	// The current midboss awards are at most 30 units. Keep score posting
 	// separate from the shared popup loop and the boss timeout flag.
 	m_pStage->AddScore(bonusUnits * 1280);
-	th04boss::ShowDefeatNumbers(*m_pStage->m_pPopupNumber, m_pStage->m_pStageRes->m_palette,
+	th04boss::ShowDefeatNumbers(*m_pStage->m_pPopupNumber,
 	                            m_curX, m_curY, bonusUnits);
 }
 
