@@ -105,7 +105,7 @@ bool Valid(const Header& h) {
         && unsigned(h.score)<=214748364 && unsigned(h.high)<=214748364
         && unsigned(h.totalPoints)<=1000000 && unsigned(h.continues)<=3 && h.credits<=3-unsigned(h.continues)
         && unsigned(h.overflow)<=42 && unsigned(c.sparkRingOffset)<96 && !(c.sparkRingOffset&15)
-        && c.ValidCounters() && unsigned(c.extendsGained)<=255
+        && c.ValidScore(2,h.score) && c.ValidCounters() && unsigned(c.extendsGained)<=255
         && unsigned(c.itemMissRankProgress)<256 && c.valid<=1 && pos(c.homingX) && pos(c.homingY) && pos(c.optionX) && pos(c.optionY)
         && h.inputs>0 && h.inputs<=MaxInputs && h.touches<=h.inputs && h.changes<=h.inputs
         && !(h.tools & ~(HadAssist|ToolBits)) && unsigned(h.displayed)<=214748364 && unsigned(h.frame+1u)<=MaxInputs+60000;

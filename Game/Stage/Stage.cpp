@@ -114,7 +114,7 @@ void CStage::UploadVarToGlobal()
 	CGame::GVar().m_powerOverflowLevel=m_powerOverflowLevel;
 	CGame::GVar().m_curDream=m_curDream;
 	CGame::GVar().m_curScore=m_curScore;
-	CGame::GVar().m_curHighScore=m_highScore;
+	CGame::GVar().m_curHighScore=m_drawHighScore;
 	CGame::GVar().m_totalNPointItem=m_totalNPointItem;
 	CGame::GVar().m_playerPerformance=m_playerPerformance;
  CGame::GVar().m_itemRankProgress=m_itemRankProgress;
@@ -272,9 +272,18 @@ void CStage::Initialize()
 	m_nBomb=0;
 
 	DownloadVarFromGlobal();
-	m_drawScore=m_curScore;
+	// TH04 boss/boss.cpp:320-346 carries unpaid points across MAIN stages.
+	// Only StepScore may roll them into the displayed score and award extends.
+	const auto& start=CGame::GVar().m_replay.m_stageCarry[CGame::GVar().m_playStage];
+	// MAIN:25027-25045 uses run totals to award stage-end playperf.
+	// Legacy replays have no totals and keep the counts from continuous play.
+	if (start.valid && (start.misses || start.bombs) && CGame::GVar().m_bReplayMode) {
+		original::Stats().misses=start.misses;
+		original::Stats().bombs=start.bombs;
+	}
+	m_drawScore=m_curScore-(start.valid ? int(start.PendingScore()) : 0);
 	m_drawScoreDelta=0;
-	m_drawHighScore=m_highScore;
+	m_drawHighScore=(std::max)(CGame::GVar().m_curHighScore,m_drawScore);
 	m_hiscorePopupShown=false;
 
 	m_playAreaUpperLeftX=CGame::s_pCurGame->m_playArea.left;
@@ -741,9 +750,11 @@ void CStage::PrepareNextStage()
 	c.bulletTemplateAngle = original::Demo().bulletTemplateAngle;
 	c.midbossExplodeAngle = game.m_midbossExplodeAngle;
 	c.shotHitCounter = m_pCharaBullet->m_originalHitCounter;
-	c.sparkRingOffset = m_pSparkEffect ? m_pSparkEffect->m_nativeRingOffset & ~15 : 0;
-	c.itemMissRankProgress = game.m_itemMissRankProgress;
-	c.extendsGained = game.m_extendsGained;
+	c.sparkRingOffset = m_pSparkEffect ? static_cast<unsigned short>(m_pSparkEffect->m_nativeRingOffset & ~15) : 0;
+	c.misses = original::Stats().misses;
+	c.bombs = original::Stats().bombs;
+	c.itemMissRankProgress = static_cast<unsigned short>(game.m_itemMissRankProgress);
+	c.extendsGained = static_cast<unsigned short>(game.m_extendsGained);
 	c.homingX = m_homingEnemyX;
 	c.homingY = m_homingEnemyY;
 	const bool optionValid = m_pChara && m_pChara->HasValidOptionPos();
@@ -755,6 +766,7 @@ void CStage::PrepareNextStage()
 	c.SetShotTailUsed(m_pCharaBullet->m_tailUsed);
 	c.SetLastDirection(m_pChara->m_originalLastDirection);
 	c.scoreStep = static_cast<unsigned short>(m_drawScoreDelta);
+	c.SetPendingScore(m_curScore-m_drawScore);
 	game.m_pendingStage = next;
 }
 
@@ -1166,7 +1178,9 @@ void CStage::CommitContinueAccept()
 		const int rk=std::clamp(g.m_playDifficulty,0,4);
 		int place=10;
 		for (int i=9;i>=0;--i) {
-			if (m_curScore>g.m_highScore[ch][rk][i]) place=i;
+			// TH04 hiscore.cpp:23-49 compares the rolled digits. Ties
+			// continue up the table, including a tie for the last place.
+			if (m_drawScore>=g.m_highScore[ch][rk][i]) place=i;
 			else break;
 		}
 		if (place<10) {
@@ -1177,7 +1191,7 @@ void CStage::CommitContinueAccept()
 			}
 			static const unsigned char gContinue[10]={0xAC,0xB8,0xB7,0xBD,0xB2,0xB7,0xBE,0xAE,0,0};
 			memcpy(g.m_highScoreName[ch][rk][place],gContinue,10);
-			g.m_highScore[ch][rk][place]=m_curScore;
+			g.m_highScore[ch][rk][place]=m_drawScore;
 			g.m_highScoreFlag[ch][rk][place]=static_cast<unsigned char>(
 				g.m_playStage!=6 ? (0xA1+g.m_playStage) : 0xA1);
 			// ReC98 th04/main/hiscore.cpp:50-100 & scoredat/encode.cpp:7-23:

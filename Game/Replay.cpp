@@ -104,7 +104,7 @@ Chunk ChunkType(const char* tag)
 	return Chunk::None;
 }
 
-// TCR4 v1 stores fields in this order. Do not serialize compiler padding.
+// TCR4 stores fields in this order. Do not serialize compiler padding.
 template<class State, class Transfer>
 bool TransferCarry(State& c, Transfer transfer)
 {
@@ -112,8 +112,9 @@ bool TransferCarry(State& c, Transfer transfer)
 	return transfer(c.valid) && transfer(c.bulletTemplateAngle) &&
 	       transfer(c.midbossExplodeAngle) && transfer(c.flags) && transfer(c.liveSeed) &&
 	       transfer(c.shotHitCounter) && transfer(c.movement) && transfer(c.scoreStep) &&
-	       transfer(c.sparkRingOffset) &&
-	       transfer(c.itemMissRankProgress) && transfer(c.extendsGained) &&
+	       transfer(c.sparkRingOffset) && transfer(c.misses) && transfer(c.bombs) &&
+	       transfer(c.itemMissRankProgress) && transfer(c.pendingLow) &&
+	       transfer(c.extendsGained) && transfer(c.pendingHigh) &&
 	       transfer(c.homingX) && transfer(c.homingY) && transfer(c.optionX) && transfer(c.optionY);
 }
 
@@ -128,7 +129,7 @@ bool ReadChunks(FILE* fp, CReplay& replay)
 		unsigned int version;
 		if (fread(tag + 1, 1, 3, fp) != 3 || fread(&version, 4, 1, fp) != 1) return false;
 		const Chunk chunk = ChunkType(tag);
-		if (chunk <= previous || (chunk != Chunk::Combat && version != 1)) return false;
+		if (chunk <= previous || (chunk != Chunk::Combat && version != 1 && !(chunk == Chunk::Carry && version == 2))) return false;
 		previous = chunk;
 		switch (chunk)
 		{
@@ -182,7 +183,7 @@ bool ReadChunks(FILE* fp, CReplay& replay)
 				if (!TransferCarry(c, [fp](auto& field) {
 					return fread(&field, sizeof(field), 1, fp) == 1;
 				})) return false;
-				if (c.valid > 1 || !c.ValidCounters() || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
+				if (!c.ValidScore(version,replay.m_curScore[stage]) || c.valid > 1 || !c.ValidCounters() || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
 				    !std::isfinite(c.optionX) || !std::isfinite(c.optionY))
 					return false;
 			}
@@ -304,7 +305,8 @@ bool CReplay::SaveFile(const char *fileName)
  bool hasCarry=false;
  for(int i=0;i<7;i++) if(m_stageCarry[i].valid) hasCarry=true;
  if(hasCarry){
-  const unsigned int version=1;
+  unsigned int version=1;
+  for (const auto& carry:m_stageCarry) if (carry.NeedsV2()) version=2;
   FAIL_CLOSE_RETURN(fwrite("TCR4",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
   for(int i=0;i<7;i++){

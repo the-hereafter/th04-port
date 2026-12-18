@@ -38,12 +38,33 @@ def check(exe, assets):
         assert second[0]['score_delta_frame'] == last['score_delta_frame'] > 0
         direct = play('live', 1)
         assert len(second) == len(direct) > 1000 and second[0]['type'] == 'stage_init'
-        # Direct entry counts misses and bombs from that stage onward.
-        for expected, actual in zip(second, direct):
-            for k in ('misses', 'bombs_used'):
-                actual[k] += second[0][k]
-            assert expected == actual, expected['frame']
-        print('PASS live / continuous / direct', len(live), len(direct))
+        assert second[0]['misses'] and second[0]['bombs_used']
+        assert second == direct
+        print('PASS live / continuous / direct including rank counters', len(live), len(direct))
+
+        # A larger stage bonus can leave points rolling after the fade.
+        carry = len(data) - 280 + 40
+        assert struct.unpack_from('<I', data, len(data) - 284)[0] == 2
+        pending = bytearray(data)
+        debt = min(70001, second[0]['score'] // 10)
+        assert debt > 0
+        struct.pack_into('<H', pending, carry + 18, debt & 65535)
+        struct.pack_into('<H', pending, carry + 22, debt >> 16)
+        (work / 'pending.rpy').write_bytes(pending)
+        init, body = play('pending', 1)[:2]
+        assert init['score_delta'] == debt and init['score'] == second[0]['score'] - debt * 10
+        assert body['score'] == init['score'] + body['score_delta_frame'] * 10
+        print('PASS unpaid score on direct stage entry')
+
+        # V1 has zero high bytes. Sequential playback must preserve live totals.
+        old = bytearray(data)
+        struct.pack_into('<I', old, len(data) - 284, 1)
+        for i in range(7):
+            for offset in (14, 18, 22):
+                struct.pack_into('<H', old, len(old) - 280 + 40*i + offset, 0)
+        (work / 'carry1.rpy').write_bytes(old)
+        assert play('carry1') == live
+        print('PASS TCR4 v1 continuous playback')
 
         # First stage-2 input holds left and right. MAIN retries without
         # the previous direction, so the opposite key moves by 4 pixels.
