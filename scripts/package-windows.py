@@ -36,7 +36,7 @@ def package(build, commit):
     files['双击开始游戏.bat'] = b'@echo off\r\ncd /d "%~dp0" || exit /b 1\r\nstart "" "%~dp0th04-port.exe"\r\n'
     files['GENSO/原版资源放这里.txt'] = windows_text(
         '请将自己持有的原版文件放在此目录，保留文件名。\n東方幻想.郷\n幻想郷ED.DAT\n')
-    files['试玩说明.txt'] = windows_text(f"""东方幻想乡  /  TH04 Windows x64 试玩版  /  {commit[:7]}
+    files['使用说明.txt'] = windows_text(f"""东方幻想乡  /  TH04 Windows x64  /  {commit[:7]}
 
 1. 完整解压到可写的文件夹。请保留程序旁的两个 DLL。
 2. 将原版的 東方幻想.郷 和 幻想郷ED.DAT 放进 GENSO 文件夹。
