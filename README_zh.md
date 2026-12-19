@@ -4,6 +4,8 @@
 
 《東方幻想郷 〜 Lotus Land Story》（TH04）的 Windows 和浏览器移植版。
 
+[PC-98 自动对照工具与其他旧作适配说明](tools/README.md) · [自动构建下载](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Aclassic)
+
 本分支（`classic`）参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。移植代码经过两轮重构，可供后续开发参考。
 
 [下载 Classic Windows x64 压缩包（ZIP）](https://github.com/the-hereafter/th04-port/releases/download/win64-c830763/th04-port-win64-c830763.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-c830763)
@@ -79,6 +81,8 @@ python scripts/serve-web.py
 打开[本地页面](http://127.0.0.1:8044/)即可。
 
 ## 测试与对照
+
+向 `main` 或 `classic` 推送代码、提交 PR 时会自动构建 Windows 和 Web 版，并用合成数据测试[对照工具](tools/README.md)。在对应运行页面的 **Artifacts** 下可分别下载 Windows、Web 和工具源码包。自动构建供测试使用。与原版逐帧对照仍需自备游戏文件。
 
 安装 NumPy 后，可运行 `python -B -m unittest discover -s tools`。运行游戏的[回归测试](tools/README_trace.md#runtime-regression-checks)还需要原版文件和参考录像。
 

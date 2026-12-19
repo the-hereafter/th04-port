@@ -4,6 +4,8 @@ English | [简体中文](README_zh.md)
 
 A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web browsers.
 
+[PC-98 comparison tools and adaptation guide](tools/README.md#english) · [Automated builds](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Aclassic)
+
 This branch (`classic`) uses the TH04 disassembly and reconstructed source code from [ReC98](https://github.com/nmlgc/ReC98) as references to reproduce the gameplay and visuals of the PC-98 original as closely as possible. The port has been refactored twice and serves as a reference for further development.
 
 [Download Classic for Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-c830763/th04-port-win64-c830763.zip) · [Release notes and checksum](https://github.com/the-hereafter/th04-port/releases/tag/win64-c830763)
@@ -79,6 +81,8 @@ python scripts/serve-web.py
 Open [the local page](http://127.0.0.1:8044/).
 
 ## Tests and comparisons
+
+Each push or pull request to `main` or `classic` builds Windows and Web packages and tests the [comparison tools](tools/README.md#english) on synthetic data. Open a workflow run and choose the Windows, Web or tools ZIP under **Artifacts**. These are test builds. Full comparisons against the original require local game files.
 
 With NumPy installed, run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
 
