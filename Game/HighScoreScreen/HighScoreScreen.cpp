@@ -270,7 +270,7 @@ void CHighScoreScreen::Draw()
         op::Box(136,2,380,44,m_palette,m_headerColor);
         op::Box(148,53,60,22,m_palette,m_headerColor);
         op::Box(436,53,72,22,m_palette,m_headerColor);
-        heading(m_viewMode?u8"\u79ef\u5206\u699c":u8"\u5f97\u5206\u767b\u8bb0",320,16,1,0,0);
+        heading(m_viewMode?u8"\u9ad8\u5206\u699c":u8"\u5f97\u5206\u767b\u8bb0",320,16,1,0,0);
         heading(u8"\u7075\u68a6",176,55,0,0,1);
         heading(u8"\u9b54\u7406\u6c99",470,55,0,0,1);
     }

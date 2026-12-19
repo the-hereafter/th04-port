@@ -190,15 +190,15 @@ struct OptionsPage {
 };
 
 void Gameplay(OptionsPage& ui){
- ui.Switch(Text(u8"\u5c06\u9501\u6b8b\u4fee\u6539\u4e3a\u4e0d\u75ae"),options.noContinue,true,Text(u8"\u9501\u6b8b\u5f00\u542f\u65f6\u6b63\u5e38\u6263\u6b8b\u673a\uff0c\u6700\u540e\u4e00\u547d\u540e\u4e0d\u518d\u8fdb\u5165 Game Over\u3002"));
+ ui.Switch(Text(u8"\u4ec5\u9501\u5b9a\u6700\u540e\u4e00\u547d"),options.noContinue,true,Text(u8"\u5f00\u542f\u9501\u6b8b\u673a\u540e\u4ecd\u4f1a\u6263\u9664\u6b8b\u673a\uff0c\u4f46\u4f1a\u4fdd\u7559\u6700\u540e\u4e00\u547d\u3002"));
  ui.Switch(Text(u8"\u7981\u7528 X \u952e"),options.disableX);
  ui.Switch(Text(u8"\u7981\u7528 Shift \u952e"),options.disableShift);
  ui.Switch(Text(u8"\u7981\u7528 Z \u952e"),options.disableZ);
- ui.Switch(Text(u8"\u5f3a\u5236\u6309\u4f4f Shift \u952e"),options.forceShift,true,Text(u8"\u5f3a\u5236\u4f4e\u901f\u4f18\u5148\u4e8e\u7981\u7528\u4f4e\u901f\u3002\u53ea\u5f71\u54cd\u6e38\u620f\u64cd\u4f5c\uff0c\u4e0d\u5f71\u54cd\u83dc\u5355\u6216\u5f55\u50cf\u56de\u653e\u3002"));
- ui.Switch(Text(u8"\u68a6\u69fd\u72b6\u6001\u4ee5\u6570\u5b57\u663e\u793a"),options.numericDream);
- ui.Switch(Text(u8"\u706b\u529b\u72b6\u6001\u4ee5\u6570\u5b57\u663e\u793a"),options.numericPower);
+ ui.Switch(Text(u8"\u5f3a\u5236\u6309\u4f4f Shift \u952e"),options.forceShift,true,Text(u8"\u5f3a\u5236\u4f4e\u901f\u4f18\u5148\u4e8e\u7981\u7528\u4f4e\u901f\u3002\u4ec5\u5f71\u54cd\u6e38\u620f\u64cd\u4f5c\uff0c\u4e0d\u5f71\u54cd\u83dc\u5355\u6216\u5f55\u50cf\u56de\u653e\u3002"));
+ ui.Switch(Text(u8"\u663e\u793a\u68a6\u70b9\u6570\u503c"),options.numericDream);
+ ui.Switch(Text(u8"\u663e\u793a Power \u6570\u503c"),options.numericPower);
  ui.Switch(Text(u8"\u542f\u7528\u9501\u65f6\u8ba1\u65f6"),options.lockTimer);
- ui.Switch(Text(u8"\u7ec3\u4e60\u6a21\u5f0f\u5feb\u901fre"),options.fastRetry,true,Text(u8"\u7ec3\u4e60\u4e2d Miss \u540e\u81ea\u52a8\u91cd\u8bd5\uff1bShift+F \u53ef\u624b\u52a8\u89e6\u53d1\u3002"));
+ ui.Switch(Text(u8"\u7ec3\u4e60\u65f6\u81ea\u52a8\u91cd\u8bd5"),options.fastRetry,true,Text(u8"\u7ec3\u4e60\u65f6 Miss \u540e\u81ea\u52a8\u91cd\u8bd5\uff0c\u4e5f\u53ef\u6309 Shift+F \u624b\u52a8\u91cd\u8bd5\u3002"));
  if(ui.Switch(Text(u8"\u4f4e\u901f\u65f6\u663e\u793a"),CGame::GVar().m_options.playerPoint)) CGame::GVar().SaveConfig();
  ui.Switch(Text(u8"\u5e38\u9a7b\u5224\u5b9a\u70b9"),options.alwaysHitbox);
 }
@@ -217,7 +217,7 @@ void Indicators(OptionsPage& ui){
    ui.changed=true;
   }
  }
- if(ui.Switch(Text(u8"\u8840\u6761\u63d0\u793a\u9636\u6bb5"),options.hpPhaseMarkers)&&options.hpPhaseMarkers)
+ if(ui.Switch(Text(u8"\u6807\u8bb0\u8840\u6761\u9636\u6bb5"),options.hpPhaseMarkers)&&options.hpPhaseMarkers)
   options.eosdBar=options.ringBar=false;
  if(ui.Switch(Text(u8"\u7ea2\u9b54\u4e61\u5f0f\u8840\u6761"),options.eosdBar)&&options.eosdBar){
   options.ringBar=options.hpPhaseMarkers=false;options.phaseTimeout=true;
@@ -226,10 +226,10 @@ void Indicators(OptionsPage& ui){
   options.eosdBar=options.hpPhaseMarkers=false;options.phaseTimeout=true;
  }
  if(!options.eosdBar)options.phaseStars=false;
- ui.Switch(Text(u8"\u6309\u661f\u661f\u663e\u793a\u9636\u6bb5\u6570"),options.phaseStars,options.eosdBar);
+ ui.Switch(Text(u8"\u7528\u661f\u6807\u663e\u793a\u9636\u6bb5\u6570"),options.phaseStars,options.eosdBar);
  ui.Switch(Text(u8"\u5e38\u663e\u6309\u952e"),options.showKeys);
  if(options.showKeys){
-  if(ui.Item(g_record_key_aps?Text(u8"\u505c\u6b62\u8bb0\u5f55APS"):Text(u8"\u5f00\u59cb\u8bb0\u5f55APS"))){
+  if(ui.Item(g_record_key_aps?Text(u8"\u505c\u6b62\u8bb0\u5f55 APS"):Text(u8"\u5f00\u59cb\u8bb0\u5f55 APS"))){
    if(!g_record_key_aps)ClearKeyRecord();
    g_record_key_aps=!g_record_key_aps;
   }
@@ -295,7 +295,7 @@ void Paragraph(const Panel& box,const char* text,int y,int bottom,int scroll=0){
 void DrawTools(panel::Panel&,bool);
 void DrawAdvanced(){
  if(!Available()||!mobile::Show(mobile::Advanced,open))return;
- const char* pages[]={Text(u8"\u6e38\u620f\u8fdb\u884c"),Text(u8"\u6309\u952e\u663e\u793a"),Text(u8"\u6e38\u620f\u901f\u5ea6"),Text(u8"\u53cd\u5e94\u529b\u6d4b\u8bd5"),Text(u8"\u5173\u4e8ethprac")};
+ const char* pages[]={Text(u8"\u6e38\u620f\u8fdb\u884c"),Text(u8"\u6309\u952e\u663e\u793a"),Text(u8"\u6e38\u620f\u901f\u5ea6"),Text(u8"\u53cd\u5e94\u529b\u6d4b\u8bd5"),Text(u8"\u5173\u4e8e thprac")};
  Panel tools(Surface::Score,8,12,296,270);
  DrawTools(tools,false);
  Panel language(Surface::Score,8,292,296,176);

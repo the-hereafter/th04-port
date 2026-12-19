@@ -487,7 +487,7 @@ void CTitleScreen::DrawOptionMenu()
     using locale::Text;
     const auto toggle = [](bool enabled) { return Text(enabled ? u8"\u5f00\u542f" : u8"\u5173\u95ed"); };
     const char* music[]={Text(u8"\u5173\u95ed"),"FM26","FM86",Text(u8"\u5e7a\u4e50\u56e2")};
-    const char* effects[]={Text(u8"\u5173\u95ed"),"FM",Text(u8"\u8702\u9e23\u5668")};
+    const char* effects[]={Text(u8"\u5173\u95ed"),"FM",Text(u8"Beep")};
     for (int row = 0; row < int(page.rows.size()); ++row) {
         const auto item = page.rows[row];
         const bool selected = row == m_optionCursor;
@@ -515,9 +515,9 @@ void CTitleScreen::DrawOptionMenu()
             break;
         case Rank: setting(Text(u8"\u96be\u5ea6"),locale::DifficultyNames[g.m_initDifficulty]); description=6+g.m_initDifficulty; break;
         case Lives: setting(Text(u8"\u6b8b\u673a"),std::to_string(g.m_nInitLife)); description=10; break;
-        case Bombs: setting(Text(u8"\u70b8\u5f39"),std::to_string(g.m_nInitBomb)); description=11; break;
+        case Bombs: setting(Text(u8"Bomb"),std::to_string(g.m_nInitBomb)); description=11; break;
         case BGM:
-            setting(Text(u8"\u80cc\u666f\u97f3\u4e50"),music[g.m_bgmMode]);
+            setting(Text(u8"BGM"),music[g.m_bgmMode]);
             if(g.m_bgmMode!=3) description=12+g.m_bgmMode;
             break;
         case SE: setting(Text(u8"\u97f3\u6548"),effects[g.m_seMode]); description=15+g.m_seMode; break;
