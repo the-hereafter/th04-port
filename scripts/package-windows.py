@@ -33,7 +33,6 @@ def package(build, commit):
     for name in ('PMD-AGPL-3.0.txt', 'winpthreads.txt', 'SDL3.txt'):
         files['licenses/' + name] = (ROOT / 'third_party/licenses' / name).read_bytes()
     files['licenses/eagler-common.txt'] = (ROOT / 'third_party/eagler-common/LICENSE').read_bytes()
-    files['双击开始游戏.bat'] = b'@echo off\r\ncd /d "%~dp0" || exit /b 1\r\nstart "" "%~dp0th04-port.exe"\r\n'
     files['GENSO/原版资源放这里.txt'] = windows_text(
         '可直接放一份原版 ZIP 或 HDI，也可放以下两个原版文件，保留文件名。\n東方幻想.郷\n幻想郷ED.DAT\n')
     files['使用说明.txt'] = windows_text(f"""东方幻想乡  /  TH04 Windows x64  /  {commit[:7]}
@@ -42,7 +41,7 @@ def package(build, commit):
 2. 将原版的 東方幻想.郷 和 幻想郷ED.DAT 放进 GENSO 文件夹。
    或者把一份游戏目录 ZIP 或 PC-98 HDI 放进 GENSO，也可将 ZIP 或 HDI 拖到 th04-port.exe 上。
    MIKO.CFG 和 GENSOU.SCR 与原版数据放在同一目录时，可导入原版配置和高分。
-3. 双击「双击开始游戏.bat」或 th04-port.exe。
+3. 双击 th04-port.exe。
 
 方向键移动或选择，Z 射击或确认，X 使用灵击，Shift 低速，Esc 暂停或返回。
 在标题界面按 P 进入练习，R 进入录像。F11 切换全屏。
