@@ -84,7 +84,7 @@ Open [the local page](http://127.0.0.1:8044/).
 
 Each push or pull request to `main` or `classic` builds Windows and Web packages and tests the [comparison tools](tools/README.md#english) on synthetic data. Open a workflow run and choose the Windows, Web or tools ZIP under **Artifacts**. These are test builds. Full comparisons against the original require local game files.
 
-With NumPy installed, run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
+On Windows, install NumPy and Pillow with `python -m pip install -r tools/requirements.txt`, then run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
 
 - [Frame comparisons and results](tools/audit/README.md)
 - Refactoring and regression tests, [round 1](tools/audit/fix-results-r14.md) and [round 2](tools/audit/fix-results-r15.md)

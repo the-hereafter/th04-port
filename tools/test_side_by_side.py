@@ -414,7 +414,8 @@ class VisualCaptureTests(unittest.TestCase):
         # All process, Win32, thread and clock interactions are simulated.
         for exit_mode in ("timer", "q", "ctrl_c", "closed_window", "closed_port_window"):
             with self.subTest(exit_mode=exit_mode), tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-                base = Path(tmp)
+                # Match the recorder's canonical paths even when TEMP uses an 8.3 alias.
+                base = Path(tmp).resolve()
                 genso = base / "GENSO"
                 genso.mkdir()
                 (genso / "MIKO.CFG").write_bytes(b"cfg")
