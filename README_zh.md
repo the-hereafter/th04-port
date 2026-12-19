@@ -4,6 +4,8 @@
 
 《東方幻想郷 〜 Lotus Land Story》（TH04）的 Windows 和浏览器移植版。
 
+[PC-98 自动对照工具与其他旧作适配说明](tools/README.md) · [自动构建下载](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
+
 从标题菜单的 **Practice** 可以直接练习指定难度和 Boss 阶段，**Replay** 可以从录像中的指定关卡开始播放。游戏提供日语、英语、简体中文和繁体中文。进入 **Option** 后，在第一页的 **Language** 切换语言。
 
 本文介绍主线 `main`。
@@ -154,6 +156,8 @@ python scripts/serve-web.py
 如需跳过文件选择页，构建后把两个原版文件放入 `build/GENSO/`，运行 `python scripts/play-local.py` 或在 Windows 上双击 `run_web_local.bat`。直启页使用 8045 端口，与 8044 页面的浏览器存档相互独立。
 
 ## 测试与对照
+
+向 `main` 或 `classic` 推送代码、提交 PR 时会自动构建 Windows 和 Web 版，并用合成数据测试[对照工具](tools/README.md)。在对应运行页面的 **Artifacts** 下可分别下载 Windows、Web 和工具源码包。自动构建供测试使用。与原版逐帧对照仍需自备游戏文件。
 
 安装 NumPy 后，可运行 `python -B -m unittest discover -s tools`。运行游戏的[回归测试](tools/README_trace.md#runtime-regression-checks)还需要原版文件和参考录像。
 

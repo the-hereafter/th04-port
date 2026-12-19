@@ -4,6 +4,8 @@ English | [简体中文](README_zh.md)
 
 A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web browsers.
 
+[PC-98 comparison tools and adaptation guide](tools/README.md#english) · [Automated builds](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
+
 Choose **Practice** on the title screen to start at a specific difficulty and boss phase, or **Replay** to watch a recorded stage. Select **Language** on the first **Option** page for Japanese, English, Simplified Chinese or Traditional Chinese.
 
 This guide covers `main`.
@@ -154,6 +156,8 @@ Open [the local page](http://127.0.0.1:8044/).
 For a direct launch after building, put the two game files in `build/GENSO/` and run `python scripts/play-local.py` (or `run_web_local.bat` on Windows). This uses port 8045 and has separate browser saves from port 8044.
 
 ## Tests and comparisons
+
+Each push or pull request to `main` or `classic` builds Windows and Web packages and tests the [comparison tools](tools/README.md#english) on synthetic data. Open a workflow run and choose the Windows, Web or tools ZIP under **Artifacts**. These are test builds. Full comparisons against the original require local game files.
 
 With NumPy installed, run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
 
