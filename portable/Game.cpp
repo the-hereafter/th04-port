@@ -118,7 +118,7 @@ bool CGame::Initialize(bool){
   }
  }
 #endif
- CPMDPlayer::SetEffectVolume(GVar().m_options.effectVolume);
+ CPMDPlayer::SetEffectVolume(GVar().EffectVolume());
  if(GVar().m_bUseMod){if(!m_modDat.LoadFile(GVar().m_modFileName))return false;LoadModConfig();}
  GVar().m_bUseSystemFont=true;
 #ifndef __EMSCRIPTEN__

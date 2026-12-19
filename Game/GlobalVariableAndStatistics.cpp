@@ -147,7 +147,6 @@ void CGlobalVariableAndStatistics::LoadConfig()
 	m_initDifficulty=1;
 	m_bgmMode=2;
 	m_seMode=1;
-	m_activeSeMode=1;
  m_turboMode=true;
 
 	memset(m_defaultHighScoreName,0,sizeof(m_defaultHighScoreName));
@@ -172,7 +171,6 @@ void CGlobalVariableAndStatistics::LoadConfig()
 				// ReC98 th04/formats/cfg.cpp:31-49: out-of-range BGM/SE modes default to Off (0).
 				m_bgmMode = (buf[3] <= 2) ? buf[3] : 0;
 				m_seMode = (buf[4] <= 2) ? buf[4] : 0;
-				m_activeSeMode = m_seMode;
 				m_turboMode = (buf[5] != 0);
 			}
 		}
@@ -202,7 +200,7 @@ void CGlobalVariableAndStatistics::LoadConfig()
  unsigned char speed[9];fseek(fp,92,SEEK_SET);
  if(fread(speed,1,9,fp)==9&&!memcmp(speed,"TH4SPD1",8)&&speed[8]<=1)m_turboMode=speed[8]!=0;
  unsigned char aud[10];
- if(fread(aud,1,10,fp)==10&&!memcmp(aud,"TH4AUD1",8)&&aud[8]<=3&&aud[9]<=2){m_bgmMode=aud[8];m_seMode=aud[9];m_activeSeMode=m_seMode;}
+ if(fread(aud,1,10,fp)==10&&!memcmp(aud,"TH4AUD1",8)&&aud[8]<=3&&aud[9]<=2){m_bgmMode=aud[8];m_seMode=aud[9];}
 	unsigned char options[15];
 	if (fread(options,1,sizeof(options),fp)==sizeof(options) && !memcmp(options,"TH4OPT1",8) &&
 	    options[8]<ExtraOptions::LanguageCount && options[13]<=100 && options[14]<=100) {
@@ -571,7 +569,6 @@ void CGlobalVariableAndStatistics::OnBeginGame()
  m_extendsGained=0;
  m_itemMissRankProgress=0;
  m_midbossExplodeAngle=0;
- m_activeSeMode=m_seMode;
  m_runTurboMode=m_bReplayMode?m_replay.m_turboMode:m_turboMode;
 	//for replay mode
 	if (m_bReplayMode)

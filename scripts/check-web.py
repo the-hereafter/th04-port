@@ -165,6 +165,31 @@ def main():
             ticks(260)
 
         return_to_title()
+        # Settings -> Sound -> SE. Exercise the actual menu without touching BGM.
+        for key in ('ArrowUp', 'ArrowUp', 'ArrowUp', 'z', 'ArrowUp', 'ArrowLeft',
+                    'ArrowDown', 'ArrowDown'):
+            press(key)
+        page.evaluate('''()=>{
+            const audio = th04.audio, send = audio.action.bind(audio);
+            window.commands = [];
+            audio.action = (cmd, value=0) => {
+                window.commands.push([cmd, value]);
+                send(cmd, value);
+            };
+        }''')
+        def check_sound(keys, expected):
+            for key in keys:
+                press(key)
+            actual = page.evaluate('window.commands.splice(0)')
+            assert actual == expected, (keys, actual, expected)
+
+        # Worklet commands: 8 sets the gain, 7 plays FM, 9 plays Beep.
+        check_sound(['ArrowRight', 'ArrowUp', 'ArrowDown'], [[8, 0]])
+        check_sound(['ArrowRight', 'ArrowUp', 'ArrowDown'], [[8, 1], [9, 1], [9, 1], [9, 1]])
+        check_sound(['ArrowRight'], [[8, 1], [7, 1]])
+        press('Escape')
+        print('Immediate SE mute, Beep and FM verified without restarting BGM')
+        return_to_title()
         clears = page.evaluate("Array.from(th04.store.read('th04_game.cfg').slice(12,32))")
         press('ArrowDown')
         press('z')

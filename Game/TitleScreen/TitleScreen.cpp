@@ -420,8 +420,13 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
     case Lives: Cycle(g.m_nInitLife, delta, 1, 6); break;
     case Bombs: Cycle(g.m_nInitBomb, delta, 0, 2); break;
     case Speed: g.m_turboMode = !g.m_turboMode; break;
-    case BGM: Cycle(g.m_bgmMode, delta, 0, CPMDPlayer::AkyuAvailable()?3:2); g.m_activeSeMode = g.m_seMode; op::PlayCue("OP"); break;
-    case SE: Cycle(g.m_seMode, -delta, 0, 2); break;
+    case BGM: Cycle(g.m_bgmMode, delta, 0, CPMDPlayer::AkyuAvailable()?3:2); op::PlayCue("OP"); break;
+    case SE:
+        // Unlike TH04's OC_SE, apply and preview the choice without restarting BGM.
+        Cycle(g.m_seMode, -delta, 0, 2);
+        CPMDPlayer::SetEffectVolume(g.EffectVolume());
+        op::Sound(1);
+        break;
     case Language: Cycle(o.language, delta, 0, ExtraOptions::LanguageCount - 1); locale::Select(o.language); break;
 #if defined(_WIN32)
     case SaveStates: o.quickStates = !o.quickStates; break;
@@ -436,7 +441,7 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
     case MusicVolume: o.musicVolume = std::clamp(o.musicVolume + 5 * delta, 0, 100); CPMDPlayer::SetVolume(100); break;
     case EffectVolume:
         o.effectVolume = std::clamp(o.effectVolume + 5 * delta, 0, 100);
-        CPMDPlayer::SetEffectVolume(o.effectVolume);
+        CPMDPlayer::SetEffectVolume(g.EffectVolume());
         break;
     case Reset:
         if (!confirm) break;
@@ -461,9 +466,9 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
             break;
         case 2:
             g.m_bgmMode = 2;
-            g.m_seMode = g.m_activeSeMode = 1;
+            g.m_seMode = 1;
             o.musicVolume = o.effectVolume = 100;
-            CPMDPlayer::SetEffectVolume(o.effectVolume);
+            CPMDPlayer::SetEffectVolume(g.EffectVolume());
             op::PlayCue("OP");
             break;
         }

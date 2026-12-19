@@ -216,8 +216,9 @@ void MusicAction(int action,double value){
 }
 void PlaySound(int index){
  if(QuickState::Restoring())return;
- if(CGame::s_pCurGame&&CGame::GVar().m_activeSeMode==0)return;
- const bool beep=CGame::s_pCurGame&&CGame::GVar().m_activeSeMode==2;
+ const int mode=CGame::s_pCurGame?CGame::GVar().m_seMode:1;
+ if(mode==0)return;
+ const bool beep=mode==2;
 #ifdef __EMSCRIPTEN__
  EM_ASM({Module.eaglerAudio?.sound($0,$1);},index,beep);
 #else
