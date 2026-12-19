@@ -103,7 +103,14 @@ target_compile_options(th04_engine PRIVATE
 )
 
 # Desktop SDL3 + OpenGL + YM2608 Audio + Win32 GDI Dynamic Font Host (compiled cleanly without Platform.hpp shims)
+set_source_files_properties(third_party/tinf/tinflate.c third_party/tinf/crc32.c PROPERTIES LANGUAGE CXX)
 set(TH04_DESKTOP_SOURCES
+    asset_import/archive.cpp
+    asset_import/zip.cpp
+    asset_import/hdi.cpp
+    third_party/tinf/tinflate.c
+    third_party/tinf/crc32.c
+    desktop/archive_assets.cpp
     desktop/desktop_host.cpp
     desktop/frame_dump.cpp
     desktop/opna_chip.cpp

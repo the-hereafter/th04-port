@@ -7,17 +7,17 @@ import {startClock} from './clock.mjs';
 const el=id=>document.getElementById(id),canvas=el('canvas');
 const notify=text=>el('status').textContent=text;
 const fail=e=>{console.error(e);notify(e.message||String(e));};
-let assets,starting=false;
+let assets,starting=false,importing=false;
 const fonts=new Map();
 function show(files){
     assets=files;
     el('assets').textContent=[...REQUIRED,...OPTIONAL.filter(n=>files.has(n))].map(n=>(files.has(n)?'✓ ':'○ ')+n).join('　');
     el('start').disabled=!REQUIRED.every(n=>files.has(n));
     el('reset').disabled=!files.size;
-    notify(el('start').disabled?'请载入两个必需文件':'资源已就绪，点击启动以启用声音');
+    notify(el('start').disabled?'请载入两个必需文件，或选择一份 ZIP / HDI':'资源已就绪，点击启动以启用声音');
 }
 async function receive(files){
-    if(starting)return;
+    if(starting || importing)return;
     files=files.filter(file=>{
         const name=file.name.toLowerCase();
         if(name!=='msgothic.ttc'&&name!=='unifont.otf')return true;
@@ -25,14 +25,19 @@ async function receive(files){
         return false;
     });
     if(!files.length)return;
-    try {show(await importAssets(files));}catch(e){fail(e);}
+    importing=true;
+    el('start').disabled=el('reset').disabled=el('files').disabled=true;
+    notify('正在读取并校验本地资源…');
+    try {show(await importAssets(files));}
+    catch(e){show(assets || new Map());fail(e);}
+    finally {importing=false;el('files').disabled=false;}
 }
 el('files').onchange=e=>{receive([...e.target.files]);e.target.value='';};
 window.ondragover=e=>{e.preventDefault();el('panel').classList.add('drag');};
 window.ondragleave=()=>el('panel').classList.remove('drag');
 window.ondrop=e=>{e.preventDefault();window.ondragleave();receive([...e.dataTransfer.files]);};
 el('reset').onclick=async()=>{
-    if(!starting && confirm('清除本机缓存的原版文件？配置、成绩和回放将保留。')){
+    if(!starting && !importing && confirm('清除本机缓存的原版文件？配置、成绩和回放将保留。')){
         try {await clearAssets();show(new Map());}catch(e){fail(e);}
     }
 };
@@ -66,4 +71,4 @@ el('start').onclick=async()=>{
         starting=false;el('start').disabled=false;fail(e);
     }
 };
-loadAssets().then(show).catch(fail);
+loadAssets().then(files=>{if(!importing && !assets)show(files);}).catch(fail);

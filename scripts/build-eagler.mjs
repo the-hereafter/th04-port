@@ -15,11 +15,14 @@ sources.push(...['imgui.cpp','imgui_draw.cpp','imgui_tables.cpp','imgui_widgets.
 const sharedHeaders=[resolve(common,'include/eagler/input/BrowserGamepad.hpp'),resolve(common,'browser/browser-gamepad-input.hpp'),resolve(common,'include/eagler/thprac/PracticeMobilePanels.hpp'),resolve(common,'include/eagler/thprac/PracticePointer.hpp')];
 const relPath=p=>relative(root,p).replaceAll('\\','/');
 const audioSources=['web_opna','opna_chip','pmd_synth'].map(name=>resolve(root,'desktop/'+name+'.cpp'));
-const allSources=[...sources,...audioSources].map(relPath);
+const importSources=['asset_import/archive.cpp','asset_import/zip.cpp','asset_import/hdi.cpp',
+  'asset_import/web.cpp','third_party/tinf/tinflate.c','third_party/tinf/crc32.c'].map(p=>resolve(root,p));
+const importHeaders=['asset_import/archive.hpp','third_party/tinf/tinf.h'].map(p=>resolve(root,p));
+const allSources=[...sources,...audioSources,...importSources].map(relPath);
 const nativeHeaders=['opna_chip.hpp','pmd_synth.hpp','efs_beeper.hpp'].map(n=>resolve(root,'desktop',n));
 if(process.argv.includes('--print-inputs')){
   const translationUnits=allSources.slice().sort();
-  const names=[...translationUnits,...sharedHeaders.map(relPath),...nativeHeaders.map(relPath),
+  const names=[...translationUnits,...sharedHeaders.map(relPath),...nativeHeaders.map(relPath),...importHeaders.map(relPath),
     ...['Game','gameLib','portable','third_party/imgui'].flatMap(d=>walk(resolve(root,d)))
        .filter(p=>/\.(h|hpp|inc)$/.test(p)).map(relPath)].sort();
   const inputs=Object.fromEntries(names.map(name=>{
@@ -50,7 +53,7 @@ const flags=['-DTH04_PORTABLE=1','-O2','-g0','-std=c++17','-fexceptions','-fno-s
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const headers=[...walk(stage).filter(p=>/\.(h|hpp|inc)$/.test(p)),...sharedHeaders];const identity=hash(JSON.stringify(flags)+hash(readFileSync(compiler))+headers.map(p=>hash(readFileSync(p))).join(''));
 if(process.argv.includes('--print-inputs-json')){
-  console.log(JSON.stringify({sources:allSources,headers:headers.map(relPath),flags}));
+  console.log(JSON.stringify({sources:allSources,headers:[...headers,...importHeaders].map(relPath),flags}));
   process.exit(0);
 }
 const built=[];let cursor=0,complete=0;
@@ -60,19 +63,25 @@ if(!existsSync(object+'.key')||readFileSync(object+'.key','utf8')!==key){await r
 const exports=['th04_replay_mask','th05_post_present','th05_motion','malloc','free','th05_pointer','th05_pointer_cancel','th05_mobile_state','th05_tick','th05_display_fps','th05_graphics_stat','th05_initialize','th05_present','th05_replay_save','th05_replay_validate','th05_viewer','th05_input_scene','th05_draw','th05_language_configure','th05_codepage','th05_practice_label','th05_practice_configure','th05_practice_enabled','th05_practice_tool','th05_player_x','th05_player_y','th05_touch_motion','th05_replay_open','th05_replay_frame','th05_replay_stage','th05_step','th05_frame_seconds','th05_alive','th05_scene','th05_ticks','th05_key','th05_clear','th05_focus','th05_options','th05_mouse','th05_shutdown','th05_save'];
 mkdirSync(out,{recursive:true});
 await run(python,[compiler,...flags,...built,'--no-entry','-sDEFAULT_TO_CXX=1','-sDISABLE_EXCEPTION_CATCHING=0','-sMODULARIZE=1','-sEXPORT_ES6=1','-sENVIRONMENT=web','-sALLOW_MEMORY_GROWTH=1','-sINITIAL_MEMORY=67108864','-sSTACK_SIZE=2097152','-sMAX_WEBGL_VERSION=1','-sFILESYSTEM=1','-lidbfs.js','-sEXPORTED_FUNCTIONS='+exports.map(n=>'_'+n).join(','),'-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,HEAPU8,ccall,UTF8ToString','-sASSERTIONS=1','-sEXIT_RUNTIME=0','-o',resolve(out,'th04.mjs')]);
+// The importer is loaded only when the user selects a ZIP or disk image.
+await run(python,[compiler,'-x','c++','-std=c++17','-Oz','-flto','-fexceptions',...importSources,
+  '--no-entry','-sDEFAULT_TO_CXX=1','-sMODULARIZE=1','-sEXPORT_ES6=1','-sENVIRONMENT=worker',
+  '-sFILESYSTEM=0','-sALLOW_MEMORY_GROWTH=1','-sABORTING_MALLOC=0',
+  '-sEXPORTED_FUNCTIONS=_malloc,_import_archive,_asset_name,_asset_data,_asset_size',
+  '-sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString','-o',resolve(out,'th04-import.mjs')]);
 for(const path of walk(resolve(root,'web'))){const dest=resolve(out,relative(resolve(root,'web'),path));mkdirSync(dirname(dest),{recursive:true});copyFileSync(path,dest);}
 
 if(!process.argv.includes('--engine-only')){
   await run(process.execPath,['scripts/build-audio.mjs']);
   const manifest={game:'th04',protocol:'eagler-touhou/1',version:'1.0.0',architecture:'uth04win-native-cpp',features:{thprac:true,languages:true,focusHitbox:true}};
   writeFileSync(resolve(out,'manifest.json'),JSON.stringify(manifest,null,2));
-  const inputs=[...sources,...sharedHeaders,...walk(resolve(root,'web')),...audioSources,...nativeHeaders,...headers.filter(p=>p.startsWith(stage)).map(p=>resolve(root,relative(stage,p))).filter(existsSync),...['prepare-source','build-eagler','build-audio'].map(p=>resolve(root,'scripts/'+p+'.mjs'))];
+  const inputs=[...sources,...sharedHeaders,...walk(resolve(root,'web')),...audioSources,...nativeHeaders,...importSources,...importHeaders,...headers.filter(p=>p.startsWith(stage)).map(p=>resolve(root,relative(stage,p))).filter(existsSync),...['prepare-source','build-eagler','build-audio'].map(p=>resolve(root,'scripts/'+p+'.mjs'))];
   const sourceFiles=Object.fromEntries(inputs.map(p=>[relPath(p),hash(readFileSync(p))]));
   writeFileSync(resolve(out,'build.json'),JSON.stringify({game:'th04',kind:'uth04win-cpp-gles2',protocol:manifest.protocol,builtAt:new Date().toISOString(),diagnostic:false,features:manifest.features,sources:allSources,sourceFiles,sha256:hash(readFileSync(resolve(out,'th04.wasm')))},null,2));
   const notices=[readFileSync(resolve(root,'desktop/opna_chip.hpp'),'utf8').split('#pragma once')[0],
-    ...['imgui/LICENSE.txt','eagler-common/LICENSE'].map(p=>readFileSync(resolve(root,'third_party',p),'utf8'))];
+    ...['imgui/LICENSE.txt','eagler-common/LICENSE','tinf/LICENSE'].map(p=>readFileSync(resolve(root,'third_party',p),'utf8'))];
   writeFileSync(resolve(out,'NOTICE.txt'), notices.join('\n\n'));
-  const names=[...walk(resolve(root,'web')).map(p=>relative(resolve(root,'web'),p).replaceAll('\\','/')),'th04.mjs','th04.wasm','th04-opna.wasm','manifest.json','NOTICE.txt'];
+  const names=[...walk(resolve(root,'web')).map(p=>relative(resolve(root,'web'),p).replaceAll('\\','/')),'th04.mjs','th04.wasm','th04-opna.wasm','th04-import.mjs','th04-import.wasm','manifest.json','NOTICE.txt'];
   const files=Object.fromEntries(names.map(name=>{const b=readFileSync(resolve(out,name));return [name,{bytes:b.length,sha256:hash(b)}]}));
   writeFileSync(resolve(out,'runtime-files.json'),JSON.stringify({schema:'eagler-touhou/runtime-directory/1',files},null,2));
   console.log('Built',resolve(out,'th04.html'));

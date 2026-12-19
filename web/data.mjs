@@ -90,9 +90,35 @@ export async function loadAssets() {
     return files;
 }
 
+async function unpack(file) {
+    if (!file.size || file.size > 256 * 1024 * 1024)
+        throw Error('ZIP / HDI 必须非空且不超过 256 MiB');
+    const worker = new Worker(new URL('./archive-worker.mjs', import.meta.url), {type:'module'});
+    try {
+        return await new Promise((resolve, reject) => {
+            worker.onmessage = ({data}) => data.error ? reject(Error(data.error)) : resolve(data.files);
+            worker.onerror = () => reject(Error('无法载入 ZIP / HDI 读取器'));
+            worker.postMessage(file);
+        });
+    } finally {
+        worker.terminate();
+    }
+}
+
 export async function importAssets(selection) {
+    const files = Array.from(selection);
+    const archives = files.filter(file => /\.(zip|hdi)$/i.test(file.name));
+    if (archives.length > 1) throw Error('请每次只导入一份 ZIP 或 HDI');
     const pending = new Map();
-    for (const file of selection) {
+    if (archives.length) {
+        for (const [name, bytes] of await unpack(archives[0])) {
+            const key = assetPath(name);
+            checkAsset(key, bytes);
+            pending.set(key, bytes);
+        }
+        if (!REQUIRED.every(name => pending.has(name))) throw Error('压缩包或镜像中的资源不完整');
+    }
+    for (const file of files) {
         if (!names.includes(file.name.normalize('NFC').toUpperCase())) continue;
         const name = assetPath(file.name);
         if (pending.has(name)) throw Error('重复选择：' + name);
@@ -101,8 +127,10 @@ export async function importAssets(selection) {
         checkAsset(name, bytes);
         pending.set(name, bytes);
     }
-    if (!pending.size) throw Error('请选择 TH04 的原版资源文件');
+    if (!pending.size) throw Error('请选择 TH04 的原版资源、ZIP 或 HDI');
     await cache('readwrite', store => {
+        // A complete import replaces optional files from the previous game.
+        if (archives.length) store.clear();
         for (const [name, bytes] of pending) store.put(bytes, name);
     });
     return loadAssets();

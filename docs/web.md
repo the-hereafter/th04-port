@@ -14,6 +14,10 @@ python scripts/serve-web.py
 
 方向键移动，Z 确认与射击，X 使用炸弹，Shift 低速，Esc 返回。标题菜单选择 Practice 进入练习，按 R 进入回放。F1–F7 与 U 切换练习辅助，F12 打开高级选项。使用辅助会按引擎规则限制保存回放。网页可在正常游戏中保存当前回放，导入与导出 .rpy，并按关卡选择播放。请在退出前点击保存进度并等到保存成功提示。
 
+也可选择或拖入游戏目录 ZIP、PC-98 HDI 或内含一份 HDI 的 ZIP。支持未加密的存储或 Deflate ZIP、FAT12/16 镜像，ZIP 和 HDI 各自不超过 256 MiB。游戏文件必须在同一目录。上传到静态服务器时请保留 `archive-worker.mjs`、`th04-import.mjs` 和 `th04-import.wasm`。浏览器仅在导入时启动独立的 Worker，校验成功后一次性替换 IndexedDB 中的原版资源。不会缓存整个压缩包或镜像，也不替换移植版存档。
+
+检查资源导入时，先启动静态服务器，再运行 `python tools/check_archive_import.py --assets build/GENSO --exe build/th04-port.exe --url http://127.0.0.1:8044/`。测试在临时目录中生成 ZIP、FAT12 和 FAT16 镜像，验证 Windows 逐帧轨迹及浏览器缓存。浏览器测试需要 Playwright 和 Chromium。单独检查一个平台时，省略另一个平台的参数。
+
 ## 桌面接口与替换范围
 
 以下名称来自 desktop/desktop_host.hpp，命名空间为 th04_desktop。Web 不链接 desktop_host.cpp、audio_driver.cpp、SDL、GDI 或系统 OpenGL。

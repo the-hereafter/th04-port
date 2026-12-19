@@ -1,4 +1,5 @@
 #include "desktop_host.hpp"
+#include "archive_assets.hpp"
 #include "../Game/Original/OriginalFeatures.h"
 
 #include "audio_driver.hpp"
@@ -100,6 +101,7 @@ struct AlbumPlayer {
 AlbumPlayer g_album;
 
 std::filesystem::path g_asset_dir;
+th04_desktop::ArchiveAssets g_archive;
 bool g_explicit_asset_dir = false;
 std::string g_last_error;
 bool g_scancode_down[SDL_SCANCODE_COUNT]{};
@@ -590,6 +592,8 @@ bool OpenAssetPath(const char* name, char* out_utf8_path, std::size_t out_cap) n
 
 void* OpenAssetFile(const char* name, const char* mode) noexcept {
     if (!name || !mode) return nullptr;
+    if (g_archive.containsName(name))
+        return std::strcmp(mode, "rb") == 0 ? g_archive.open(name) : nullptr;
     const auto p = resolve_asset_fs_path(name);
 #ifdef _WIN32
     const std::wstring wmode = utf8_to_wide(mode);
@@ -760,8 +764,6 @@ int run_live_mirror(FrameDump& frames) {
 }
 
 int run_desktop(const RunOptions& opt) {
-    g_asset_dir = opt.asset_dir;
-    g_explicit_asset_dir = opt.explicit_asset_dir;
     g_last_error.clear();
     std::fill_n(g_scancode_down, SDL_SCANCODE_COUNT, false);
     int smoke_frames=opt.smoke_frames;
@@ -780,6 +782,19 @@ int run_desktop(const RunOptions& opt) {
     if(!opt.replay_file.empty() && (!opt.replay_trace.empty() || opt.demo || opt.launch_stage>=0)){
         std::cerr<<"[th04-port] --replay-file cannot be combined with another launch mode\n";return 1;
     }
+    try {
+        const auto source = th04_desktop::ArchiveAssets::locate(opt.asset_dir, opt.explicit_asset_dir);
+        const bool bundled = g_archive.load(source);
+        g_asset_dir = bundled ? source.parent_path() : source;
+        g_explicit_asset_dir = bundled || opt.explicit_asset_dir;
+    } catch (const std::exception& e) {
+        std::cerr << "[th04-port] " << e.what() << "\n";
+#ifdef _WIN32
+        if (!g_smoke_mode && !opt.live_mirror)
+            MessageBoxW(nullptr, utf8_to_wide(e.what()).c_str(), L"TH04 - ZIP / HDI", MB_OK | MB_ICONERROR);
+#endif
+        return 1;
+    }
     FrameDump frames;
     if(!opt.dump_frames.empty()&&!frames.open(opt.dump_frames))return 1;
     const bool dump_frames=frames.enabled();
@@ -797,6 +812,7 @@ int run_desktop(const RunOptions& opt) {
                     L"\u8bf7\u5c06\u4ee5\u4e0b\u4e24\u4e2a\u6587\u4ef6\u653e\u5165\u672c\u7a0b\u5e8f\u540c\u7ea7\u76ee\u5f55\u6216 GENSO \u6587\u4ef6\u5939\uff1a\n"
                     L"  \u2022 \u6771\u65b9\u5e7b\u60f3.\u90f7\n"
                     L"  \u2022 \u5e7b\u60f3\u90f7ED.DAT\n";
+                msg += L"\n\u4e5f\u53ef\u5c06 ZIP / HDI \u6587\u4ef6\u653e\u5165 GENSO \u6216\u62d6\u5230 th04-port.exe \u4e0a\u3002\n";
                 if (!g_last_error.empty()) msg += L"\n" + utf8_to_wide(g_last_error.c_str());
                 MessageBoxW(nullptr, msg.c_str(), L"th04-port - \u7f3a\u5c11\u6e38\u620f\u8d44\u6e90", MB_OK | MB_ICONWARNING);
             } else {
@@ -1064,27 +1080,7 @@ int wmain(int argc, wchar_t* argv[]) {
         const std::filesystem::path exe_dir = (exe_len > 0 && exe_len < MAX_PATH)
             ? std::filesystem::path(exe_buf).parent_path()
             : std::filesystem::current_path();
-        const auto has_dat = [](const std::filesystem::path& dir) {
-            std::error_code ec;
-            return !dir.empty() && (
-                std::filesystem::exists(dir / L"\u5e7b\u60f3\u90f7ED.DAT", ec) ||
-                std::filesystem::exists(dir / L"\u6771\u65b9\u5e7b\u60f3.\u90f7", ec)
-            );
-        };
-        const std::filesystem::path candidates[] = {
-            exe_dir,
-            exe_dir / L"GENSO",
-            exe_dir / L"assets",
-            std::filesystem::current_path(),
-            std::filesystem::current_path() / L"GENSO",
-        };
         opt.asset_dir = exe_dir;
-        for (const auto& dir : candidates) {
-            if (has_dat(dir)) {
-                opt.asset_dir = dir;
-                break;
-            }
-        }
     }
     auto parse_int = [](const std::wstring& s, int& out) -> bool {
         if (s.empty()) return false;
