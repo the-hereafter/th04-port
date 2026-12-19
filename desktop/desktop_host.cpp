@@ -26,6 +26,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 extern "C" {
@@ -1165,8 +1166,35 @@ int main() {
     return RunRound2Tests();
 }
 #elif defined(_WIN32)
+static void setup_console(int argc, wchar_t* argv[]) {
+    bool manual = false, diagnostics = IsDebuggerPresent() != FALSE;
+    for (int i = 1; i < argc; ++i) {
+        const std::wstring_view arg(argv[i]);
+        if (arg == L"--console") manual = true;
+        if (arg == L"--trace" || arg == L"--smoke-frames" || arg == L"--live-mirror" ||
+            arg == L"--dump-trace" || arg == L"--replay-trace" || arg == L"--dump-frames" ||
+            arg == L"--capture" || arg == L"--watch" || arg == L"--demo" || arg == L"--stage")
+            diagnostics = true;
+    }
+    if (!manual && !diagnostics) return;
+
+    // An automation host can supply a pipe for any of the three streams.
+    // Attaching or reopening them would break the live mirror protocol.
+    for (DWORD id : {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE}) {
+        const DWORD type = GetFileType(GetStdHandle(id));
+        if (type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) return;
+    }
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) {
+        if (!AllocConsole()) return;
+        SetConsoleOutputCP(CP_UTF8);
+    }
+    if (std::freopen("CONOUT$", "w", stdout)) std::cout.clear();
+    if (std::freopen("CONOUT$", "w", stderr)) std::cerr.clear();
+    if (manual) std::cerr << "[th04-port] Console enabled. Exit from the game window to save.\n";
+}
+
 int wmain(int argc, wchar_t* argv[]) {
-    SetConsoleOutputCP(CP_UTF8);
+    setup_console(argc, argv);
     RunOptions opt;
     {
         wchar_t exe_buf[MAX_PATH]{};
@@ -1208,6 +1236,7 @@ int wmain(int argc, wchar_t* argv[]) {
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
         std::wstring val;
+        if (a == L"--console") continue;
         if (a == L"--assets") {
             if (!need_value(i, "--assets", val)) return 1;
             opt.asset_dir = std::filesystem::path(val);

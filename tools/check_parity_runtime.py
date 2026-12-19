@@ -25,6 +25,19 @@ def main():
     p.add_argument('--existing-replay', type=Path, help='Also smoke-load an existing replay (first recorded stage)' )
     a = p.parse_args()
     exe, work = a.exe.resolve(), a.work.resolve()
+    if exe.suffix.lower() == '.exe':
+        # PE subsystem 2 keeps Explorer from opening a console at process startup.
+        with exe.open('rb') as binary:
+            binary.seek(0x3c)
+            pe_offset, = struct.unpack('<I', binary.read(4))
+            binary.seek(pe_offset + 24 + 68)
+            assert struct.unpack('<H', binary.read(2))[0] == 2, 'Expected a Windows GUI executable'
+        trace = subprocess.run([exe, '--console', '--trace', '--smoke-frames', '5', '--mute'],
+                               cwd=work, capture_output=True, timeout=30)
+        assert trace.returncode == 0 and b'[trace f=' in trace.stdout, trace.stderr
+        invalid = subprocess.run([exe, '--smoke-frames', '-1'], cwd=work, capture_output=True, timeout=10)
+        assert invalid.returncode == 1 and b'Invalid --smoke-frames' in invalid.stderr
+        print('Windows GUI launch mode and redirected diagnostic streams verified')
     out = work / 'parity_checks'
     out.mkdir(exist_ok=True)
 

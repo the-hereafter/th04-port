@@ -46,6 +46,7 @@ def package(build, commit):
 
 方向键移动或选择，Z 射击或确认，X 使用灵击，Shift 低速，Esc 暂停或返回。
 在标题界面按 P 进入练习，R 进入录像。F11 切换全屏。
+如需查看日志，在程序目录打开 PowerShell，运行 .\\th04-port.exe --console。请从游戏内正常退出。
 更新前请备份 th04_game.cfg、th04_score.dat 和自己的 .rpy 录像。
 
 反馈问题时请注明版本 {commit[:7]}、角色、射击类型、难度、关卡和触发步骤。

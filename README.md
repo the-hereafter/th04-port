@@ -31,6 +31,8 @@ Place one game ZIP or HDI in `GENSO`, or drop it onto `th04-port.exe`. Automatic
 .\th04-port.exe --assets "C:\path\to\game.hdi"
 ```
 
+Normal play opens only the game window. For diagnostic output, run `.\th04-port.exe --console` in PowerShell from the program directory, or append a space and `--console` to the target of a Windows shortcut. Exit from the game so progress can be saved. Comparison tools keep their existing pipes and redirected output.
+
 ### Browser
 
 Select or drop the loose files, a ZIP or an HDI onto the game page, then start the game. Your browser stores the files and your progress locally. Return using the same browser profile and address, including the port number. Clearing site data also removes your saves. See the [browser guide](docs/web.md) for details.
