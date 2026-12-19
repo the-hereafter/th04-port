@@ -43,7 +43,9 @@ def package(build, commit):
    MIKO.CFG 和 GENSOU.SCR 与原版数据放在同一目录时，可导入原版配置和高分。
 3. 双击 th04-port.exe。
 
-方向键移动或选择，Z 射击或确认，X 使用灵击，Shift 低速，Esc 暂停或返回。
+需要查找原版资源时，可以在莉莉云或东方云搜索「东方幻想乡」或「TH04」。
+
+方向键移动或选择，Z 射击或确认，X 使用 Bomb，Shift 低速，Esc 暂停或返回。
 在标题界面按 P 进入练习，R 进入录像。F11 切换全屏。
 如需查看日志，在程序目录打开 PowerShell，运行 .\\th04-port.exe --console。请从游戏内正常退出。
 更新前请备份 th04_game.cfg、th04_score.dat 和自己的 .rpy 录像。

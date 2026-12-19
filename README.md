@@ -19,6 +19,8 @@ Neither the repository nor the Windows package includes the original game data. 
 - `東方幻想.郷`
 - `幻想郷ED.DAT`
 
+To look for the original game data, try searching for `东方幻想乡` or `TH04` on 莉莉云 or 东方云.
+
 You can also include `MIKO.CFG` and `GENSOU.SCR` to import the original settings and high scores.
 
 Both platforms also accept a ZIP of the game directory, a PC-98 HDI disk image or a ZIP containing a single HDI. Keep both required files in the same directory. ZIP entries must be stored or Deflate-compressed and unencrypted. HDI images must use FAT12 or FAT16. The ZIP and the HDI each have a 256 MiB limit. The game reads the original files without modifying them and keeps saves separately.
@@ -95,7 +97,7 @@ Press `Tab` in **Option** to switch pages. Menus, dialogue, endings and Music Ro
 | Boss Info | Off | Adds phase and timer details to the original health display |
 | Web aspect ratio | 16:10 | Fits the original 640×400 proportions to the window. Also supports 4:3, 16:9 and stretch to fill |
 
-Adjust music and effects independently on the Sound page. The Music Room shares the same music source and has clickable `F4` and `F5` controls at the bottom.
+Adjust music and effects independently on the Sound page. Selecting FM or Beep plays a short preview. Turning effects off preserves the volume setting. The Music Room shares the same music source and has clickable `F4` and `F5` controls at the bottom.
 
 ### Optional Akyu soundtrack
 
