@@ -17,19 +17,23 @@ Neither the repository nor the Windows package includes the original game data. 
 
 You can also include `MIKO.CFG` and `GENSOU.SCR` to import the original settings and high scores.
 
+Both platforms also accept a ZIP of the game directory, a PC-98 HDI disk image or a ZIP containing a single HDI. Keep both required files in the same directory. ZIP entries must be stored or Deflate-compressed and unencrypted. HDI images must use FAT12 or FAT16. The ZIP and the HDI each have a 256 MiB limit. The game reads the original files without modifying them and keeps saves separately.
+
 ### Windows
 
 Extract the Classic Windows x64 ZIP to a writable directory. Put the game files in the included `GENSO` folder and run `th04-port.exe`. Leave both DLLs next to the executable.
 
-You can also specify the game data directory at launch.
+Place one game ZIP or HDI in `GENSO`, or drop it onto `th04-port.exe`. Automatic discovery prefers loose game files. Use `--assets` to select a directory, ZIP or HDI explicitly.
 
 ```powershell
 .\th04-port.exe --assets "C:\path\to\GENSO"
+.\th04-port.exe --assets "C:\path\to\TH04.zip"
+.\th04-port.exe --assets "C:\path\to\game.hdi"
 ```
 
 ### Browser
 
-Select or drop the game files onto the game page, then start the game. Your browser stores the files and your progress locally. Return using the same browser profile and address, including the port number. Clearing site data also removes your saves. See the [browser guide](docs/web.md) for details.
+Select or drop the loose files, a ZIP or an HDI onto the game page, then start the game. Your browser stores the files and your progress locally. Return using the same browser profile and address, including the port number. Clearing site data also removes your saves. See the [browser guide](docs/web.md) for details.
 
 ### Controls
 

@@ -17,19 +17,23 @@
 
 如果想导入原版设置和高分榜，也可以一并放入 `MIKO.CFG` 和 `GENSOU.SCR`。
 
+可以直接使用散文件，也可使用原版游戏目录的 ZIP、PC-98 的 HDI 镜像，或只含一份 HDI 的 ZIP。两份必需文件应在同一目录。支持未加密的存储或 Deflate ZIP，HDI 支持 FAT12 和 FAT16。ZIP 和 HDI 各自上限为 256 MiB。游戏只读取其中的资源，存档另存。
+
 ### Windows
 
 请将 Classic Windows x64 压缩包完整解压到可写目录，把原版文件放进包内的 `GENSO` 文件夹，然后运行 `th04-port.exe`。两个 DLL 请留在程序旁边。
 
-也可以在启动时指定原版文件所在的目录。
+使用 ZIP 或 HDI 时，把一份文件放进 `GENSO`，或直接拖到 `th04-port.exe` 上。自动查找时优先使用散文件。也可用 `--assets` 指定目录、ZIP 或 HDI。
 
 ```powershell
 .\th04-port.exe --assets "C:\path\to\GENSO"
+.\th04-port.exe --assets "C:\path\to\TH04.zip"
+.\th04-port.exe --assets "C:\path\to\game.hdi"
 ```
 
 ### 浏览器
 
-打开游戏页面，选择或拖入原版文件，点击启动。浏览器会在本地保存资源和进度。再次游玩时请使用同一浏览器和网址，包括端口。清除站点数据也会清除存档。详见[浏览器版说明](docs/web.md)。
+打开游戏页面，选择或拖入散文件、一份 ZIP 或一份 HDI，点击启动。浏览器会在本地保存资源和进度。再次游玩时请使用同一浏览器和网址，包括端口。清除站点数据也会清除存档。详见[浏览器版说明](docs/web.md)。
 
 ### 常用按键
 
