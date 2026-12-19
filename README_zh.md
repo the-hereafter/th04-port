@@ -159,7 +159,7 @@ python scripts/serve-web.py
 
 向 `main` 或 `classic` 推送代码、提交 PR 时会自动构建 Windows 和 Web 版，并用合成数据测试[对照工具](tools/README.md)。在对应运行页面的 **Artifacts** 下可分别下载 Windows、Web 和工具源码包。自动构建供测试使用。与原版逐帧对照仍需自备游戏文件。
 
-安装 NumPy 后，可运行 `python -B -m unittest discover -s tools`。运行游戏的[回归测试](tools/README_trace.md#runtime-regression-checks)还需要原版文件和参考录像。
+在 Windows 上用 `python -m pip install -r tools/requirements.txt` 安装 NumPy 和 Pillow，再运行 `python -B -m unittest discover -s tools`。运行游戏的[回归测试](tools/README_trace.md#runtime-regression-checks)还需要原版文件和参考录像。
 
 - [逐帧对照方法与历次结果](tools/audit/README.md)
 - [原版录制](tools/README_recorder.md)和[双窗对照](tools/README_side_by_side.md)

@@ -159,7 +159,7 @@ For a direct launch after building, put the two game files in `build/GENSO/` and
 
 Each push or pull request to `main` or `classic` builds Windows and Web packages and tests the [comparison tools](tools/README.md#english) on synthetic data. Open a workflow run and choose the Windows, Web or tools ZIP under **Artifacts**. These are test builds. Full comparisons against the original require local game files.
 
-With NumPy installed, run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
+On Windows, install NumPy and Pillow with `python -m pip install -r tools/requirements.txt`, then run `python -B -m unittest discover -s tools`. The [runtime regression checks](tools/README_trace.md#runtime-regression-checks) also need the original files and a reference recording.
 
 - [Frame comparisons and results](tools/audit/README.md)
 - [Recording the original](tools/README_recorder.md) and [side-by-side comparison](tools/README_side_by_side.md)

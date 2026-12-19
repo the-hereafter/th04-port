@@ -6,10 +6,10 @@
 
 ## 不用原版文件，先试两个例子
 
-在 [Actions](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml) 选一次运行，下载 `th04-tools-*.zip`。也可以直接用仓库源码。以下命令在含有 `tools/` 的目录执行。全套测试使用 Windows x64、Python 3.12 和 NumPy，录制器会在导入时调用 Win32 接口。
+在 [Actions](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml) 选一次运行，下载 `th04-tools-*.zip`。也可以直接用仓库源码。以下命令在含有 `tools/` 的目录执行。全套测试使用 Windows x64、Python 3.12、NumPy 和 Pillow，录制器会在导入时调用 Win32 接口。
 
 ```powershell
-python -m pip install numpy
+python -m pip install -r tools/requirements.txt
 python -B -m unittest discover -s tools -p test_audit.py -k test_slot_and_coordinate -v
 python -B -m unittest discover -s tools -p test_diff_visual.py -k test_local_sprite_shift -v
 python -B -m unittest discover -s tools
