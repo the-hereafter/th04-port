@@ -10,7 +10,7 @@ This guide covers `main`.
 
 The [Classic branch](https://github.com/the-hereafter/th04-port/tree/classic) uses the TH04 disassembly and reconstructed source code from [ReC98](https://github.com/nmlgc/ReC98) as references to reproduce the gameplay and visuals of the PC-98 original as closely as possible. Classic has been refactored twice and serves as a reference for further development. The Classic build does not include the language options or Windows save states described below.
 
-[Download Classic for Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-0d788d7/th04-port-win64-0d788d7.zip) · [Release notes and checksum](https://github.com/the-hereafter/th04-port/releases/tag/win64-0d788d7)
+[Download Classic for Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-fc3b033/th04-port-win64-fc3b033.zip) · [Release notes and checksum](https://github.com/the-hereafter/th04-port/releases/tag/win64-fc3b033)
 
 ## Run
 
