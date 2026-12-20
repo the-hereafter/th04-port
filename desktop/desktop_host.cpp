@@ -502,6 +502,18 @@ void AudioPlaySe(int id, bool beep) noexcept {
     }
 }
 
+// Match web/font-cells.mjs. MS Gothic supplies the English mode's fixed-width
+// Latin cells and Japanese kana. Shared Han and punctuation follow the locale.
+static bool use_chinese_face(unsigned cp) {
+    if (cp < 128 || (cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0xff61 && cp <= 0xff9f))
+        return false;
+    if ((cp >= 0x00c0 && cp <= 0x024f && cp != 0x00d7 && cp != 0x00f7) ||
+        (cp >= 0xff10 && cp <= 0xff19) || (cp >= 0xff21 && cp <= 0xff3a) ||
+        (cp >= 0xff41 && cp <= 0xff5a))
+        return false;
+    return true;
+}
+
 void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_rgba, int width, bool chinese, bool ui, int fontSize) {
     if (!out_rgba || width <= 0) return;
     std::memset(out_rgba, 0, static_cast<std::size_t>(width) * 16U * 4U);
@@ -529,15 +541,10 @@ void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_
     }
 
     HGDIOBJ old_bmp = SelectObject(hdc, bmp);
-    if (ui && wtext.front() < 128) chinese = false;
-    const wchar_t* face = chinese ? L"SimSun" : L"MS Gothic";
-    HFONT font = CreateFontW(
-        -fontSize, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-        chinese ? GB2312_CHARSET : SHIFTJIS_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY,
-        FIXED_PITCH | FF_DONTCARE, face
-    );
-    HGDIOBJ old_font = SelectObject(hdc, font);
+    // Create at most one font per face for this rasterization, even in mixed lines.
+    HFONT fonts[2]{};
+    const auto old_font = GetCurrentObject(hdc, OBJ_FONT);
+    int current = -1;
 
     std::memset(bits, 0, static_cast<std::size_t>(width) * 16U * 4U);
     SetBkMode(hdc, TRANSPARENT);
@@ -546,6 +553,18 @@ void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_
     int pen_x = 0;
     for (std::size_t i = 0; i < wtext.size() && pen_x < width; ++i) {
         const wchar_t ch = wtext[i];
+        const int face = chinese && use_chinese_face(ch);
+        if (face != current) {
+            if (!fonts[face]) {
+                fonts[face] = CreateFontW(
+                    -fontSize, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                    face ? GB2312_CHARSET : SHIFTJIS_CHARSET,
+                    OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY,
+                    FIXED_PITCH | FF_DONTCARE, face ? L"SimSun" : L"MS Gothic");
+            }
+            if (fonts[face]) SelectObject(hdc, fonts[face]);
+            current = face;
+        }
         const int adv = (ch < 0x80 || (ch >= 0xff61 && ch <= 0xff9f)) ? fontSize/2 : fontSize;
         TextOutW(hdc, pen_x, (16-fontSize)/2, &ch, 1);
         pen_x += adv;
@@ -569,7 +588,7 @@ void RasterTextRgba(const void* ptr, int size, int codepage, unsigned char* out_
 
     SelectObject(hdc, old_font);
     SelectObject(hdc, old_bmp);
-    DeleteObject(font);
+    for (HFONT font : fonts) if (font) DeleteObject(font);
     DeleteObject(bmp);
     DeleteDC(hdc);
 #else

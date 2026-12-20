@@ -4,6 +4,18 @@ export function cellWidth(cp) {
     return cp < 128 || (cp >= 0xff61 && cp <= 0xff9f) ? 8 : 16;
 }
 
+// Match RasterTextRgba on Windows. Keep Latin, full-width alphanumerics
+// and kana in the same face in every language, including mixed song titles.
+function useChineseFace(cp) {
+    if (cp < 128 || (cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0xff61 && cp <= 0xff9f))
+        return false;
+    if ((cp >= 0x00c0 && cp <= 0x024f && cp !== 0x00d7 && cp !== 0x00f7) ||
+        (cp >= 0xff10 && cp <= 0xff19) || (cp >= 0xff21 && cp <= 0xff3a) ||
+        (cp >= 0xff41 && cp <= 0xff5a))
+        return false;
+    return true;
+}
+
 // Same cell origin and coverage threshold as TH02 native-solo.
 export async function fontCells(fonts = new Map()) {
     await installRuntimeFonts(fonts);
@@ -16,7 +28,7 @@ export async function fontCells(fonts = new Map()) {
     const japaneseFace = fonts.has('/msgothic.ttc') ? '"MS Gothic", "Eagler Unicode"' : '"MS Gothic", "Eagler Unicode", Unifont, monospace';
     const masks = new Map();
     function glyph(cp, chinese, size=16) {
-        const unicode = chinese && cp >= 128;
+        const unicode = chinese && useChineseFace(cp);
         const key = cp + (unicode ? 0x110000 : 0) + size * 0x220000;
         if (masks.has(key)) return masks.get(key);
         ctx.clearRect(0, 0, 16, 16);

@@ -30,7 +30,7 @@ jobs:
       - name: Test the exported tools without game files
         run: |
           $zip = "th04-tools-$(git rev-parse --short=7 HEAD).zip"
-          git archive --format=zip --prefix=th04-tools/ --output=$zip HEAD LICENSE THIRD_PARTY_NOTICES.txt tools web/clock.mjs
+          git archive --format=zip --prefix=th04-tools/ --output=$zip HEAD LICENSE THIRD_PARTY_NOTICES.txt tools web/clock.mjs web/font-cells.mjs web/runtime-fonts.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
           Set-Location -LiteralPath "$env:RUNNER_TEMP/th04-tools"
@@ -93,9 +93,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - name: Test the Web clock
-        if: hashFiles('tools/clock.test.mjs') != ''
-        run: node --test tools/clock.test.mjs
+      - name: Test the Web clock and text rendering
+        run: node --test tools/*.test.mjs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: emscripten-core/emsdk

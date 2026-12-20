@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+namespace th5w::web { ImFont* LanguageNameFont(); }
 namespace th5w { namespace practice {
 namespace {
 AdvancedOptions options;int fpsDraft=56;bool open=false,retryRequest=false,quickIntro=false;
@@ -302,6 +303,7 @@ void DrawAdvanced(){
  language.Heading(Text(u8"\u8bed\u8a00"));
  const char* languages[]={"zh-CN","zh-TW","ja-JP","en-US"};
  const char* names[]={u8"\u7b80\u4f53\u4e2d\u6587",u8"\u7e41\u9ad4\u4e2d\u6587",u8"\u65e5\u672c\u8a9e","English"};
+ ImGui::PushFont(web::LanguageNameFont());
  for(int i=0;i<4;++i)
   if(language.Row(46+i*32,names[i],locale::PracticeLanguage()==languages[i],32)){
    auto& g=CGame::GVar();
@@ -309,6 +311,7 @@ void DrawAdvanced(){
    locale::Select(g.m_options.language);
    g.SaveConfig();
   }
+ ImGui::PopFont();
  Panel box(Surface::Score,318,12,314,456);
  box.Heading(Text(u8"\u9ad8\u7ea7\u9009\u9879"));
  const auto wheel=ImGui::GetIO().MouseWheel;

@@ -4,6 +4,7 @@
 #include "../third_party/imgui/imgui_internal.h"
 #include "Localization.hpp"
 #include <unordered_map>
+#include <string_view>
 namespace th5w::web {
 #ifdef __EMSCRIPTEN__
 extern "C" EMSCRIPTEN_KEEPALIVE void th04_wheel(float delta){
@@ -11,7 +12,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void th04_wheel(float delta){
 }
 #endif
 int CellWidth(unsigned c);
-void RasterPracticeGlyph(unsigned codepoint,unsigned char* rgba);
+void RasterPracticeGlyph(unsigned codepoint,bool chinese,unsigned char* rgba);
+
+// F12 shows all four native names together. Give those few cells their own
+// slots so e.g. 本 in 日本語 doesn't change the shape of 本 in a Chinese label.
+static ImFont* nameFont;
+static constexpr std::u32string_view chineseNames=U"\u7b80\u4f53\u4e2d\u6587\u7e41\u9ad4";
+ImFont* LanguageNameFont(){return nameFont;}
 void ReserveLabels(ImFontAtlas& fonts,ImFontGlyphRangesBuilder& labels) {
  for(auto* t=locale::Table();t->source;++t){
   labels.AddText(t->source);
@@ -19,7 +26,6 @@ void ReserveLabels(ImFontAtlas& fonts,ImFontGlyphRangesBuilder& labels) {
   labels.AddText(t->english);
   labels.AddText(t->traditional);
  }
- labels.AddText(u8"\u7b80\u4f53\u4e2d\u6587\u7e41\u9ad4\u4e2d\u6587\u65e5\u672c\u8a9e");
  // Includes stage names, HUD labels, and hints registered by practice::Initialize.
  for(const auto& item:locale::Buffers())labels.AddText(item.first.c_str());
  fonts.Flags|=ImFontAtlasFlags_NoPowerOfTwoHeight;
@@ -28,15 +34,29 @@ void ReserveLabels(ImFontAtlas& fonts,ImFontGlyphRangesBuilder& labels) {
   const int width=CellWidth(c);
   fonts.AddCustomRectFontGlyph(fonts.Fonts[0],ImWchar(c),width,16,width);
  }
+
+ static constexpr ImWchar fallback[]={'?','?',0};
+ ImFontConfig config;
+ config.SizePixels=16;
+ config.GlyphRanges=fallback;
+ nameFont=fonts.AddFontDefault(&config);
+ for (auto chars : {chineseNames, std::u32string_view(U"\u65e5\u672c\u8a9eEnglish")})
+  for (auto c : chars) {
+   const int width=CellWidth(c);
+   fonts.AddCustomRectFontGlyph(nameFont,ImWchar(c),width,16,width);
+  }
 }
 namespace {
 // Upload a cell when its first quad reaches a draw list.
-std::unordered_map<int,unsigned> pending;
+struct Cell { unsigned codepoint; bool chinese; };
+std::unordered_map<int,Cell> pending;
 void IndexLabels(ImFontAtlas& fonts){
  pending.clear();
+ const bool chinese=locale::LanguageIndex(locale::PracticeLanguage())>=2;
  for(const auto& r:fonts.CustomRects)
   if(r.Font && r.IsPacked()){
-   pending.emplace(r.Y*fonts.TexWidth+r.X,r.GlyphID);
+   const bool useChinese=r.Font==nameFont ? chineseNames.find(r.GlyphID)!=chineseNames.npos : chinese;
+   pending.emplace(r.Y*fonts.TexWidth+r.X,Cell{r.GlyphID,useChinese});
 #ifdef __EMSCRIPTEN__
    // Counter the 480-to-400 UI projection only for glyphs, keeping 16 complete rows.
    auto& glyph=r.Font->Glyphs[r.Font->IndexLookup[r.GlyphID]];
@@ -65,8 +85,9 @@ void UploadLabels(ImDrawData& data,GLuint texture){
    auto found=pending.find(y*fonts.TexWidth+x);
    if(found==pending.end())continue;
    alignas(4) unsigned char rgba[16*16*4];
-   RasterPracticeGlyph(found->second,rgba);
-   glTexSubImage2D(GL_TEXTURE_2D,0,x,y,CellWidth(found->second),16,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+   const auto cell=found->second;
+   RasterPracticeGlyph(cell.codepoint,cell.chinese,rgba);
+   glTexSubImage2D(GL_TEXTURE_2D,0,x,y,CellWidth(cell.codepoint),16,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
    pending.erase(found);
   }
  }
@@ -80,7 +101,7 @@ void InitializeUI(){auto& io=ImGui::GetIO();io.DisplaySize=ImVec2(640,480);io.Ba
  unsigned char* data;int w,h;io.Fonts->GetTexDataAsRGBA32(&data,&w,&h);glGenTextures(1,&atlas);glBindTexture(GL_TEXTURE_2D,atlas);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,data);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);io.Fonts->SetTexID((ImTextureID)(uintptr_t)atlas);previous=emscripten_get_now();
  IndexLabels(*io.Fonts);
 }
-void ShutdownUI(){if(atlas)glDeleteTextures(1,&atlas);atlas=0;}
+void ShutdownUI(){nameFont=nullptr;if(atlas)glDeleteTextures(1,&atlas);atlas=0;}
 void BeginUI(){SampleUIKeys();BeginPointerFrame();
  // SetKeyboardFocusHere can place the first practice slider in numeric
  // edit mode. Release that editor before the game samples Z/X this frame.

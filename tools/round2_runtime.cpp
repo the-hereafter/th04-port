@@ -525,7 +525,35 @@ struct PracticeTests {
     }
     puts("boss damage width, timeout, score and drop thresholds");
  }
+ static void checkFontCells() {
+    // Compare actual masks with the same glyphs rendered in their native mode.
+    // No font-specific bitmaps or installed-font assumptions.
+    for (int size : {12,16}) for (bool ui : {false,true}) {
+        const auto render=[&](const char* text,int cells,bool chinese) {
+            const int width=cells*size/2;
+            std::vector<unsigned char> pixels(width*16*4);
+            th04_desktop::RasterTextRgba(text,int(strlen(text)),65001,pixels.data(),width,chinese,ui,size);
+            return pixels;
+        };
+        const auto english=render("Bomb",4,false);
+        assert(render("Bomb",4,true)==english);
+        assert(render("Alice Maestra",13,true)==render("Alice Maestra",13,false));
+        const auto han=render(u8"\u5e7b",2,true);
+        const auto kana=render(u8"\u30ec",2,false);
+        const auto mixed=render(u8"Bomb\u5e7b\u30ecBomb",12,true);
+        for (int row=0;row<16;++row) {
+            const auto* line=mixed.data()+row*6*size*4;
+            const auto* latin=english.data()+row*2*size*4;
+            assert(!memcmp(line,latin,2*size*4));
+            assert(!memcmp(line+2*size*4,han.data()+row*size*4,size*4));
+            assert(!memcmp(line+3*size*4,kana.data()+row*size*4,size*4));
+            assert(!memcmp(line+4*size*4,latin,2*size*4));
+        }
+    }
+    puts("mixed-script glyph faces and cell positions verified");
+ }
  static void test(){
+    checkFontCells();
     CGame g; CGame::s_pCurGame=&g; g.m_globalVar.m_playStage=0;
     static_assert(th04boss::NextGauge(0, 128, 128) == 1);
     static_assert(th04boss::NextGauge(128, 64, 128) == 65);

@@ -36,10 +36,9 @@ static void th05_raster_text(const void* ptr,int size,int codepage,intptr_t out,
 }
 namespace th5w::web {
 int CellWidth(unsigned c){return c<128 || (c>=0xff61 && c<=0xff9f) ? 8 : 16;}
-void RasterPracticeGlyph(unsigned codepoint,unsigned char* rgba){
- const auto& lang=locale::PracticeLanguage();
+void RasterPracticeGlyph(unsigned codepoint,bool chinese,unsigned char* rgba){
  const wchar_t c=static_cast<wchar_t>(codepoint);
- raster_cells(&c,1,12000,reinterpret_cast<intptr_t>(rgba),CellWidth(c),lang=="zh-CN" || lang=="lang_zh-hans" || locale::Traditional(lang),true,16);
+ raster_cells(&c,1,12000,reinterpret_cast<intptr_t>(rgba),CellWidth(c),chinese,true,16);
 }
 }
 namespace th5w {
