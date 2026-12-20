@@ -565,6 +565,53 @@ struct PracticeTests {
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
     {
+        v.m_bPracticeMode=true;
+        v.m_playStage=3;
+        v.m_practiceConfig=practice::Config();
+        auto& preset=v.m_practiceConfig;
+        preset.mode=1;
+        preset.stage=3;
+        preset.lives=3;
+        int passed=0;
+        for (int threshold : {3000000,8000000,15000000,22000000,30000000}) {
+            preset.score=threshold-10;
+            v.OnBeginGame();
+            assert(v.m_extendsGained==passed && v.m_nCurLife==4);
+            {
+                auto stage=std::make_unique<CStage>();
+                stage->Initialize();
+                ++stage->m_curScore;
+                stage->StepScore();
+                assert(stage->m_extendsGained==passed+1 && stage->m_nCurLife==5);
+                v.m_replay.CloseStage();
+            }
+            preset.score=threshold;
+            v.OnBeginGame();
+            ++passed;
+            assert(v.m_extendsGained==passed && v.m_nCurLife==4);
+        }
+        // Start ten points below 60M. At 68M the old digit check
+        // could award several skipped extends on consecutive score steps.
+        for (bool playback : {false,true}) {
+            v.m_bReplayMode=playback;
+            if (!playback) preset.score=59999990;
+            v.OnBeginGame();
+            auto stage=std::make_unique<CStage>();
+            stage->Initialize();
+            assert(stage->m_drawScore==5999999 && stage->m_nCurLife==4);
+            assert(stage->m_extendsGained==5);
+            stage->m_curScore=6800004;
+            stage->m_drawScore=6800000;
+            const int rank=stage->m_playerPerformance;
+            for (int i=0;i<4;++i) stage->StepScore();
+            assert(stage->m_nCurLife==4 && stage->m_playerPerformance==rank);
+            if (!playback) v.m_replay.PutNextdata(0);
+            v.m_replay.CloseStage();
+        }
+        v.m_bPracticeMode=v.m_bReplayMode=false;
+        puts("practice and replay skip preset extends and award newly crossed thresholds");
+    }
+    {
         // MAIN keeps the unpaid part of the tally for the next stage.
         v.m_playStage=0;
         v.OnBeginGame();

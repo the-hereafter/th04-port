@@ -616,6 +616,11 @@ void CGlobalVariableAndStatistics::OnBeginGame()
    m_replay.m_practiceConfig=p;m_replay.m_nInitLife=p.lives+1;m_replay.m_nInitBomb=p.bombs;
    practice::MarkAssisted();
   }
+  // Practice and its replay start with the preset lives. Skip every milestone
+  // already reached, without awarding lives, clearing bullets or changing rank.
+  const int millions = m_curScore / 100000; // internal score omits the final zero
+  for (int threshold : {3, 8, 15, 22, 30})
+   if (millions >= threshold) ++m_extendsGained;
   m_curNGraze=m_practiceConfig.graze;
   m_nBombOnMiss=m_practiceConfig.bombs;
   if(m_practiceConfig.lockRank)m_playerPerformanceLowerBound=m_playerPerformanceUpperBound=m_practiceConfig.rank;
