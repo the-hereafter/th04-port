@@ -3,19 +3,48 @@ name: Build and test
 on:
   push:
     branches: [main, classic]
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - 'tools/**/*.md'
   pull_request:
     branches: [main, classic]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: th04-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  # Compare the entire push. If the base is unavailable, keep both builds.
+  scope:
+    name: Check changed paths
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tools_only: ${{ steps.diff.outputs.tools_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- . \
+               ':(exclude)tools/' ':(exclude)docs/' ':(top,glob,exclude)*.md'; then
+            echo "tools_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Cancel superseded jobs separately so a tools-only push cannot cancel a game build.
   tools:
+    concurrency:
+      group: th04-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-tools
+      cancel-in-progress: true
     name: Test and package comparison tools
     # The recorder imports Win32 APIs even when fed synthetic input.
     runs-on: windows-2025
@@ -44,6 +73,11 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.tools_only != 'true' }}
+    concurrency:
+      group: th04-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-windows
+      cancel-in-progress: true
     name: Windows x64
     runs-on: windows-2025
     timeout-minutes: 30
@@ -80,6 +114,11 @@ jobs:
           if-no-files-found: error
 
   web:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.tools_only != 'true' }}
+    concurrency:
+      group: th04-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-web
+      cancel-in-progress: true
     name: Web and WASM
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -93,9 +132,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - name: Test the Web clock
-        if: hashFiles('tools/clock.test.mjs') != ''
-        run: node --test tools/clock.test.mjs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: emscripten-core/emsdk
