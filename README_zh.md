@@ -4,6 +4,8 @@
 
 《東方幻想郷 〜 Lotus Land Story》（TH04）的 Windows 和浏览器移植版。
 
+**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-6d96bcc/th04-port-win64-6d96bcc.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-6d96bcc/th04-port-web-6d96bcc.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-6d96bcc)
+
 [PC-98 自动对照工具与其他旧作适配说明](tools/README.md) · [自动构建下载](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
 
 从标题菜单的 **Practice** 可以直接练习指定难度和 Boss 阶段，**Replay** 可以从录像中的指定关卡开始播放。游戏提供日语、英语、简体中文和繁体中文。进入 **Option** 后，在第一页的 **Language** 切换语言。
@@ -12,7 +14,7 @@
 
 [Classic 分支](https://github.com/the-hereafter/th04-port/tree/classic)参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。Classic 的移植代码经过两轮重构，可供后续开发参考。Classic 不含下文介绍的多语言选项和 Windows 快照存档功能。
 
-[下载 Classic Windows x64 压缩包（ZIP）](https://github.com/the-hereafter/th04-port/releases/download/win64-c830763/th04-port-win64-c830763.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-c830763)
+**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-64713ca/th04-port-win64-64713ca.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-64713ca/th04-port-web-64713ca.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-64713ca)
 
 ## 运行
 
