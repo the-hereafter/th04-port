@@ -17,15 +17,15 @@ namespace fs=std::filesystem;
 void CSelectReplayScreen::ReadCatalog()
 {
     const auto& g=CGame::GVar();
-    const fs::path root=fs::path(g.m_workingPath)/g.m_replaySubDir;
+    const fs::path root=fs::u8path(g.m_workingPath)/g.m_replaySubDir;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(root,ec),end; it!=end; it.increment(ec)) {
         if (it.depth()==1) it.disable_recursion_pending();
-        auto ext=it->path().extension().string();
+        auto ext=it->path().extension().u8string();
         for (auto& ch:ext) ch=char(std::tolower(static_cast<unsigned char>(ch)));
-        if (ext!=".rpy" || !it->is_regular_file()) continue;
+        if (ext!=".rpy" || !it->is_regular_file(ec)) continue;
         Entry entry;
-        entry.path=it->path().string();
+        entry.path=it->path().u8string();
         CReplay replay;
         if (!replay.LoadFile(entry.path.c_str())) continue;
         for (int i=0; i<7; ++i)
@@ -41,7 +41,7 @@ void CSelectReplayScreen::ReadCatalog()
         const auto* name=replay.m_playerName;
         entry.name.assign(name,std::find(name,name+8,'\0'));
         if (entry.name.find_first_not_of(' ')==std::string::npos)
-            entry.name=it->path().stem().string();
+            entry.name=it->path().stem().u8string();
         for (auto& c:entry.name) if (c<' ' || c>'~') c='?';
         entry.style=replay.m_playChara&1 ? "Marisa " : "Reimu ";
         entry.style+=replay.m_playShotType&1 ? "B" : "A";

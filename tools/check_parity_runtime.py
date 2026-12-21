@@ -111,7 +111,8 @@ def main():
     keys = []
     for i, (vk, _, _, _) in enumerate(keypad):
         keys += ['--key', f'{160+3*i}-{162+3*i}:{vk}']
-    path = out / 'keypad.rpy'
+    # Desktop CLI paths pass through wide argv, UTF-8, and native file I/O.
+    path = out / '录像 keypad.rpy'
     recorded = run('keypad', ['--stage', 0, '--save-replay', path, *keys], 180)
     for _, bit, dx, dy in keypad:
         indices = [i for i, row in enumerate(recorded) if row['key_det'] == bit]

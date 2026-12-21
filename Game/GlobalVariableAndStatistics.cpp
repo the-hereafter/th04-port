@@ -12,7 +12,6 @@
 #ifndef __EMSCRIPTEN__
 #include <iostream>
 #endif
-#include <direct.h>
 #include <windows.h>
 #include "../gameLib/CommonFunction/CommonFunctionSystem.h"
 #if !defined(__EMSCRIPTEN__) && defined(TH04_PORTABLE)
@@ -26,9 +25,9 @@ CGlobalVariableAndStatistics::CGlobalVariableAndStatistics(void)
 #if defined(__EMSCRIPTEN__)
  strcpy(m_workingPath,"/savesth04/");
 #else
- if (!getcwd(m_workingPath,998)) strcpy(m_workingPath,".");
- if (m_workingPath[strlen(m_workingPath)-1]!='\\' && m_workingPath[strlen(m_workingPath)-1]!='/')
-  strcat(m_workingPath,"\\");
+ // Keep desktop slot paths relative, like the other save files. getcwd()
+ // would encode the working directory in the Windows ANSI code page.
+ strcpy(m_workingPath,"./");
 #endif
 	strcpy(m_replaySubDir,"replay");
 	memset(m_modMD5,0,sizeof(m_modMD5));

@@ -11,6 +11,32 @@ import subprocess
 import tempfile
 
 
+def check_replay_menu(exe, assets):
+    # Exercise the in-game slot save and catalog independently of --replay-file.
+    with tempfile.TemporaryDirectory(prefix='TH04 游玩 ') as tmp:
+        work = Path(tmp)
+
+        def play(frames, keys, *args):
+            cmd = [exe, '--assets', assets, '--mute', '--trace', '--smoke-frames', str(frames), *args]
+            for tick, key in keys:
+                cmd.extend(['--key', f'{tick}-{tick + 2}:{key}'])
+            return subprocess.run(cmd, cwd=work, check=True, capture_output=True, timeout=30).stdout
+
+        # Pause, select Save and Exit, select slot 00, then confirm End.
+        play(800, [(450, 27), (470, 40), (490, 40), (510, 90),
+                   (600, 90), (650, 37), (670, 38), (690, 90)], '--stage', '0', '--seed', '1234')
+        slot = work / 'replay/replay00.rpy'
+        assert slot.read_bytes().startswith(b'RPY ') and not slot.with_suffix('.rpy.tmp').exists()
+        # A non-ASCII subfolder and filename must survive catalog enumeration too.
+        nested = slot.parent / '录像' / '测试.rpy'
+        nested.parent.mkdir()
+        slot.rename(nested)
+        trace = play(800, [(15, 90), (58, 90), (340, 40), (350, 40),
+                           (360, 40), (390, 90), (520, 90), (560, 90)])
+        assert b'scheme=4 rep=1' in trace, trace[-400:]
+        print('PASS replay menu save and playback in Unicode paths')
+
+
 def check(exe, assets):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -149,6 +175,7 @@ if __name__ == '__main__':
     cli.add_argument('--assets', required=True, type=Path)
     cli.add_argument('--campaign', type=Path, help='also check a full six-stage RPY from each start')
     opts = cli.parse_args()
+    check_replay_menu(opts.exe.resolve(), opts.assets.resolve())
     check(opts.exe.resolve(), opts.assets.resolve())
     if opts.campaign:
         check_campaign(opts.exe.resolve(), opts.assets.resolve(), opts.campaign.resolve())

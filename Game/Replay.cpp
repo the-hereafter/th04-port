@@ -13,6 +13,17 @@
 
 namespace th5w{
 
+// Replay paths are UTF-8 at the game/host boundary. Use the same native
+// path for opening the file and for the final atomic rename.
+static FILE* OpenReplayFile(const std::filesystem::path& path, bool writing)
+{
+#ifdef _WIN32
+    return _wfopen(path.c_str(), writing ? L"wb" : L"rb");
+#else
+    return fopen(path.c_str(), writing ? "wb" : "rb");
+#endif
+}
+
 CReplay::CReplay(void)
 {
 	m_opStage=-1;
@@ -223,10 +234,12 @@ bool CReplay::SaveFile(const char *fileName)
  if(!fileName||!*fileName)return false;
  if(!CGame::GVar().CanSaveReplay() || !HasRecordedStage())return false;
  if(m_practiceConfig.mode&&(!m_bPracticeMode||!m_practiceConfig.ValidReplay(m_playDifficulty)))return false;
- std::string tmpPath(fileName);
- tmpPath+=".tmp";
-#define FAIL_CLOSE_RETURN(x) if (x) {fclose(fp);remove(tmpPath.c_str());return false;}
-	FILE *fp=fopen(tmpPath.c_str(),"wb");
+	const auto target = std::filesystem::u8path(fileName);
+	auto tmpPath = target;
+	tmpPath += ".tmp";
+	std::error_code ec;
+#define FAIL_CLOSE_RETURN(x) if (x) {fclose(fp);std::filesystem::remove(tmpPath, ec);return false;}
+	FILE *fp=OpenReplayFile(tmpPath, true);
 	if (fp==NULL)
 		return false;
 
@@ -319,17 +332,16 @@ bool CReplay::SaveFile(const char *fileName)
 	const bool flushOk=(fflush(fp)==0);
 	const bool closeOk=(fclose(fp)==0);
 	if (!flushOk || !closeOk) {
-		remove(tmpPath.c_str());
+		std::filesystem::remove(tmpPath, ec);
 		return false;
 	}
-	std::error_code ec;
-	if (std::filesystem::is_directory(fileName, ec)) {
-		remove(tmpPath.c_str());
+	if (std::filesystem::is_directory(target, ec)) {
+		std::filesystem::remove(tmpPath, ec);
 		return false;
 	}
-	std::filesystem::rename(tmpPath, fileName, ec);
+	std::filesystem::rename(tmpPath, target, ec);
 	if (ec) {
-		remove(tmpPath.c_str());
+		std::filesystem::remove(tmpPath, ec);
 		return false;
 	}
 	return true;
@@ -351,7 +363,7 @@ InfoResult CReplay::ReadFile(const char* fileName)
  memset(m_itemRankProgress,0,sizeof(m_itemRankProgress));
  m_practiceConfig=practice::Config();
 #define FAIL_CLOSE_RETURN(x) if (x) return InfoRes_InvalidReplay;
-	std::unique_ptr<FILE, decltype(&fclose)> file(fopen(fileName, "rb"), &fclose);
+	std::unique_ptr<FILE, decltype(&fclose)> file(OpenReplayFile(std::filesystem::u8path(fileName), false), &fclose);
 	FILE* fp = file.get();
 	if (!fp) return InfoRes_FileNotExist;
 
