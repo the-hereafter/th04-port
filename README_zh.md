@@ -8,7 +8,7 @@
 
 本分支（`classic`）参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。移植代码经过两轮重构，可供后续开发参考。
 
-**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-64713ca/th04-port-win64-64713ca.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-64713ca/th04-port-web-64713ca.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-64713ca)
+**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-1e6efdd/th04-port-win64-1e6efdd.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-1e6efdd/th04-port-web-1e6efdd.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-1e6efdd)
 
 ## 运行
 
