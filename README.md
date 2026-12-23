@@ -99,7 +99,7 @@ Press `Tab` in **Option** to switch pages. Menus, dialogue, endings and Music Ro
 | Flashes | Normal | Reduced mode blends white flashes and scattered sparks at 50% opacity. Bomb portraits, shot impacts and invincibility cues retain their original appearance |
 | Stage Intro | On | Turn off to skip stage title transitions and start the stage music immediately |
 | Boss Info | Off | Adds phase and timer details to the original health display |
-| Web aspect ratio | 16:10 | Fits the original 640×400 proportions to the window. Also supports 4:3, 16:9 and stretch to fill |
+| Aspect ratio | 16:10 | Windows and Web show the full 640×400 game area with the 40-row margins removed. Also supports 4:3, 16:9 and stretch to fill |
 
 Adjust music and effects independently on the Sound page. Selecting FM or Beep plays a short preview. Turning effects off preserves the volume setting. The Music Room shares the same music source and has clickable `F4` and `F5` controls at the bottom.
 

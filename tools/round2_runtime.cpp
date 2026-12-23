@@ -44,6 +44,7 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/EnemyBullet/EnemyBullet.h"
 #include "Game/Stage/StageResource.h"
 #include "portable/Graphics.hpp"
+#include "display_viewport.hpp"
 #include "portable/GameText.hpp"
 
 namespace th5w {
@@ -552,6 +553,59 @@ struct PracticeTests {
     }
     puts("mixed-script glyph faces and cell positions verified");
  }
+ static void checkDisplayAspect(const ExtraOptions& options) {
+    using th04_desktop::DisplayViewport;
+    constexpr auto native=DisplayViewport::fit(1920,1080,0);
+    static_assert(native.width==1728 && native.height==1080 && native.left==96 && native.top==0);
+    static_assert(DisplayViewport::fit(1920,1080,1).width==1440);
+    static_assert(DisplayViewport::fit(1280,800,2).top==40);
+    static_assert(DisplayViewport::fit(960,720,3).height==720);
+    double x=0,y=0;
+    const auto odd=DisplayViewport::fit(1280,801,2);
+    assert(odd.top==40 && odd.height==720);
+    assert(!odd.mapPointer(0,39,x,y) && !odd.mapPointer(0,760,x,y));
+    assert(odd.mapPointer(640,400,x,y) && x==320 && y==240);
+    assert(!native.mapPointer(95,0,x,y) && !native.mapPointer(1824,0,x,y));
+    assert(native.mapPointer(96,0,x,y) && x==0 && y==0);
+
+    // A red margin must never reach the window. The top and bottom game
+    // scanlines have distinct colors to catch clipping or a vertical flip.
+    int w,h;
+    th04_desktop::GetDrawableSize(&w,&h);
+    const auto pixel=[](int x,int y,int r,int g,int b) {
+        unsigned char c[4]{};
+        glReadPixels(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,c);
+        assert(c[0]==r && c[1]==g && c[2]==b);
+    };
+    auto display=options;
+    for(int mode=0;mode<4;++mode) {
+        display.aspect=mode;
+        display.ApplyAspect();
+        const auto vp=DisplayViewport::fit(w,h,mode);
+        web::graphics::BeginFrame();
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(1,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0,40,640,400);
+        glClearColor(0,1,0,1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glScissor(0,439,640,1);
+        glClearColor(0,0,1,1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        web::graphics::Present();
+        pixel(vp.left,h-vp.top-1,0,0,255);
+        pixel(vp.left+vp.width-1,h-vp.top-vp.height,0,255,0);
+        if(vp.left) pixel(vp.left-1,h/2,0,0,0);
+        if(vp.top) pixel(w/2,h-vp.top,0,0,0);
+    }
+    options.ApplyAspect();
+    web::graphics::BeginFrame();
+    glClearColor(0,0,0,1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    puts("desktop aspect ratios, crop and pointer bounds verified");
+ }
  static void test(){
     checkFontCells();
     CGame g; CGame::s_pCurGame=&g; g.m_globalVar.m_playStage=0;
@@ -630,6 +684,7 @@ struct PracticeTests {
     puts("slow frame counted once");
     g.Run();
     assert(g.m_pCurScheme);
+    checkDisplayAspect(g.m_globalVar.m_options);
     auto &v=g.m_globalVar;
     // ReC98 th04/formats/scoredat/recreate.cpp, OP and MAINE.
     for (int ch=0;ch<2;++ch) for (int rank=0;rank<5;++rank) {

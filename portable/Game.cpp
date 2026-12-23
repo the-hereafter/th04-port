@@ -22,6 +22,7 @@
 #include <iterator>
 #ifndef __EMSCRIPTEN__
 #include <iostream>
+#include "../desktop/display_viewport.hpp"
 #endif
 namespace th5w {
 CGame* CGame::s_pCurGame=nullptr;
@@ -35,6 +36,8 @@ void CGame::LoadModConfig(){int id=m_modDat.GetChildFileIndex("mod.ini");if(id<0
 void ExtraOptions::ApplyAspect() const {
 #ifdef __EMSCRIPTEN__
  EM_ASM({ Module.canvas.dataset.aspect = 'native classic wide fill'.split(' ')[$0]; }, aspect);
+#else
+ th04_desktop::SetDisplayAspect(aspect);
 #endif
 }
 bool CGame::Initialize(bool){

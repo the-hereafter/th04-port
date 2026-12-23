@@ -47,6 +47,7 @@ def package(build, commit):
 
 方向键移动或选择，Z 射击或确认，X 使用 Bomb，Shift 低速，Esc 暂停或返回。
 在标题界面按 P 进入练习，R 进入录像。F11 切换全屏。
+在 Option 中按 Tab 切到显示页，可选 16:10、4:3、16:9 或铺满。默认 16:10，保留完整的 640×400 画面。
 如需查看日志，在程序目录打开 PowerShell，运行 .\\th04-port.exe --console。请从游戏内正常退出。
 更新前请备份 th04_game.cfg、th04_score.dat 和自己的 .rpy 录像。
 

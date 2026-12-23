@@ -5,6 +5,7 @@
 #else
 #include <GL/glext.h>
 #include "../desktop/desktop_host.hpp"
+#include "../desktop/display_viewport.hpp"
 #include <string>
 #include <type_traits>
 #ifndef GL_CLAMP_TO_EDGE
@@ -334,17 +335,19 @@ void Present(){
  Flush();const auto oldProjection=projection,oldModel=model;const auto oldMode=matrixMode;PushAttrib(GL_ALL_ATTRIB_BITS);
  glBindFramebuffer(GL_FRAMEBUFFER,0);
 #ifdef __EMSCRIPTEN__
- // Crop only at presentation: canvas rows 0..399 show game rows 40..439.
+ // The canvas clips off both margins.
  glViewport(0, -(surfaceHeight - 400) / 2, 640, surfaceHeight);
+ constexpr int margin=0;
 #else
  int fbW=640,fbH=480;th04_desktop::GetDrawableSize(&fbW,&fbH);
  glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);
  glViewport(0,0,fbW,fbH);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
- int vpW=fbW,vpH=fbH;
- if(fbW*480>fbH*640)vpW=(fbH*640)/480; else vpH=(fbW*480)/640;
- glViewport((fbW-vpW)/2,(fbH-vpH)/2,vpW,vpH);
+ const auto vp=th04_desktop::GetDisplayViewport(fbW,fbH);
+ glViewport(vp.left,fbH-vp.top-vp.height,vp.width,vp.height);
+ // Clip the 640x480 texture to rows 40..439 without changing game readbacks.
+ constexpr int margin=(surfaceHeight-400)/2;
 #endif
- Disable(GL_BLEND);Disable(GL_SCISSOR_TEST);Disable(GL_DEPTH_TEST);Disable(GL_POLYGON_STIPPLE);Enable(GL_TEXTURE_2D);BindTexture(GL_TEXTURE_2D,gameTexture);TexEnv(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);PolygonMode(GL_FRONT_AND_BACK,GL_FILL);ColorMask(1,1,1,1);MatrixMode(GL_PROJECTION);Identity();Ortho(0,640,0,480,-1,1);MatrixMode(GL_MODELVIEW);Identity();Color(1,1,1,1);Begin(GL_QUADS);TexCoord(0,0);Vertex(0,0);TexCoord(1,0);Vertex(640,0);TexCoord(1,1);Vertex(640,480);TexCoord(0,1);Vertex(0,480);End();Flush();projection=oldProjection;model=oldModel;matrixMode=oldMode;PopAttrib();
+ Disable(GL_BLEND);Disable(GL_SCISSOR_TEST);Disable(GL_DEPTH_TEST);Disable(GL_POLYGON_STIPPLE);Enable(GL_TEXTURE_2D);BindTexture(GL_TEXTURE_2D,gameTexture);TexEnv(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);PolygonMode(GL_FRONT_AND_BACK,GL_FILL);ColorMask(1,1,1,1);MatrixMode(GL_PROJECTION);Identity();Ortho(0,640,margin,surfaceHeight-margin,-1,1);MatrixMode(GL_MODELVIEW);Identity();Color(1,1,1,1);Begin(GL_QUADS);TexCoord(0,0);Vertex(0,0);TexCoord(1,0);Vertex(640,0);TexCoord(1,1);Vertex(640,480);TexCoord(0,1);Vertex(0,480);End();Flush();projection=oldProjection;model=oldModel;matrixMode=oldMode;PopAttrib();
 }
 void PelletShadow(const float* rgb){
  Flush();

@@ -1,4 +1,5 @@
 #include "desktop_host.hpp"
+#include "display_viewport.hpp"
 #include "archive_assets.hpp"
 #include "../Game/Original/OriginalFeatures.h"
 
@@ -70,6 +71,7 @@ namespace {
 SDL_Window* g_window = nullptr;
 SDL_GLContext g_gl_ctx = nullptr;
 bool g_fullscreen = false;
+int g_display_aspect = 0;
 bool g_smoke_mode = false;
 bool g_muted = false;
 bool g_unpaced = false;
@@ -229,15 +231,11 @@ bool map_window_point_to_game(float win_x, float win_y, double& out_x, double& o
     int win_w = 640, win_h = 480;
     SDL_GetWindowSize(g_window, &win_w, &win_h);
     if (win_w <= 0 || win_h <= 0) return false;
-    double vp_w = static_cast<double>(win_w), vp_h = static_cast<double>(win_h);
-    if (win_w * 480 > win_h * 640) vp_w = static_cast<double>(win_h) * 640.0 / 480.0;
-    else vp_h = static_cast<double>(win_w) * 480.0 / 640.0;
-    const double vp_x = (static_cast<double>(win_w) - vp_w) * 0.5;
-    const double vp_y = (static_cast<double>(win_h) - vp_h) * 0.5;
-    if (win_x < vp_x || win_x >= vp_x + vp_w || win_y < vp_y || win_y >= vp_y + vp_h) return false;
-    out_x = (win_x - vp_x) * 640.0 / vp_w;
-    out_y = (win_y - vp_y) * 480.0 / vp_h;
-    return true;
+    int pixel_w, pixel_h;
+    if (!SDL_GetWindowSizeInPixels(g_window, &pixel_w, &pixel_h)) return false;
+    const auto viewport = th04_desktop::GetDisplayViewport(pixel_w, pixel_h);
+    return viewport.mapPointer(double(win_x) * pixel_w / win_w, double(win_y) * pixel_h / win_h,
+                               out_x, out_y);
 }
 
 std::filesystem::path resolve_asset_fs_path(const char* name) {
@@ -270,6 +268,32 @@ double NowMs() noexcept {
     return std::chrono::duration<double, std::milli>(elapsed).count();
 }
 
+DisplayViewport GetDisplayViewport(int w, int h) noexcept {
+    return DisplayViewport::fit(w, h, g_display_aspect);
+}
+
+void SetDisplayAspect(int mode) noexcept {
+    g_display_aspect = mode;
+    const auto ratio = aspectRatio(mode);
+    // A positioned comparison window or a fullscreen desktop owns its size.
+    if (!g_window || !ratio.x || g_win_rect[2] || g_smoke_mode ||
+        (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) return;
+    int w, h;
+    if (!SDL_GetWindowSize(g_window, &w, &h) || w <= 0) return;
+    int target = ratio.heightFor(w);
+    SDL_Rect bounds;
+    if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(g_window), &bounds)) {
+        int top = 0, bottom = 0;
+        SDL_GetWindowBordersSize(g_window, &top, nullptr, &bottom, nullptr);
+        const int available = bounds.h - top - bottom;
+        if (available > 0 && target > available) {
+            w = available * ratio.x / ratio.y;
+            target = ratio.heightFor(w);
+        }
+    }
+    if (target > 0) SDL_SetWindowSize(g_window, w, target);
+}
+
 bool CreateWindowAndGL(const char* title, int width, int height) {
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
 #ifdef _WIN32
@@ -288,9 +312,11 @@ bool CreateWindowAndGL(const char* title, int width, int height) {
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
 
-    // Scale 640x480 cleanly to 960x720 on desktop for crisp visibility
-    const int win_w = g_win_rect[2]>0 ? g_win_rect[2] : (width == 640 && height == 480) ? 960 : width;
-    const int win_h = g_win_rect[3]>0 ? g_win_rect[3] : (width == 640 && height == 480) ? 720 : height;
+    const bool standard = width == 640 && height == 480;
+    const int win_w = g_win_rect[2] > 0 ? g_win_rect[2] : standard ? 960 : width;
+    const auto ratio = aspectRatio(g_display_aspect);
+    const int win_h = g_win_rect[3] > 0 ? g_win_rect[3] :
+        standard ? (ratio.x ? ratio.heightFor(win_w) : 600) : height;
 
     SDL_WindowFlags win_flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     // Create placed windows hidden; show only after their initial position is set.

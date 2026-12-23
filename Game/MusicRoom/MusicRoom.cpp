@@ -141,7 +141,7 @@ void CMusicRoom::Input(unsigned short held)
     bool preview=f4 && !m_lastF4;
     if (practice::UIReady() && !practice::AdvancedOpen() && !practice::panel::blocked && ImGui::IsMouseClicked(0)) {
         const auto mouse=ImGui::GetIO().MousePos;
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(TH04_PORTABLE)
         const float y=mouse.y*5/6;
 #else
         const float y=mouse.y-40;

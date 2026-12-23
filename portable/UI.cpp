@@ -57,12 +57,10 @@ void IndexLabels(ImFontAtlas& fonts){
   if(r.Font && r.IsPacked()){
    const bool useChinese=r.Font==nameFont ? chineseNames.find(r.GlyphID)!=chineseNames.npos : chinese;
    pending.emplace(r.Y*fonts.TexWidth+r.X,Cell{r.GlyphID,useChinese});
-#ifdef __EMSCRIPTEN__
    // Counter the 480-to-400 UI projection only for glyphs, keeping 16 complete rows.
    auto& glyph=r.Font->Glyphs[r.Font->IndexLookup[r.GlyphID]];
    glyph.Y0=8-8*480.f/400;
    glyph.Y1=8+8*480.f/400;
-#endif
   }
 }
 void UploadLabels(ImDrawData& data,GLuint texture){
@@ -113,16 +111,10 @@ void EndUI(){auto* data=ImGui::GetDrawData();if(!data)return;
  glPushAttrib(GL_ALL_ATTRIB_BITS);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDisable(GL_DEPTH_TEST);glDisable(GL_POLYGON_STIPPLE);glEnable(GL_TEXTURE_2D);glEnable(GL_SCISSOR_TEST);glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);glColorMask(1,1,1,1);
  UploadLabels(*data,atlas);
  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
-#ifdef __EMSCRIPTEN__
  // Practice windows use the full 480-line layout, including both margins.
  glOrtho(0,640,528,-48,-1,1);
  const auto clipY=[](float y){return 40+int(y*400/480);};
  const auto clipHeight=[&](float top,float bottom){return clipY(480-top)-clipY(480-bottom);};
-#else
- glOrtho(0,640,480,0,-1,1);
- const auto clipY=[](float y){return int(y);};
- const auto clipHeight=[](float top,float bottom){return int(bottom-top);};
-#endif
  glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
  for(int list=0;list<data->CmdListsCount;list++){const auto* commands=data->CmdLists[list];for(const auto& cmd:commands->CmdBuffer){if(cmd.UserCallback){if(cmd.UserCallback!=ImDrawCallback_ResetRenderState)cmd.UserCallback(commands,&cmd);continue;}glScissor(int(cmd.ClipRect.x),clipY(480-cmd.ClipRect.w),int(cmd.ClipRect.z-cmd.ClipRect.x),clipHeight(cmd.ClipRect.y,cmd.ClipRect.w));glBindTexture(GL_TEXTURE_2D,(GLuint)(uintptr_t)cmd.TextureId);glBegin(GL_TRIANGLES);for(unsigned n=0;n<cmd.ElemCount;n++){const auto& vertex=commands->VtxBuffer[commands->IdxBuffer[cmd.IdxOffset+n]+cmd.VtxOffset];const auto c=vertex.col;glColor4f((c&255)/255.f,((c>>8)&255)/255.f,((c>>16)&255)/255.f,(c>>24)/255.f);glTexCoord2f(vertex.uv.x,vertex.uv.y);glVertex2f(vertex.pos.x,vertex.pos.y);}glEnd();}}
  glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glPopAttrib();

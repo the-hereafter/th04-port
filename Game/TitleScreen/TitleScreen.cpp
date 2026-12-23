@@ -24,7 +24,7 @@ const OptionPage Pages[] = {
 #endif
                  Reset, LeaveOptions}},
     {u8"\u663e\u793a", {PageTitle, PlayerPoint, Hitboxes, Smooth, Effects,
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(TH04_PORTABLE)
                  Aspect,
 #endif
                  StageIntro, BossInfo, Reset, LeaveOptions}},
@@ -579,7 +579,7 @@ void CTitleScreen::DrawOptionMenu()
         regions.push_back({250, 0, 144, 480});
         if (!ImGui::IsMouseClicked(0)) return;
         const auto mouse = ImGui::GetIO().MousePos;
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(TH04_PORTABLE)
         const int y = int(mouse.y * 5 / 6);
 #else
         const int y = int(mouse.y) - 40;

@@ -118,9 +118,9 @@ void CSelectReplayScreen::DrawBrowser()
     using namespace practice::panel;
     const bool ui=practice::UIReady();
     const bool ready=ui && m_curScrFade==100 && !m_bQuit && !blocked && !practice::AdvancedOpen();
-    // Only the web UI projects the full 480 logical rows onto the 400-row play area.
+    // The portable UI projects the full 480 logical rows onto the 400-row play area.
     const auto logical=[](int y) {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(TH04_PORTABLE)
         return (y-40)*6/5;
 #else
         return y;
