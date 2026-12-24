@@ -514,7 +514,7 @@ void CTitleScreen::DrawOptionMenu()
         };
         const auto setting = [&](const char* label, const std::string& value) {
             const auto* rgb=m_palette.data()+color*3;
-            if (o.language==ExtraOptions::English || o.language==ExtraOptions::Japanese || item==ShortPress) {
+            if (o.language==ExtraOptions::English || o.language==ExtraOptions::Japanese) {
                 locale::PrintSmall(label,262,op::ScreenY(y+2),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
                 locale::PrintSmall(value,382-locale::Pixels(value)*3/4,op::ScreenY(y+2),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
             } else {
@@ -540,7 +540,7 @@ void CTitleScreen::DrawOptionMenu()
             break;
         case Language: setting("Language",languages[o.language]); break;
         case ShortPress:
-            setting(Text(u8"单帧输入优化"),toggle(o.shortPress));
+            setting(Text(u8"单帧输入"),toggle(o.shortPress));
             if (selected) showHint(Text(u8"保留两帧之间的短按，使其生效一帧"));
             break;
 #if defined(_WIN32)
