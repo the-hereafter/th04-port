@@ -862,7 +862,8 @@ struct PracticeTests {
         stage->CommitContinueAccept();
         assert(original::Demo().seed==seed && v.m_highScore[0][1][9]==last);
         stage->m_drawScore=stage->m_curScore=last;
-        stage->m_nContinueUsed=0;
+        // Match the units digit as well, even with scores from a prior test run.
+        stage->m_nContinueUsed=v.m_highScoreContinues[0][1][9];
         stage->CommitContinueAccept();
         assert(original::Demo().seed==(seed*0x015a4e35u+1u)*0x015a4e35u+1u);
         assert(v.m_highScoreName[0][1][9][0]==0xac);
