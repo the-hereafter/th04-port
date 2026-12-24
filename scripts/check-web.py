@@ -60,6 +60,21 @@ def main():
             ticks(10)
         assert scene()==4, scene()
         ticks(180)
+        # Dispatch down and up in the same JS task, before even one tick can run.
+        positions=page.evaluate('''()=>{
+            const m=th04.m, x=()=>m._th05_player_x();
+            const key=(type,code,keyCode)=>window.dispatchEvent(new KeyboardEvent(type,{code,keyCode}));
+            const tap=()=>{key('keydown','ArrowRight',39);key('keyup','ArrowRight',39);};
+            const frame=()=>{m._th05_tick(1);return x();};
+            const start=x();
+            tap(); const full=frame(), still=frame();
+            key('keydown','ShiftLeft',16);tap();key('keyup','ShiftLeft',16);
+            return [start,full,still,frame(),frame()];
+        }''')
+        start_x,full,still,slow,stop=positions
+        assert full>start_x and full==still and slow==stop and slow>still, positions
+        assert abs(2*(slow-still)-(full-start_x))<=1, positions
+        print('Short taps, normal and focused',positions)
         x=page.evaluate('th04.m._th05_player_x()')
         page.keyboard.down('ArrowLeft')
         ticks(14)

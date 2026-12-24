@@ -32,7 +32,51 @@ struct DeferredMusic {
  int action=0;
 } deferredMusic;
 #endif
-bool physical[256]{};bool replayViewer=false;double touchX=0,touchY=0;bool touchUnlimited=false;
+bool physical[256]{};
+
+// Keep only edges since the last logic tick. Direction keys are one chord,
+// not a union: two separate taps must never synthesize a diagonal.
+struct ShortPress {
+    static constexpr unsigned movement = 0x0f0f, shift = 0x40;
+    unsigned buttons = 0;
+    unsigned direction = 0;
+    unsigned slowDirections = 0;
+
+    void press(int key) {
+        if (key == 'Z' || key == VK_SPACE) { buttons |= 0x20; return; }
+        if (key == 'X') { buttons |= 0x10; return; }
+        const bool modifier = key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT;
+        if (!modifier && !(key >= VK_LEFT && key <= VK_DOWN) &&
+            key != 103 && key != 105 && key != 97 && key != 99) return;
+
+        const unsigned held = physical[VK_UP] | (physical[VK_DOWN] << 1) |
+            (physical[VK_LEFT] << 2) | (physical[VK_RIGHT] << 3) |
+            (physical[103] << 8) | (physical[105] << 9) |
+            (physical[97] << 10) | (physical[99] << 11);
+        if (modifier) {
+            buttons |= shift;
+            slowDirections |= held;
+            return;
+        }
+        // Leave conflict resolution for held keys to the original movement code.
+        const bool keypad = (held & 0xf00) != 0;
+        if (keypad ? (held & (held - 1)) != 0 : (held & 3) == 3 || (held & 12) == 12) return;
+        direction = held;
+        slowDirections = physical[VK_SHIFT] || physical[VK_LSHIFT] || physical[VK_RSHIFT] ? held : 0;
+    }
+
+    unsigned short merge(unsigned live) const {
+        // For a finished tap use its own speed, even if Shift went down later.
+        // Held directions keep priority and the game's normal conflict rules.
+        if (!(live & movement) && direction)
+            live = (live & ~shift) | direction;
+        const unsigned move = live & movement;
+        const bool focused = move ? (move & slowDirections) != 0 : (buttons & shift) != 0;
+        return static_cast<unsigned short>(live | (buttons & ~shift) | (focused ? shift : 0));
+    }
+};
+ShortPress pendingPress;
+bool replayViewer=false;double touchX=0,touchY=0;bool touchUnlimited=false;
 }
 namespace th5w {
 bool gl::CGLContext::Init(HWND){
@@ -123,6 +167,7 @@ bool CCommonFunctionSystem::GetFileMD5(unsigned char* result,const char* path){
 }
 namespace web {
 void SetKey(int key,bool down){if(key<0||key>=256)return;bool repeated=down&&physical[key];physical[key]=down;
+ if(down && !repeated && !replayViewer)pendingPress.press(key);
  if(ImGui::GetCurrentContext())ImGui::GetIO().KeysDown[key]=down;
 #if defined(_WIN32)
  // Read the modifier at key-down, before the next UI sample. Keep physical keys
@@ -136,7 +181,13 @@ void SetKey(int key,bool down){if(key<0||key>=256)return;bool repeated=down&&phy
  practice::WindowMessage(nullptr,down?WM_KEYDOWN:WM_KEYUP,key,repeated?(1L<<30):0);
 }
 void TouchMotion(float& x,float& y,float speed){x=float(touchX);y=float(touchY);touchX=touchY=0;const float length=sqrtf(x*x+y*y);if(!touchUnlimited&&length>speed){x*=speed/length;y*=speed/length;}}
-void ClearKeys(){touchX=touchY=0;memset(physical,0,sizeof(physical));practice::WindowMessage(nullptr,WM_KILLFOCUS,0,0);}
+void DiscardShortPress(){pendingPress={};}
+unsigned short ConsumeShortPress(unsigned short live){
+ const auto result=pendingPress.merge(live);
+ DiscardShortPress();
+ return result;
+}
+void ClearKeys(){DiscardShortPress();touchX=touchY=0;memset(physical,0,sizeof(physical));practice::WindowMessage(nullptr,WM_KILLFOCUS,0,0);}
 namespace {
 void ReadKeys(BYTE* keys){memset(keys,0,256);if(replayViewer)return;for(int i=0;i<256;i++)keys[i]=physical[i]?128:0;
 #ifdef __EMSCRIPTEN__
@@ -258,4 +309,4 @@ BOOL WritePrivateProfileStringA(const char* section,const char* key,const char* 
 
 extern "C" EMSCRIPTEN_KEEPALIVE void th05_touch_motion(double x,double y,int unlimited){touchX=x*16;touchY=y*16;touchUnlimited=unlimited!=0;}
 
-extern "C" EMSCRIPTEN_KEEPALIVE void th05_viewer(int enabled){replayViewer=enabled!=0;}
+extern "C" EMSCRIPTEN_KEEPALIVE void th05_viewer(int enabled){pendingPress={};replayViewer=enabled!=0;}

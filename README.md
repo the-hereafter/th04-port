@@ -87,6 +87,8 @@ Press `Esc` during a story run to resume, restart, save a replay and quit, or qu
 
 **Continuing or enabling a live assist disables replay saving and export for the rest of the run.** Turn off assists and start a new run to record again. Viewing the `Tab` readout or opening the assist panel alone does not affect recording. Story replays reset Dream at each stage, like live play. Practice replays retain their preset.
 
+**Option → Main → Short taps** is on by default. A keyboard tap between two gameplay ticks counts for one tick. This covers arrows, diagonal keypad keys, Shift, Z/Space and X. Multiple taps of the same key within a tick count once. Replays use the recorded input regardless of this setting.
+
 ## Display and sound
 
 Press `Tab` in **Option** to switch pages. Menus, dialogue, endings and Music Room text use the selected language. The score panel retains its Japanese labels. See [localization notes](docs/localization.md) for runtime fonts and language settings.

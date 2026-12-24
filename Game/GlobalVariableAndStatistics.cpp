@@ -212,7 +212,10 @@ void CGlobalVariableAndStatistics::LoadConfig()
 		m_allStagesUnlocked = fgetc(fp)==1;
 #if defined(_WIN32)
 		m_options.quickStates = fgetc(fp)==1; // EOF keeps the original thprac keys.
+#else
+		fgetc(fp); // Reserved for Windows quick states on both platforms.
 #endif
+		m_options.shortPress = fgetc(fp)!=0; // Older files default to on.
 	}
 	fclose(fp);
 }
@@ -290,9 +293,8 @@ bool CGlobalVariableAndStatistics::SaveConfig()
 		o.stageIntro, m_allStagesUnlocked
 	};
 	append(options, sizeof(options));
-#if defined(_WIN32)
 	buf.push_back(o.quickStates);
-#endif
+	buf.push_back(o.shortPress);
 	return AtomicWriteBytes(TH05_SAVE("th04_game.cfg"), buf.data(), buf.size());
 }
 

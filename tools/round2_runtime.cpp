@@ -553,6 +553,56 @@ struct PracticeTests {
     }
     puts("mixed-script glyph faces and cell positions verified");
  }
+ static void checkShortPress(CGlobalVariableAndStatistics& v) {
+    static_assert(ExtraOptions{}.shortPress);
+    const auto saved=v.m_options;
+    v.m_options.shortPress=true;
+    v.m_playStage=0;
+    v.OnBeginGame();
+    auto stage=std::make_unique<CStage>();
+    stage->Initialize();
+    web::ClearKeys();
+    const auto tap=[](int key){th05_key(key,1);th05_key(key,0);};
+    const auto frame=[&](int expected) {
+        const auto raw=CCommonFunctionInput::GetAllKeyState();
+        assert(stage->ReadFrameInput(raw));
+        web::DiscardShortPress(); // Same boundary as th05_tick, even when disabled.
+        assert(stage->m_curGameKeyState==expected);
+        assert(v.m_replay.m_keyState[0].back()==expected);
+    };
+    tap(VK_RIGHT);frame(8);frame(0);
+    th05_key(VK_LEFT,1);frame(4);frame(4);
+    th05_key(VK_LEFT,1);th05_key(VK_LEFT,0);frame(0); // Ignore auto-repeat.
+    tap(VK_LEFT);tap(VK_UP);frame(1); // No overlap: last tap only.
+    th05_key(VK_LEFT,1);th05_key(VK_UP,1);th05_key(VK_LEFT,0);th05_key(VK_UP,0);frame(5);
+    th05_key(VK_LEFT,1);th05_key(VK_UP,1);th05_key(VK_LEFT,0);frame(1);th05_key(VK_UP,0);
+    th05_key(VK_UP,1);tap(VK_RIGHT);th05_key(VK_UP,0);frame(9);
+    tap(VK_LEFT);th05_key(VK_RIGHT,1);frame(8);th05_key(VK_RIGHT,0);
+    th05_key(VK_LSHIFT,1);tap(VK_RIGHT);th05_key(VK_LSHIFT,0);frame(0x48);
+    tap(VK_SHIFT);tap(VK_RIGHT);frame(8);
+    tap(VK_RIGHT);th05_key(VK_SHIFT,1);frame(8);frame(0x40);th05_key(VK_SHIFT,0);
+    tap(VK_SHIFT);frame(0x40);frame(0);
+    th05_key(VK_RIGHT,1);tap(VK_RSHIFT);frame(0x48);frame(8);th05_key(VK_RIGHT,0);
+    tap(103);frame(0x100);tap(105);frame(0x200);tap(97);frame(0x400);tap(99);frame(0x800);
+    tap('X');tap('X');tap('Z');frame(0x30);frame(0);
+    tap(VK_SPACE);frame(0x20);frame(0);
+    tap(VK_ESCAPE);tap(VK_CONTROL);tap(VK_RETURN);frame(0);
+    tap('X');web::ClearKeys();frame(0);
+    tap('Z');web::DiscardShortPress();frame(0);
+    v.m_options.shortPress=false;
+    tap(VK_LEFT);tap('X');frame(0);th05_key('Z',1);frame(0x20);th05_key('Z',0);
+    v.m_options.shortPress=true;
+    frame(0);
+    assert(v.m_replay.CloseStage());
+    assert(v.m_replay.OpenStage(0,true));
+    v.m_bReplayMode=true;
+    tap('X');assert(stage->ReadFrameInput(0));
+    assert(stage->m_curGameKeyState==8); // Only the recorded right tap.
+    web::ClearKeys();
+    v.m_bReplayMode=false;
+    v.m_options=saved;
+    puts("short taps: held, repeats, chords, Shift, keypad, Bomb, focus, toggle and replay verified");
+ }
  static void checkDisplayAspect(const ExtraOptions& options) {
     using th04_desktop::DisplayViewport;
     constexpr auto native=DisplayViewport::fit(1920,1080,0);
@@ -722,6 +772,7 @@ struct PracticeTests {
     }
     v.m_playChara=v.m_playShotType=0;
     v.m_playDifficulty=1;
+    checkShortPress(v);
     {
         v.m_bPracticeMode=true;
         v.m_playStage=3;

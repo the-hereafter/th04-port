@@ -174,6 +174,8 @@ EMSCRIPTEN_KEEPALIVE int th05_tick(int render) {
     if(!skipStep) skipStep=QuickState::BeforeStep(*game);
 #endif
     lastStep = skipStep ? 0 : game->m_pCurScheme->Step();
+    // Expire unused edges even in menus, pause, a skipped step or a state load.
+    web::DiscardShortPress();
     if (render) {
         DrawLogicalFrame();
     } else {

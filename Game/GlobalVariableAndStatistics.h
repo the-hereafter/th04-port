@@ -24,6 +24,7 @@ struct ExtraOptions {
 	int aspect = 0;
 	bool bossInfo = false;
 	bool stageIntro = true;
+	bool shortPress = true;
 #if defined(_WIN32)
 	bool quickStates = false;
 #else

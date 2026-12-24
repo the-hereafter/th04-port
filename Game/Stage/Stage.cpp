@@ -870,6 +870,9 @@ bool CStage::ReadFrameInput(unsigned short liveInput)
 
 	if (CGame::GVar().m_bReplayMode == false && !original::DemoActive() && !original::TraceReplayActive())
 	{
+		// Only live gameplay consumes short taps. Replays store the filtered result.
+		if (CGame::GVar().m_options.shortPress && !BrowserDialogue() && !m_resumeAfterBossDialogue)
+			m_curGameKeyState = web::ConsumeShortPress(m_curGameKeyState);
 		m_curGameKeyState = practice::FilterGameplayInput(m_curGameKeyState, false);
 #if defined(_WIN32)
 		if (CGame::GVar().m_options.quickStates) m_stateHistory.Record(CGame::GVar().m_replay.ReadFrame());

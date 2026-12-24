@@ -7,7 +7,7 @@ namespace th5w {
 namespace {
 enum MainRow { MainGame, Extra, Practice, Replay, HighScore, MusicRoom, Option, About, Quit, MainCount };
 constexpr char SongCode[] = "BADAPPLE";
-enum OptionRow { PageTitle, Rank, Lives, Bombs, BGM, SE, Speed, Language,
+enum OptionRow { PageTitle, Rank, Lives, Bombs, BGM, SE, Speed, Language, ShortPress,
 #if defined(_WIN32)
                  SaveStates,
 #endif
@@ -18,7 +18,7 @@ struct OptionPage {
     std::vector<OptionRow> rows;
 };
 const OptionPage Pages[] = {
-    {u8"\u5e38\u89c4", {PageTitle, Rank, Lives, Bombs, Speed, Language,
+    {u8"\u5e38\u89c4", {PageTitle, Rank, Lives, Bombs, Speed, Language, ShortPress,
 #if defined(_WIN32)
                  SaveStates,
 #endif
@@ -419,6 +419,7 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
     case Rank: Cycle(g.m_initDifficulty, delta, 0, 3); break;
     case Lives: Cycle(g.m_nInitLife, delta, 1, 6); break;
     case Bombs: Cycle(g.m_nInitBomb, delta, 0, 2); break;
+    case ShortPress: o.shortPress = !o.shortPress; break;
     case Speed: g.m_turboMode = !g.m_turboMode; break;
     case BGM: Cycle(g.m_bgmMode, delta, 0, CPMDPlayer::AkyuAvailable()?3:2); op::PlayCue("OP"); break;
     case SE:
@@ -451,6 +452,7 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
             g.m_nInitLife = 3;
             g.m_nInitBomb = 2;
             g.m_turboMode = true;
+            o.shortPress = true;
 #if defined(_WIN32)
             o.quickStates = false;
 #endif
@@ -490,6 +492,12 @@ void CTitleScreen::DrawOptionMenu()
     const auto& page = Pages[m_optionPage];
     constexpr const char* languages[] = {"JP", "EN", "CN", "TW"};
     using locale::Text;
+    const auto showHint = [](const std::string& hint) {
+        // Leave the original credit at bottom left visible.
+        const int left=624-locale::Pixels(hint)*3/4;
+        locale::PrintSmall(hint,left+1,op::ScreenY(383),0,0,0);
+        locale::PrintSmall(hint,left,op::ScreenY(382),1,1,1);
+    };
     const auto toggle = [](bool enabled) { return Text(enabled ? u8"\u5f00\u542f" : u8"\u5173\u95ed"); };
     const char* music[]={Text(u8"\u5173\u95ed"),"FM26","FM86",Text(u8"\u5e7a\u4e50\u56e2")};
     const char* effects[]={Text(u8"\u5173\u95ed"),"FM",Text(u8"Beep")};
@@ -506,7 +514,7 @@ void CTitleScreen::DrawOptionMenu()
         };
         const auto setting = [&](const char* label, const std::string& value) {
             const auto* rgb=m_palette.data()+color*3;
-            if (o.language==ExtraOptions::English || o.language==ExtraOptions::Japanese) {
+            if (o.language==ExtraOptions::English || o.language==ExtraOptions::Japanese || item==ShortPress) {
                 locale::PrintSmall(label,262,op::ScreenY(y+2),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
                 locale::PrintSmall(value,382-locale::Pixels(value)*3/4,op::ScreenY(y+2),rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
             } else {
@@ -531,6 +539,10 @@ void CTitleScreen::DrawOptionMenu()
             description=18+int(g.m_turboMode);
             break;
         case Language: setting("Language",languages[o.language]); break;
+        case ShortPress:
+            setting(Text(u8"单帧输入优化"),toggle(o.shortPress));
+            if (selected) showHint(Text(u8"保留两帧之间的短按，使其生效一帧"));
+            break;
 #if defined(_WIN32)
         case SaveStates:
             setting(Text(u8"快照存档"),toggle(o.quickStates));
@@ -538,10 +550,7 @@ void CTitleScreen::DrawOptionMenu()
                 const std::string hint=o.quickStates
                     ? std::string(Text(u8"F2 存档   F4 读档   F6/F7 切换槽位"))+"    thprac  Ctrl+F1-F7"
                     : "thprac  F1-F7";
-                // Leave the original credit at bottom left visible.
-                const int left=624-locale::Pixels(hint)*3/4;
-                locale::PrintSmall(hint,left+1,op::ScreenY(387),0,0,0);
-                locale::PrintSmall(hint,left,op::ScreenY(386),1,1,1);
+                showHint(hint);
             }
             break;
 #endif
