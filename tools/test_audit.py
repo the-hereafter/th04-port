@@ -59,6 +59,33 @@ class AuditTest(unittest.TestCase):
         self.port.update(input_key_det=32,ring_p=1)
         self.assertEqual([x[0] for x in compare(self.row,self.port)],['input_key_det','ring_p'])
 
+    def test_expanded_scalar_fields(self):
+        raw=bytearray(SIZE)
+        HEADER.pack_into(raw,0,1,1,0xacf7,32,0,0x40000)
+        dg=memoryview(raw)[HEADER.size:-256]
+        dg[0x538a]=1
+        dg[0xba89]=5
+        raw[-256:-245]=b'HUMAConfig\0'
+        raw[-256+62]=1
+        struct.pack_into('<hh',dg,0x466c,3072,5120)
+        struct.pack_into('<H',dg,0x1868,12)
+        struct.pack_into('<I',dg,0x1864,15)
+        struct.pack_into('<I',dg,0x1860,2)
+        struct.pack_into('<H',dg,0x5390,1)
+        dg[0x427c]=1
+        dg[0x4665]=7
+        dg[0x4349:0x4351]=bytes([1,2,3,4,5,6,7,8])
+        row=decode(raw,1,1)
+        self.assertEqual((row['options_x'],row['options_y'],row['std_frames'],row['total_frames'],
+                          row['slow_frames'],row['slowdown'],row['scroll_active'],row['shot_level']),
+                         (3072,5120,12,15,2,1,1,7))
+        self.assertEqual([row[f'score{i}'] for i in range(8)],[1,2,3,4,5,6,7,8])
+        other=copy.deepcopy(row)
+        other['options_x']+=16
+        other['shot_level']=6
+        other['score7']=9
+        self.assertEqual([x[0] for x in compare(row,other)],['options_x','score7','shot_level'])
+
     def test_frame_zero_and_signed_objects(self):
         raw=bytearray(SIZE)
         HEADER.pack_into(raw,0,1,1,0xacf7,32,1,0x40000)

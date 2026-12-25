@@ -69,13 +69,17 @@ STAGE_ENTER_OVERLAY = 0x62B3
 # BEFORE slowdown_frame_delay. Unlike stage_frame, it is a post-body marker.
 DG_FIELDS = {
     "total_slow_frames": (0x1860, "I"), "total_frames": (0x1864, "I"),
+    "std_frames": (0x1868, "H"),
     "extends_gained": (0x1A66, "B"),
     "item_playperf_raise": (0x2320, "B"), "item_playperf_lower": (0x2321, "B"),
     # ReC98 th04_main.asm _power_overflow (u16, carried across stages, reset on miss @0x121AE).
     "power_overflow": (0x2396, "H"),
+    "scroll_active": (0x427C, "B"),
     "rank": (0x4348, "B"), "score_delta_frame": (0x435E, "I"),
     "bombing": (0x4368, "B"), "bomb_frame": (0x4369, "B"),
-    "player_input_prev": (0x464C, "H"), "miss_time": (0x466A, "B"),
+    "player_input_prev": (0x464C, "H"), "shot_level": (0x4665, "B"),
+    "miss_time": (0x466A, "B"),
+    "options_x": (0x466C, "h"), "options_y": (0x466E, "h"),
     # ReC98 th04_main.asm byte_25980. Retail DGROUP offset = 0x25980 - 0x21340.
     # Opcode proof in retail MAIN.EXE image: 0x10641 (FE 06 40 46 inc byte [4640],
     # F6 06 40 46 01 test/1), and 0x106B7 / 0x106E7 (83 C7 03 add di,3;
@@ -84,6 +88,7 @@ DG_FIELDS = {
     "shot_hit_counter": (0x4640, "B"),
     "overlay1": (0x469C, "H"),
     "stage_point_items": (0x466B, "B"), "dream": (0x4676, "B"),
+    "slowdown": (0x5390, "H"),
     "quit": (0x5392, "B"), "playperf": (0x5395, "B"),
     "playperf_max": (0x5396, "B"), "playperf_min": (0x5397, "B"),
     "turbo_mode": (0x53A0, "B"), "bullet_template_angle": (0x53AD, "B"),
