@@ -19,6 +19,7 @@
 #include "Game/SchemeSwitcher.h"
 #include "Game/ED/Ending.h"
 #include "efs_beeper.hpp"
+#include "frame_pacer.hpp"
 #include "pmd_synth.hpp"
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
@@ -2319,6 +2320,45 @@ struct PracticeTests {
         v.OnBeginGame();
         assert(v.CanSaveReplay() && !practice::Assisted() && !v.m_loadedState);
         puts("quick state: scores persisted, assists, unlocks, clears and replays isolated");
+    }
+    {
+        // FramePacer: verify 300 Hz jitter rejection, zero long-term drift,
+        // dropped-VSync handling, VRR passthrough, and driver-forced VSync-off detection.
+        th04_desktop::FramePacer pacer;
+        const double true_period = 1.0 / 299.76; // slight hardware clock skew vs 300 Hz nominal
+        double wall_sum = 0.0, paced_sum = 0.0, max_step_err = 0.0;
+        double prev_jitter = 0.0;
+        for (int i = 0; i < 6000; ++i) {
+            // Alternating +/-0.45 ms DWM wakeup jitter around the true 299.76 Hz VSync edge.
+            const double jitter = ((i & 1) ? 0.00045 : -0.00045) * ((i % 3 == 0) ? 0.5 : 1.0);
+            const double raw_dt = true_period + (jitter - prev_jitter);
+            prev_jitter = jitter;
+            const double paced_dt = pacer.Advance(raw_dt, true, 300.0);
+            wall_sum += raw_dt;
+            paced_sum += paced_dt;
+            if (i >= 10) max_step_err = std::max(max_step_err, std::abs(paced_dt - true_period));
+        }
+        assert(pacer.IsVsyncLocked());
+        assert(!pacer.DriverForcedVsyncOff());
+        assert(max_step_err < 0.00010); // <0.10 ms vs 0.90 ms raw peak-to-peak jitter
+        assert(std::abs(paced_sum - wall_sum) < 0.002); // bounded zero drift over 20 s
+        assert(std::abs(pacer.EstimatedPeriodSeconds() - true_period) < 0.00002);
+
+        // Dropped VSync (2x refresh) stays locked without drifting.
+        const double drop_dt = pacer.Advance(2.0 * true_period + 0.0002, true, 300.0);
+        assert(pacer.IsVsyncLocked() && std::abs(drop_dt - 2.0 * true_period) < 0.00015);
+
+        // Non-grid VRR interval (56.4 Hz on a 300 Hz nominal mode) unlocks cleanly.
+        const double vrr_dt = pacer.Advance(1.0 / 56.423, true, 300.0);
+        assert(!pacer.IsVsyncLocked() && std::abs(vrr_dt - 1.0 / 56.423) < 0.002);
+
+        // Driver-forced VSync OFF (<0.5 * period twice in a row) is flagged so host won't spin.
+        pacer.Reset();
+        pacer.Advance(0.0002, true, 300.0);
+        assert(!pacer.DriverForcedVsyncOff());
+        pacer.Advance(0.0002, true, 300.0);
+        assert(pacer.DriverForcedVsyncOff());
+        puts("desktop FramePacer: 300 Hz jitter rejection, zero drift, VRR and VSync-off fallback verified");
     }
 
  }

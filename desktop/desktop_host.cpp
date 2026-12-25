@@ -1,5 +1,6 @@
 #include "desktop_host.hpp"
 #include "display_viewport.hpp"
+#include "frame_pacer.hpp"
 #include "archive_assets.hpp"
 #include "../Game/Original/OriginalFeatures.h"
 
@@ -402,6 +403,15 @@ void GetDrawableSize(int* out_w, int* out_h) noexcept {
     }
     if (out_w) *out_w = w;
     if (out_h) *out_h = h;
+}
+
+double GetDisplayRefreshHz() noexcept {
+    if (!g_window) return 0.0;
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(g_window);
+    if (!display) return 0.0;
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display);
+    if (!mode || mode->refresh_rate <= 0.0f) return 0.0;
+    return static_cast<double>(mode->refresh_rate);
 }
 
 void* GetGLProcAddress(const char* name) noexcept {
@@ -1024,6 +1034,11 @@ int run_desktop(const RunOptions& opt) {
     double last_ms = th04_desktop::NowMs();
     double last_swap = last_ms;
     double accumulator_s = 0.0;
+    int swap_interval = 0;
+    const bool vsync_enabled = !g_unpaced && SDL_GL_GetSwapInterval(&swap_interval) && swap_interval != 0;
+    double display_refresh_hz = th04_desktop::GetDisplayRefreshHz();
+    th04_desktop::FramePacer pacer;
+    bool prev_vsync_swapped = false;
     bool running = true,paused=false,fast=false,user_exit=false;
     int watched=0;
     std::vector<bool> watch_captured(opt.captures.size(), false);
@@ -1038,6 +1053,7 @@ int run_desktop(const RunOptions& opt) {
                 const bool down = (ev.type == SDL_EVENT_KEY_DOWN);
                 if (down && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F11) {
                     th04_desktop::ToggleFullscreen();
+                    display_refresh_hz = th04_desktop::GetDisplayRefreshHz();
                     continue;
                 }
                 if(opt.watch){
@@ -1077,20 +1093,27 @@ int run_desktop(const RunOptions& opt) {
                         th05_mouse(inside ? gx : -1, inside ? gy : -1, 0);
                     }
                 }
+            } else if (ev.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED || ev.type == SDL_EVENT_WINDOW_MOVED) {
+                display_refresh_hz = th04_desktop::GetDisplayRefreshHz();
             } else if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
                 std::fill_n(g_scancode_down, SDL_SCANCODE_COUNT, false);
+                pacer.Reset();
+                prev_vsync_swapped = false;
                 if(!opt.watch){th05_mouse(-1,-1,0);th05_focus(0);}else fast=false;
             } else if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+                display_refresh_hz = th04_desktop::GetDisplayRefreshHz();
+                pacer.Reset();
+                prev_vsync_swapped = false;
                 if(!opt.watch)th05_focus(1);
             }
         }
 
         const double now_ms = th04_desktop::NowMs();
-        double dt_s = (now_ms - last_ms) / 1000.0;
+        const double raw_dt_s = std::clamp((now_ms - last_ms) / 1000.0, 0.0, 0.07);
         last_ms = now_ms;
-        if (dt_s > 0.07) dt_s = 0.07;
         if(!running)break;
-        if(opt.watch&&paused){accumulator_s=0;SDL_Delay(1);continue;}
+        if(opt.watch&&paused){accumulator_s=0;pacer.Reset();prev_vsync_swapped=false;SDL_Delay(1);continue;}
+        const double dt_s = opt.watch ? raw_dt_s : pacer.Advance(raw_dt_s, prev_vsync_swapped, display_refresh_hz);
         accumulator_s += dt_s * ((opt.watch&&fast)?4.0:1.0);
 
         const double step_s = std::max(0.005, th05_frame_seconds()*(opt.watch?56.0/56.4:1.0));
@@ -1129,12 +1152,14 @@ int run_desktop(const RunOptions& opt) {
             accumulator_s -= step_s;
             ++steps;
         }
+        bool did_swap = false;
         if (steps > 0 || (!opt.watch && th05_motion(accumulator_s/step_s,1))) {
             th05_present();
             const double ready = timing ? th04_desktop::NowMs() : 0;
             th04_desktop::SwapWindowBuffers();
             const double swapped = timing ? th04_desktop::NowMs() : 0;
             if (steps > 0) th05_post_present();
+            did_swap = true;
             if (timing) {
                 const double done = th04_desktop::NowMs();
                 char status[256]{};
@@ -1145,7 +1170,21 @@ int run_desktop(const RunOptions& opt) {
                 last_swap = swapped;
             }
         }
-        SDL_Delay(1);
+        prev_vsync_swapped = did_swap && vsync_enabled && !opt.watch;
+        // Avoid sleeping after a VSync-paced swap: at 144-300 Hz even a 1-2 ms OS sleep
+        // causes dropped VSyncs and phase jitter. Sleep precisely only when idle or if
+        // the GPU driver ignores SwapInterval(1).
+        if (!did_swap) {
+            if (!g_unpaced) {
+                const double remaining_s = step_s - accumulator_s;
+                const double sleep_s = remaining_s > 0.0005
+                    ? std::clamp(remaining_s - 0.0005, 0.0005, 0.004)
+                    : 0.00025;
+                SDL_DelayPrecise(static_cast<Uint64>(sleep_s * 1e9));
+            }
+        } else if (vsync_enabled && pacer.DriverForcedVsyncOff()) {
+            SDL_DelayPrecise(1000000);
+        }
     }
 
     if (timing) std::fclose(timing);
