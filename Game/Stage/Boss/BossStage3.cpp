@@ -209,12 +209,13 @@ void CBossStage3::ChargeAttack()
 	const int f = m_curPhaseFrame;
 	auto& res = *m_pStage->m_pStageRes;
 	if (f == 1 || f == 8 || f == 16) {
-		const auto* c = res.m_palette + (f == 1 ? 15 : 7) * 3;
+		const int ci = f == 1 ? 15 : 7;
 		for (int da : {-2, 2})
-			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 192 * P, da, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, 8);
+			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 192 * P, da,
+				res.DisplayColorF(ci, 0), res.DisplayColorF(ci, 1), res.DisplayColorF(ci, 2), 8);
 		if (f == 16) {
-			c = res.m_palette + 15 * 3;
-			m_pStage->m_pCircle->AddCircle(m_curX, m_curY, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, false);
+			m_pStage->m_pCircle->AddCircle(m_curX, m_curY,
+				res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2), false);
 		}
 	}
 	if (f < 32) return;
@@ -508,7 +509,7 @@ void CBossStage3::DrawBackground()
 	}
 	th04boss::DrawBackdrop(*m_pStage->m_pStageRes, *m_pStage->m_pBackground,
 		m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, 0, 0,
-		m_pStage->m_pStageRes->m_palette[2] / 255.f, m_backgroundPhase == 2 ? m_backgroundFrame : -1);
+		m_pStage->m_pStageRes->DisplayColorF(0, 2), m_backgroundPhase == 2 ? m_backgroundFrame : -1);
 }
 
 void CBossStage3::DrawStatistics()

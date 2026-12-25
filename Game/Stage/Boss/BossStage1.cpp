@@ -16,7 +16,7 @@ CBossStage1::CBossStage1(void)
 	m_bossAngle = 0;
 	m_phaseState = 0;
 	m_p2Speed = 16;
-	m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
+	m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = CStageResource::Palette4To8(96 >> 4) / 255.0f;
 }
 
 CBossStage1::~CBossStage1(void)
@@ -44,7 +44,7 @@ void CBossStage1::Initialize()
 	m_bossAngle = 0;
 	m_phaseState = 0;
 	m_p2Speed = 16;
-	m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
+	m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = CStageResource::Palette4To8(96 >> 4) / 255.0f;
 }
 
 void CBossStage1::Phase0()
@@ -54,7 +54,7 @@ void CBossStage1::Phase0()
 	{
 		m_curHP = health::stage1[0];
 		m_curPhaseEndHP = health::stage1[1];
-		m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = 96.0f / 255.0f;
+		m_bgR = 0.0f; m_bgG = 0.0f; m_bgB = CStageResource::Palette4To8(96 >> 4) / 255.0f;
 		m_pStage->m_pStageRes->SetGlobalPalette0(0, 0, 96);
 	}
 	m_curPhaseFrame++;
@@ -69,10 +69,9 @@ void CBossStage1::Phase0()
 		if ((m_curPhaseFrame & 7) == 0)
 		{
 			int pal = (m_curPhaseFrame >= 336) ? 6 : 7;
-			float r = m_pStage->m_pStageRes->m_palette[pal * 3] / 255.0f;
-			float g = m_pStage->m_pStageRes->m_palette[pal * 3 + 1] / 255.0f;
-			float b = m_pStage->m_pStageRes->m_palette[pal * 3 + 2] / 255.0f;
-			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 320.0f * 16.0f, 3.0f, r, g, b, 32);
+			auto& res = *m_pStage->m_pStageRes;
+			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 320.0f * 16.0f, 3.0f,
+				res.DisplayColorF(pal, 0), res.DisplayColorF(pal, 1), res.DisplayColorF(pal, 2), 32);
 		}
 		if (m_curPhaseFrame >= 352)
 		{
@@ -284,7 +283,7 @@ void CBossStage1::TransitionPhase2To3()
 {
 	// ReC98 th04_main.asm:20422-20427 (loc_19C6F)
 	EndPhase(health::stage1[2], 1); // ET_NW_SE
-	m_bgR = 112.0f / 255.0f; m_bgG = 0.0f; m_bgB = 112.0f / 255.0f;
+	m_bgR = CStageResource::Palette4To8(112 >> 4) / 255.0f; m_bgG = 0.0f; m_bgB = CStageResource::Palette4To8(112 >> 4) / 255.0f;
 	m_pStage->m_pStageRes->SetGlobalPalette0(112, 0, 112);
 }
 
@@ -398,7 +397,7 @@ void CBossStage1::Phase3()
 			AddDefeatScoreAndPopupNumbers(5);
 		EndPhase(0, 1); // ET_NW_SE; preserves m_bossAngle for Phase 4
 		m_curImage = 136;
-		m_bgR = 144.0f / 255.0f; m_bgG = 0.0f; m_bgB = 32.0f / 255.0f;
+		m_bgR = CStageResource::Palette4To8(144 >> 4) / 255.0f; m_bgG = 0.0f; m_bgB = CStageResource::Palette4To8(32 >> 4) / 255.0f;
 		m_pStage->m_pStageRes->SetGlobalPalette0(144, 0, 32);
 	}
 }
@@ -430,15 +429,15 @@ void CBossStage1::Phase4()
 	{
 		if (m_curPhaseFrame == 96)
 		{
-			float r = m_pStage->m_pStageRes->m_palette[9 * 3] / 255.0f;
-			float g = m_pStage->m_pStageRes->m_palette[9 * 3 + 1] / 255.0f;
-			float b = m_pStage->m_pStageRes->m_palette[9 * 3 + 2] / 255.0f;
-			m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96 * 16, 2.0f, r, g, b, 8);
+			auto& res = *m_pStage->m_pStageRes;
+			m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96 * 16, 2.0f,
+				res.DisplayColorF(9, 0), res.DisplayColorF(9, 1), res.DisplayColorF(9, 2), 8);
 		}
 		if (m_curPhaseFrame == 112)
 		{
-			const auto* white = m_pStage->m_pStageRes->m_palette + 15 * 3;
-			m_pStage->m_pCircle->AddCircle(ox, oy, white[0] / 255.f, white[1] / 255.f, white[2] / 255.f, false);
+			auto& res = *m_pStage->m_pStageRes;
+			m_pStage->m_pCircle->AddCircle(ox, oy,
+				res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2), false);
 		}
 		if (m_curPhaseFrame > 128)
 		{
@@ -451,15 +450,15 @@ void CBossStage1::Phase4()
 	{
 		if (m_curPhaseFrame == 96 || m_curPhaseFrame == 160 || m_curPhaseFrame == 224 || m_curPhaseFrame == 288)
 		{
-			float r = m_pStage->m_pStageRes->m_palette[9 * 3] / 255.0f;
-			float g = m_pStage->m_pStageRes->m_palette[9 * 3 + 1] / 255.0f;
-			float b = m_pStage->m_pStageRes->m_palette[9 * 3 + 2] / 255.0f;
-			m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96 * 16, 2.0f, r, g, b, 8);
+			auto& res = *m_pStage->m_pStageRes;
+			m_pStage->m_pGatherEffect->AddEffect(ox, oy, 96 * 16, 2.0f,
+				res.DisplayColorF(9, 0), res.DisplayColorF(9, 1), res.DisplayColorF(9, 2), 8);
 		}
 		if (m_curPhaseFrame == 112 || m_curPhaseFrame == 160 || m_curPhaseFrame == 240 || m_curPhaseFrame == 304)
 		{
-			const auto* white = m_pStage->m_pStageRes->m_palette + 15 * 3;
-			m_pStage->m_pCircle->AddCircle(ox, oy, white[0] / 255.f, white[1] / 255.f, white[2] / 255.f, false);
+			auto& res = *m_pStage->m_pStageRes;
+			m_pStage->m_pCircle->AddCircle(ox, oy,
+				res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2), false);
 		}
 
 		if ((m_pStage->GetCurFrameCount() % 4) == 0)
@@ -615,16 +614,9 @@ void CBossStage1::DrawBoss()
 	{
 		// Intro shrinking rings radius 2*(352-f) in palette 15, +6/+12 in palette 9
 		float rBase = (float)(2 * (352 - m_curPhaseFrame)) * 16.0f;
-		float c15[3] = {
-			m_pStage->m_pStageRes->m_palette[15*3]/255.0f,
-			m_pStage->m_pStageRes->m_palette[15*3+1]/255.0f,
-			m_pStage->m_pStageRes->m_palette[15*3+2]/255.0f
-		};
-		float c9[3] = {
-			m_pStage->m_pStageRes->m_palette[9*3]/255.0f,
-			m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f,
-			m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f
-		};
+		auto& res = *m_pStage->m_pStageRes;
+		float c15[3] = {res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2)};
+		float c9[3] = {res.DisplayColorF(9, 0), res.DisplayColorF(9, 1), res.DisplayColorF(9, 2)};
 		// ASM screen center = (boss.x + 40, boss.y), i.e. the raised
 		// hand at (+8, -16) after removing PLAYFIELD_LEFT/TOP.
 		const float x = m_curX + 8*16, y = m_curY - 16*16;
@@ -641,8 +633,9 @@ void CBossStage1::DrawBackground()
 		m_pStage->m_pBackground->Draw();
 		return;
 	}
-	C2DImage *pImage = m_pStage->m_pStageRes->m_spriteArray.GetImagePtr(16);
-	const unsigned char* c1 = m_pStage->m_pStageRes->m_palette + 1 * 3;
+	auto& res = *m_pStage->m_pStageRes;
+	C2DImage *pImage = res.m_spriteArray.GetImagePtr(16);
+	const float c1r = res.DisplayColorF(1, 0), c1g = res.DisplayColorF(1, 1), c1b = res.DisplayColorF(1, 2);
 	if (m_backgroundPhase == 1 && m_pStage->m_pStageRes->m_pStageBB)
 	{
 		m_pStage->m_pBackground->Draw();
@@ -681,7 +674,7 @@ void CBossStage1::DrawBackground()
 				const int y0 = y * 16, y1 = y0 + 16;
 				if (y1 <= 120)
 				{
-					glColor3f(c1[0] / 255.0f, c1[1] / 255.0f, c1[2] / 255.0f);
+					glColor3f(c1r, c1g, c1b);
 					quad(x * 16, y0, x * 16 + 16, y1);
 				}
 				else if (y0 >= 120)
@@ -691,7 +684,7 @@ void CBossStage1::DrawBackground()
 				}
 				else
 				{
-					glColor3f(c1[0] / 255.0f, c1[1] / 255.0f, c1[2] / 255.0f);
+					glColor3f(c1r, c1g, c1b);
 					quad(x * 16, y0, x * 16 + 16, 120);
 					glColor3f(m_bgR, m_bgG, m_bgB);
 					quad(x * 16, 120, x * 16 + 16, y1);
@@ -742,7 +735,7 @@ void CBossStage1::DrawBackground()
 		const float x0 = (float)m_pStage->m_playAreaUpperLeftX;
 		const float y0 = (float)m_pStage->m_playAreaUpperLeftY;
 		CCommonFunctionGraphic::DrawRectangle(x0, y0, x0 + 384.0f, y0 + 120.0f,
-			c1[0] / 255.0f, c1[1] / 255.0f, c1[2] / 255.0f);
+			c1r, c1g, c1b);
 	}
 	if (pImage)
 		pImage->Draw((float)m_pStage->m_playAreaUpperLeftX, (float)(m_pStage->m_playAreaUpperLeftY + 120));

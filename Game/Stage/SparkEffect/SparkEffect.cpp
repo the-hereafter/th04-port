@@ -73,9 +73,9 @@ void CSparkEffect::Draw()
 {
 	const float opacity=CGame::GVar().m_options.reduceFlashes ? .5f : 1.f;
 	float color[3];
-	color[0]=m_pStage->m_pStageRes->m_palette[12*3]/255.0f;
-	color[1]=m_pStage->m_pStageRes->m_palette[12*3+1]/255.0f;
-	color[2]=m_pStage->m_pStageRes->m_palette[12*3+2]/255.0f;
+	color[0]=m_pStage->m_pStageRes->DisplayColorF(12,0);
+	color[1]=m_pStage->m_pStageRes->DisplayColorF(12,1);
+	color[2]=m_pStage->m_pStageRes->DisplayColorF(12,2);
 	for (int i=0;i<SPARK_EFFECT_N_RECORD;i++)
 		if (m_spark[i].flag==1)
 		{

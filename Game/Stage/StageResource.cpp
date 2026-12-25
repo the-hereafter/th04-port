@@ -415,7 +415,8 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 			auto* px=out+((h-1-y)*w+x)*4;
 			if (mono) memset(px,255,3);
 			else {
-				memcpy(px,m_palette+index*3,3);
+				for (int channel=0;channel<3;++channel)
+					px[channel]=Palette4To8(m_palette[index*3+channel]>>4);
 				colors.indices[(h-1-y)*w+x]=(index==clearColor) ? 0xff : index;
 				if (index!=clearColor) colors.used|=1u<<index;
 			}
@@ -439,6 +440,8 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsig
 	const int layout=data[11],stride=plane*(layout==2?1:layout==1?5:4);
 	if (data[10]>(file.size-16)/stride) return nullptr;
 	auto* image=C2DImage::Create2DImage(w,h);
+	unsigned char qpal[48];
+	for (int i=0;i<48;++i) qpal[i]=Palette4To8(palette[i]>>4);
 	if (layout==1 && noAlpha) {
 		// No-alpha puts ignore the mask but must skip it in the file.
 		const auto* colors=data+16+cel*stride+plane;
@@ -446,12 +449,12 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsig
 		for (int i=0;i<w*h;i++,px+=4) {
 			int index=0;
 			for (int p=0;p<4;p++) index|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
-			memcpy(px,palette+index*3,3);
+			memcpy(px,qpal+index*3,3);
 			px[3]=255;
 		}
 	} else {
 		CCD2CDGFile decoder(file.data,file.size);
-		if (!decoder.ExtractImage(image->GetDataPointer(),cel,palette,&image->m_planeBits)) {
+		if (!decoder.ExtractImage(image->GetDataPointer(),cel,qpal,&image->m_planeBits)) {
 			image->Destroy();
 			return nullptr;
 		}
@@ -910,7 +913,7 @@ void CStageResource::DrawWarningColumn(int x,int top,const unsigned char* rgb)
 	if (x<0 || x>=384 || top>bottom) return;
 	top=std::max(0,top);
 	DrawRectangle(float(x*16),float(top*16),16.f,float((bottom-top+1)*16),
-		rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,true);
+		Palette4To8(rgb[0]>>4)/255.f,Palette4To8(rgb[1]>>4)/255.f,Palette4To8(rgb[2]>>4)/255.f,true);
 }
 
 // master.lib/cutline.asm clips x first, dividing toward zero relative to
@@ -960,7 +963,7 @@ void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned
 	glLoadIdentity();
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_BLEND);
-	glColor3f(rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+	glColor3f(Palette4To8(rgb[0]>>4)/255.f,Palette4To8(rgb[1]>>4)/255.f,Palette4To8(rgb[2]>>4)/255.f);
 	glBegin(GL_QUADS);
 	const auto a=web::graphics::Follow(from), b=web::graphics::Follow(to);
 	for (int i=0;i<=length;++i) {
@@ -1192,7 +1195,7 @@ void CStageResource::DrawEnemyHitAt(C2DImage *image,float left,float top,bool pu
 	else if (pureWhite)
 		image->DrawWhiteMask(left,top);
 	else
-		image->DrawColorMask(left,top,m_palette[45]/255.f,m_palette[46]/255.f,m_palette[47]/255.f);
+		image->DrawColorMask(left,top,DisplayColorF(15,0),DisplayColorF(15,1),DisplayColorF(15,2));
 }
 
 void CStageResource::DrawEnemyHit(C2DImage *image,float gameCoordX,float gameCoordY)
@@ -1205,7 +1208,7 @@ void CStageResource::DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCo
 {
 	pImage->DrawColorMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
 						  gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY,
-						  m_palette[45]/255.0f,m_palette[46]/255.0f,m_palette[47]/255.0f);
+						  DisplayColorF(15,0),DisplayColorF(15,1),DisplayColorF(15,2));
 }
 void CStageResource::DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
 {

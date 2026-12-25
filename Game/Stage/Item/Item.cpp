@@ -198,9 +198,9 @@ void CItem::Draw()
 		{
 			// ReC98 th04/main/item/splashes_render.asm:23-47: integer vector2_at + arithmetic shift.
 			const float color[3] = {
-				m_pStage->m_pStageRes->m_palette[15*3]/255.0f,
-				m_pStage->m_pStageRes->m_palette[15*3+1]/255.0f,
-				m_pStage->m_pStageRes->m_palette[15*3+2]/255.0f
+				m_pStage->m_pStageRes->DisplayColorF(15, 0),
+				m_pStage->m_pStageRes->DisplayColorF(15, 1),
+				m_pStage->m_pStageRes->DisplayColorF(15, 2)
 			};
 			const int cx = (int)m_itemSplash[i].ctrX;
 			const int cy = (int)m_itemSplash[i].ctrY;

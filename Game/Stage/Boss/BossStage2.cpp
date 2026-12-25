@@ -58,8 +58,8 @@ void CBossStage2::Initialize()
 
 void CBossStage2::Circle(float x, float y, int color, bool growing)
 {
-	const auto* rgb = m_pStage->m_pStageRes->m_palette + color * 3;
-	m_pStage->m_pCircle->AddCircle(x, y, rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f, growing);
+	auto& res = *m_pStage->m_pStageRes;
+	m_pStage->m_pCircle->AddCircle(x, y, res.DisplayColorF(color, 0), res.DisplayColorF(color, 1), res.DisplayColorF(color, 2), growing);
 }
 
 void CBossStage2::MoveOnEllipse(int direction)
@@ -298,8 +298,10 @@ void CBossStage2::Step()
 		if (f == 0) m_pStage->m_pStageRes->SetGlobalPalette0(96, 0, 0);
 		if (f == 128) m_pStage->m_bPlaySound[8] = true;
 		if (f >= 288 && f % 8 == 0) {
-			const auto* c = m_pStage->m_pStageRes->m_palette + (f < 296 ? 15 : 9) * 3;
-			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 320 * P, -3, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, 32);
+			auto& res = *m_pStage->m_pStageRes;
+			const int ci = f < 296 ? 15 : 9;
+			m_pStage->m_pGatherEffect->AddEffect(m_curX, m_curY, 320 * P, -3,
+				res.DisplayColorF(ci, 0), res.DisplayColorF(ci, 1), res.DisplayColorF(ci, 2), 32);
 		}
 		if (f == 320) {
 			m_curPhase = 1;
@@ -440,10 +442,10 @@ void CBossStage2::DrawBoss()
 	if (!m_curPhase && m_curPhaseFrame > 128) {
 		const int radius = 2 * (320 - m_curPhaseFrame);
 		for (int i = 0; i < 3; ++i) {
-			const auto* c = res.m_palette + (i == 0 ? 7 : 6) * 3;
+			const int ci = i == 0 ? 7 : 6;
 			// ASM center (boss.x+32,boss.y+8) is screen-relative.
 			m_pStage->m_pCircle->DrawRing(m_curX, m_curY - 8 * P, (radius + i * 6) * P,
-			                            c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f);
+			                            res.DisplayColorF(ci, 0), res.DisplayColorF(ci, 1), res.DisplayColorF(ci, 2));
 		}
 	}
 	// MAIN:7780-7814 divides with IDIV (toward zero even offscreen)
@@ -469,7 +471,7 @@ void CBossStage2::DrawBackground()
 		return;
 	}
 	th04boss::DrawBackdrop(*m_pStage->m_pStageRes, *m_pStage->m_pBackground,
-		m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, 80, m_pStage->m_pStageRes->m_palette[0] / 255.f, 0,
+		m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, 80, m_pStage->m_pStageRes->DisplayColorF(0, 0), 0,
 		m_backgroundPhase == 1 ? m_backgroundFrame : -1);
 }
 

@@ -953,11 +953,12 @@ void CBossStage6::DrawPostLaserForeground()
 	}
 	const auto& c = m_safety;
 	if (c.state != SafetyCircle::Free) {
-		const auto* fill = res.m_palette + 2 * 3;
-		res.DrawCircle(c.x * P, c.y * P, c.radius * P, fill[0] / 255.f, fill[1] / 255.f, fill[2] / 255.f, true);
+		res.DrawCircle(c.x * P, c.y * P, c.radius * P,
+			res.DisplayColorF(2, 0), res.DisplayColorF(2, 1), res.DisplayColorF(2, 2), true);
 		if (c.state == SafetyCircle::Shrink) {
-			const auto* rgb = res.m_palette + (CGame::GVar().m_options.reduceFlashes ? 9 : c.color) * 3;
-			res.DrawCircle(c.x * P, c.y * P, (c.radius + c.ring) * P, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, false);
+			const int ci = CGame::GVar().m_options.reduceFlashes ? 9 : c.color;
+			res.DrawCircle(c.x * P, c.y * P, (c.radius + c.ring) * P,
+				res.DisplayColorF(ci, 0), res.DisplayColorF(ci, 1), res.DisplayColorF(ci, 2), false);
 		}
 	}
 }
@@ -1013,9 +1014,8 @@ void CBossStage6::DrawBackground()
 	}
 	auto& res = *m_pStage->m_pStageRes;
 	const auto* palette = res.DisplayPalette();
-	const auto* blue = palette + 3;
 	const bool checker = m_backgroundPhase >= 1 && m_backgroundPhase < 0xfe && (m_backgroundPhase != 1 || m_backgroundFrame >= 32);
-	res.ClearPlayArea(blue[0] / 255.f, blue[1] / 255.f, blue[2] / 255.f);
+	res.ClearPlayArea(res.DisplayColorF(1, 0), res.DisplayColorF(1, 1), res.DisplayColorF(1, 2));
 	if (checker && CGame::GVar().m_options.smoothMotion) {
 		DrawCheckerGradient(palette);
 	} else if (checker) {
@@ -1034,9 +1034,8 @@ void CBossStage6::DrawBackground()
 #ifdef TH04_DETAIL_AUDIT
 		detail_audit::emit(12,m_backgroundFrame/4,15);
 #endif
-		const auto* white=palette+15*3;
 		res.DrawPlayAreaMask(res.m_pStageBB->GetMaskPtr(m_backgroundFrame / 4),
-			white[0]/255.f, white[1]/255.f, white[2]/255.f);
+			res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2));
 		return;
 	}
 	if (m_backgroundPhase < 2) return;
@@ -1049,7 +1048,9 @@ void CBossStage6::DrawBackground()
 		img->Draw(float(m_pStage->m_playAreaUpperLeftX + (W - img->m_width) / 2),
 		          float(m_pStage->m_playAreaUpperLeftY + (H - img->m_height) / 2));
 	}
-	const auto* rgb = res.m_palette + m_bgDrawColor * 3;
+	const float sr = res.DisplayColorF(m_bgDrawColor, 0);
+	const float sg = res.DisplayColorF(m_bgDrawColor, 1);
+	const float sb = res.DisplayColorF(m_bgDrawColor, 2);
 	for (unsigned i = 0; i < m_shapes.size(); ++i) {
 		const auto& s = m_shapes[i];
 		if (auto* img = res.m_patternArray.LoadedImage(m_bgPattern + (m_bgState == 17 ? i % 3 : 0)))
@@ -1057,7 +1058,7 @@ void CBossStage6::DrawBackground()
 			// opaque mask in the current GRCG color, with SAR 4 on both axes.
 			img->DrawColorMask(m_pStage->m_playAreaUpperLeftX + (int(s.x) >> 4) - 8,
 			                   m_pStage->m_playAreaUpperLeftY + (int(s.y) >> 4) - 8,
-			                   rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f);
+			                   sr, sg, sb);
 	}
 }
 

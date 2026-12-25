@@ -168,8 +168,8 @@ void CBossStageEx::ScoreBonus(int units)
 
 void CBossStageEx::Gather(float x,float y,int color,bool circle)
 {
-	const auto* rgb=m_pStage->m_pStageRes->m_palette+color*3;
-	const float r=rgb[0]/255.f,g=rgb[1]/255.f,b=rgb[2]/255.f;
+	auto& res=*m_pStage->m_pStageRes;
+	const float r=res.DisplayColorF(color,0),g=res.DisplayColorF(color,1),b=res.DisplayColorF(color,2);
 	if (circle) m_pStage->m_pCircle->AddCircle(x,y,r,g,b,false);
 	else for (int d : {-2,2}) m_pStage->m_pGatherEffect->AddEffect(x,y,px(320),float(d),r,g,b,16);
 }
@@ -550,7 +550,7 @@ void CBossStageEx::GengetsuPattern()
 				se(9);
 			}
 			if (!(sf&3)) {
-				const auto* c=m_pStage->m_pStageRes->m_palette+14*3;
+				auto& res=*m_pStage->m_pStageRes;
 				ENEMY_SHOOT_INFO shot{};
 				shot.shootOrigX=px(32)+original::Random()%px(320);
 				shot.shootOrigY=m_shotY;
@@ -561,7 +561,8 @@ void CBossStageEx::GengetsuPattern()
 				shot.pelletPatnum=m_pStage->m_pEnemyBullet->TemplatePatnum();
 				shot.bulletSpeed=64;
 				shot.fromStageScript=true;
-				m_pStage->m_pGatherEffect->AddEffect(shot.shootOrigX,shot.shootOrigY,px(64),2,c[0]/255.f,c[1]/255.f,c[2]/255.f,8,&shot);
+				m_pStage->m_pGatherEffect->AddEffect(shot.shootOrigX,shot.shootOrigY,px(64),2,
+					res.DisplayColorF(14,0),res.DisplayColorF(14,1),res.DisplayColorF(14,2),8,&shot);
 			}
 		}
 	} else if (m_curPhase==4) {
@@ -887,7 +888,7 @@ void CBossStageEx::DrawCel(int pat,float left,float top,bool wave,bool flash,flo
 	auto* image=m_pStage->m_pStageRes->m_patternArray.LoadedImage(pat);
 	if (!image) return;
 	if (!wave) {
-		if (flash) m_pStage->m_pStageRes->DrawEnemyHitAt(image,left,top,true);
+		if (flash) m_pStage->m_pStageRes->DrawEnemyHitAt(image,left,top,false);
 		else if (scale==1) image->Draw(left,top);
 		else image->Draw(left,top+(scale-1)*image->m_height,1,scale);
 		return;
@@ -983,8 +984,7 @@ void CBossStageEx::DrawBackground()
 	} else {
 		// mugetsu_gengetsu_backdrop_colorfill: fill the bottom 176 rows with
 		// the stage's palette entry 1; the CDG starts at the playfield origin.
-		const auto* rgb=res.m_palette+3;
-		res.ClearPlayArea(rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+		res.ClearPlayArea(res.DisplayColorF(1,0),res.DisplayColorF(1,1),res.DisplayColorF(1,2));
 		if (m_backdrop) m_backdrop->Draw(float(m_pStage->m_playAreaUpperLeftX),float(m_pStage->m_playAreaUpperLeftY));
 	}
 	if (m_backgroundPhase==1) {
@@ -992,9 +992,8 @@ void CBossStageEx::DrawBackground()
 #ifdef TH04_DETAIL_AUDIT
 		detail_audit::emit(12,m_backgroundFrame/4,15);
 #endif
-		const auto* white=res.m_palette+15*3;
 		if (bb) res.DrawPlayAreaMask(bb->GetMaskPtr(std::clamp(m_backgroundFrame/4,0,15)),
-			white[0]/255.f,white[1]/255.f,white[2]/255.f);
+			res.DisplayColorF(15,0),res.DisplayColorF(15,1),res.DisplayColorF(15,2));
 	}
 }
 

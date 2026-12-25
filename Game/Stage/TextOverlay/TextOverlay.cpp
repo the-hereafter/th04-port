@@ -183,9 +183,10 @@ void CTextOverlay::DrawStageNameBGMName()
 		if (!mask) return;
 		// TH04 overlay.cpp:299-308 writes GVRAM indices. After the stage 6
 		// dialogue the DAC still holds the fade palette, even for V_WHITE.
-		const auto* c=m_pStage->m_pStageRes->DisplayPalette()+(yellow?11:15)*3;
-		for (int i=0;i<cells;i++) mask->DrawColorScaled(float(x+dx-8+i*16),float(y+dy-8),
-			c[0]/255.f,c[1]/255.f,c[2]/255.f);
+		const auto& res=*m_pStage->m_pStageRes;
+		const int ci=yellow?11:15;
+		const float cr=res.DisplayColorF(ci,0), cg=res.DisplayColorF(ci,1), cb=res.DisplayColorF(ci,2);
+		for (int i=0;i<cells;i++) mask->DrawColorScaled(float(x+dx-8+i*16),float(y+dy-8),cr,cg,cb);
 	};
 	// TRAM glyph writes are visible one scanout before the associated
 	// back-page GVRAM dissolve. Leave the mask on its own clock.

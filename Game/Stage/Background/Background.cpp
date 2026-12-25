@@ -501,7 +501,9 @@ void CBackground::DrawStage5Stars(const C2DImage* backdrop, int baseRow, int yOf
 						idx=res.m_stage5TileIndices[tile*256+pixelY*16+px%16];
 					}
 					auto* out=m_stage5StarPixels.data()+((playH-1-py)*playW+px)*4;
-					memcpy(out,res.m_palette+((idx|8)*3),3);
+					out[0]=res.DisplayColor8(idx|8,0);
+					out[1]=res.DisplayColor8(idx|8,1);
+					out[2]=res.DisplayColor8(idx|8,2);
 					out[3]=255;
 				}
 			}

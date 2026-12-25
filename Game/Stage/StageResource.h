@@ -100,6 +100,12 @@ public:
 		const unsigned int dac=(component<<2)|(component>>2);
 		return static_cast<unsigned char>((dac<<2)|(dac>>4));
 	}
+	unsigned char DisplayColor8(int colorIndex,int channel) const {
+		return Palette4To8(DisplayPalette()[colorIndex*3+channel]>>4);
+	}
+	float DisplayColorF(int colorIndex,int channel) const {
+		return DisplayColor8(colorIndex,channel)/255.0f;
+	}
 	bool PlayMusic(const char* stem);
 	void StartStageMusic();
 

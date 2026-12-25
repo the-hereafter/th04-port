@@ -50,9 +50,9 @@ void CEnemyBullet::Initialize()
 	m_bounceXHigh=6144;
 	m_bounceYLow=0;
 	m_bounceYHigh=5888;
-	m_dotBulletShadowColor[0]=m_pStage->m_pStageRes->m_palette[9*3]/255.0f;
-	m_dotBulletShadowColor[1]=m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f;
-	m_dotBulletShadowColor[2]=m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f;
+	m_dotBulletShadowColor[0]=m_pStage->m_pStageRes->DisplayColorF(9,0);
+	m_dotBulletShadowColor[1]=m_pStage->m_pStageRes->DisplayColorF(9,1);
+	m_dotBulletShadowColor[2]=m_pStage->m_pStageRes->DisplayColorF(9,2);
 
 }
 
@@ -410,9 +410,9 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		if (bSpecialBullet)
 			shootInfo->bulletBornType=0xfe;		//special value for special bullet type
 		m_pStage->m_pGatherEffect->AddEffect(shootInfo->shootOrigX,shootInfo->shootOrigY,1024,2,
-											 m_pStage->m_pStageRes->m_palette[9*3]/255.0f,
-											 m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f,
-											 m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f,
+											 m_pStage->m_pStageRes->DisplayColorF(9,0),
+											 m_pStage->m_pStageRes->DisplayColorF(9,1),
+											 m_pStage->m_pStageRes->DisplayColorF(9,2),
 											 8,shootInfo);
 		shootInfo->bulletBornType=bulletBornType;
 		return;
@@ -945,15 +945,18 @@ void CEnemyBullet::Draw()
 		// The smooth pass composites the native shadow inside one round silhouette.
 		const bool round=m_pelletRenderCount && CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
 		auto& res=*m_pStage->m_pStageRes;
+		m_dotBulletShadowColor[0]=res.DisplayColorF(9,0);
+		m_dotBulletShadowColor[1]=res.DisplayColorF(9,1);
+		m_dotBulletShadowColor[2]=res.DisplayColorF(9,2);
 		if (round) web::graphics::PelletShadow(m_dotBulletShadowColor);
 		auto* mask=round ? res.m_pImgDotBulletShadow : res.m_pImgDotBullet;
-		const auto* rgb=res.m_palette+15*3;
+		const float pr=res.DisplayColorF(15,0), pg=res.DisplayColorF(15,1), pb=res.DisplayColorF(15,2);
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
 			web::graphics::Motion bullet(motion(i));
 			res.DrawStageObjectImageColorScaled(mask,SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY),
-				rgb[0]/255.0f,rgb[1]/255.0f,rgb[2]/255.0f);
+				pr,pg,pb);
 		}
 		if (round) web::graphics::PelletShadow(nullptr);
 		else for (int k=0;k<m_pelletRenderCount;k++)
