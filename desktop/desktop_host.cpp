@@ -44,6 +44,7 @@ int th05_alive();
 int th04_current_stage_frame();
 void th05_key(int key, int down);
 void th04_about_letter(int letter);
+int th04_editing_setup_number();
 void th05_clear();
 void th05_focus(int active);
 void th05_mouse(double x, double y, int down);
@@ -185,6 +186,23 @@ int sdl_scancode_to_vk(SDL_Scancode sc) noexcept {
         case SDL_SCANCODE_SPACE: return 32;      // VK_SPACE
         case SDL_SCANCODE_BACKSPACE: return 8;   // VK_BACK
         case SDL_SCANCODE_TAB: return 9;         // VK_TAB
+        case SDL_SCANCODE_PAGEUP: return 33;     // VK_PRIOR
+        case SDL_SCANCODE_PAGEDOWN: return 34;   // VK_NEXT
+        case SDL_SCANCODE_END: return 35;        // VK_END
+        case SDL_SCANCODE_HOME: return 36;       // VK_HOME
+        case SDL_SCANCODE_DELETE: return 46;     // VK_DELETE
+        case SDL_SCANCODE_0: return '0';
+        case SDL_SCANCODE_1: return '1';
+        case SDL_SCANCODE_2: return '2';
+        case SDL_SCANCODE_3: return '3';
+        case SDL_SCANCODE_4: return '4';
+        case SDL_SCANCODE_5: return '5';
+        case SDL_SCANCODE_6: return '6';
+        case SDL_SCANCODE_7: return '7';
+        case SDL_SCANCODE_8: return '8';
+        case SDL_SCANCODE_9: return '9';
+        case SDL_SCANCODE_KP_0: return 96;       // VK_NUMPAD0
+        case SDL_SCANCODE_KP_5: return 101;      // VK_NUMPAD5
         case SDL_SCANCODE_Q: return 'Q';
         case SDL_SCANCODE_R: return 'R';
         case SDL_SCANCODE_P: return 'P';
@@ -218,6 +236,10 @@ bool is_vk_held(int vk) noexcept {
         SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL,
         SDL_SCANCODE_ESCAPE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_SPACE,
         SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_TAB,
+        SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_END, SDL_SCANCODE_HOME, SDL_SCANCODE_DELETE,
+        SDL_SCANCODE_0, SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4,
+        SDL_SCANCODE_5, SDL_SCANCODE_6, SDL_SCANCODE_7, SDL_SCANCODE_8, SDL_SCANCODE_9,
+        SDL_SCANCODE_KP_0, SDL_SCANCODE_KP_5,
         SDL_SCANCODE_Q, SDL_SCANCODE_R, SDL_SCANCODE_P, SDL_SCANCODE_A, SDL_SCANCODE_C,
         SDL_SCANCODE_D, SDL_SCANCODE_F, SDL_SCANCODE_S, SDL_SCANCODE_U, SDL_SCANCODE_V, SDL_SCANCODE_Y,
         SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_F4,
@@ -1028,6 +1050,15 @@ int run_desktop(const RunOptions& opt) {
                 if (down && !ev.key.repeat && sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z)
                     th04_about_letter('A' + sc - SDL_SCANCODE_A);
                 if (sc >= 0 && sc < SDL_SCANCODE_COUNT) g_scancode_down[sc] = down;
+                if (th04_editing_setup_number() &&
+                    ((sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) || sc == SDL_SCANCODE_KP_0)) {
+                    if (down && !ev.key.repeat) {
+                        const int digit = sc == SDL_SCANCODE_KP_0 ? '0' : ('1' + (sc - SDL_SCANCODE_KP_1));
+                        th05_key(digit, 1);
+                        th05_key(digit, 0);
+                    }
+                    continue;
+                }
                 const int vk = sdl_scancode_to_vk(sc);
                 if (vk != 0) {
                     th05_key(vk, is_vk_held(vk) ? 1 : 0);

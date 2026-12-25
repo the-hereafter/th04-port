@@ -15,6 +15,7 @@ struct MenuState {
  int stage=0,focus=-1;
  int* drag=nullptr;
  bool editing=false;
+ char pendingDigit=0;
  std::string digits;
 } menu;
 
@@ -154,9 +155,6 @@ std::vector<Field> Fields(Config& p,int difficulty,std::string& hint){
 
 void Edit(const Field& f){
  if(Cancel()){menu.editing=false;return;}
- if(ImGui::IsKeyPressed(VK_BACK)&&!menu.digits.empty())menu.digits.pop_back();
- for(int k='0';k<='9';++k)
-  if(ImGui::IsKeyPressed(k,false)&&menu.digits.size()<8)menu.digits+=char(k);
  if(Confirm()||ImGui::IsMouseClicked(0)){
   if(!menu.digits.empty())*f.value=Config::Bound(std::atoi(menu.digits.c_str()),f.lo,f.hi);
   menu.editing=false;
@@ -198,6 +196,11 @@ void DrawField(const Panel& box,Config& p,const Field& f,int y,int pitch,bool se
  if(enter||(click&&box.MouseX()>right+5)){
   menu.editing=true;
   menu.digits.clear();
+  menu.pendingDigit=0;
+ }else if(selected&&accept&&menu.pendingDigit){
+  menu.editing=true;
+  menu.digits.assign(1,menu.pendingDigit);
+  menu.pendingDigit=0;
  }
  box.Gauge(left,y,value,f.lo,f.hi,selected);
  const bool edit=selected&&menu.editing;
@@ -233,6 +236,7 @@ int Parameters(Config& p){
   if(PointerMoved()&&box.Hover(8,footer+4,180,32))menu.focus=count;
  }
  for(int i=0;i<count;++i)DrawField(box,p,fields[i],46+i*pitch,pitch,menu.focus==i,accept);
+ menu.pendingDigit=0;
  if(!hint.empty())box.Text(20,footer-22,hint.c_str(),active);
  box.Rect(16,footer,332,1,line);
  if(menu.focus==count)box.Mark(10,footer+11);
@@ -250,6 +254,18 @@ int Parameters(Config& p){
 }
 
 bool EditingSetupNumber(){return menu.editing;}
+void SetupKeyEvent(UINT message,WPARAM key,LPARAM data){
+ if(!Available()||AdvancedOpen()||menu.stages||message!=WM_KEYDOWN)return;
+ const bool repeated=(data&(1L<<30))!=0;
+ const char digit=(key>='0'&&key<='9')?char(key):(key>=96&&key<=105)?char('0'+(key-96)):0;
+ if(menu.editing){
+  if(key==VK_BACK&&!menu.digits.empty())menu.digits.pop_back();
+  else if(key==VK_DELETE&&!repeated)menu.digits.clear();
+  else if(digit&&!repeated&&menu.digits.size()<8)menu.digits+=digit;
+ }else if(digit&&!repeated){
+  menu.pendingDigit=digit;
+ }
+}
 Config& MenuConfig(){static Config value;return value;}
 void OpenSetup(int stage){
  menu=MenuState{};

@@ -35,6 +35,7 @@ void FocusPause();
 void DrawPause(CStage& stage);
 void DrawStatus();
 bool EditingSetupNumber();
+void SetupKeyEvent(UINT message,WPARAM key,LPARAM data);
 void OpenSetup(int stage);
 int DrawSetup(int age); // 0 = editing, 1 = start, 2 = return
 bool StartSetup();

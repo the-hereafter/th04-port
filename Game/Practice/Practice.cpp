@@ -159,6 +159,7 @@ void WindowMessage(HWND window,UINT message,WPARAM key,LPARAM data) {
  ImGui_ImplWin32_WndProcHandler(window,message,key,data);
 #endif
  AdvancedKeyEvent(message,key,data);
+ SetupKeyEvent(message,key,data);
  if(message==WM_KEYDOWN&&key==VK_TAB&&CGame::s_pCurGame&&CGame::s_pCurGame->m_curSchemeID==4&&!AdvancedOpen()&&!ImGui::IsAnyItemActive()){
   if(!(data&(1L<<30)))infoOpen=!infoOpen;
   ImGui::GetIO().KeysDown[VK_TAB]=false;

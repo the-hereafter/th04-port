@@ -2034,6 +2034,49 @@ struct PracticeTests {
         th05_key('X', 0);
         puts("F12 advanced settings ESC return and held cancel-key suppression verified");
     }
+    {
+        // Practice Setup numeric keyboard input: top-row 0-9, numpad, Backspace/Delete, direct typing and ESC cancel.
+        practice::OpenSetup(0);
+        auto& cfg=practice::MenuConfig();
+        cfg.mode=1;
+        cfg.warp=0;
+        cfg.power=1;
+        const auto tickSetup=[&](int age=20){
+            web::graphics::BeginFrame();
+            practice::BeginFrame();
+            const int r=practice::DrawSetup(age);
+            practice::EndFrame(false);
+            return r;
+        };
+        const auto tapSetup=[&](int vk){
+            th05_key(vk, 1); tickSetup();
+            th05_key(vk, 0); tickSetup();
+        };
+        // Select Stage 1 to enter Parameters page.
+        tickSetup();
+        tapSetup(VK_RETURN);
+        // Move focus down to Power row (starts at footer count -> 0:Diff, 1:Mode, 2:Warp, 3:Lives, 4:Bomb, 5:Score, 6:Power).
+        for (int i=0;i<7;++i) tapSetup(VK_DOWN);
+        // Direct digit typing without pressing Enter first: type 1, 2, 8 then Enter.
+        for (int d : {'1', '2', '8'}) { th05_key(d, 1); th05_key(d, 0); tickSetup(); }
+        assert(practice::EditingSetupNumber());
+        tapSetup(VK_RETURN);
+        assert(!practice::EditingSetupNumber() && cfg.power==128);
+        // Enter edit mode explicitly, type 6, 4, Backspace, 5 (fast without ticks between keys!), Enter -> 65.
+        tapSetup(VK_RETURN);
+        assert(practice::EditingSetupNumber());
+        for (int k : {int('6'), int('4'), int(VK_BACK), int('5')}) { th05_key(k, 1); th05_key(k, 0); }
+        tapSetup(VK_RETURN);
+        assert(!practice::EditingSetupNumber() && cfg.power==65);
+        // Numpad VK codes (96..105) + Delete + ESC cancel keeps previous Power=65.
+        th05_key(96+9, 1); th05_key(96+9, 0); tickSetup();
+        assert(practice::EditingSetupNumber());
+        th05_key(VK_DELETE, 1); th05_key(VK_DELETE, 0);
+        th05_key(96+3, 1); th05_key(96+3, 0);
+        tapSetup(VK_ESCAPE);
+        assert(!practice::EditingSetupNumber() && cfg.power==65);
+        puts("practice setup numeric keyboard input (0-9, numpad, Backspace, Delete, ESC) verified");
+    }
     puts("real uploaded BFNT alpha retained, CD2 1 OR 2 = 3");
     {
         CBossStage2 kurumi;

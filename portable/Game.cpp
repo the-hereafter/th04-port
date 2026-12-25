@@ -220,6 +220,7 @@ EMSCRIPTEN_KEEPALIVE void th04_about_letter(int letter){
  if(game && game->m_curSchemeID==2)
   static_cast<th5w::CTitleScreen*>(game->m_pCurScheme)->AboutLetter(char(letter));
 }
+EMSCRIPTEN_KEEPALIVE int th04_editing_setup_number(){return th5w::practice::EditingSetupNumber()?1:0;}
 EMSCRIPTEN_KEEPALIVE void th05_key(int key,int down){th5w::web::SetKey(key,down!=0);}
 EMSCRIPTEN_KEEPALIVE void th05_clear(){th5w::web::ClearKeys();}
 EMSCRIPTEN_KEEPALIVE void th05_focus(int active){if(game){if(active)game->OnActivate();else game->OnDeactivate();}}
