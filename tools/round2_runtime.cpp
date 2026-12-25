@@ -1654,6 +1654,65 @@ struct PracticeTests {
         real.m_pBoss=originalBoss;real.m_bLogo=logo;v.m_playStage=stage;
         puts("stage 1 HUD and Tab show only the two phase boundaries");
     }
+    {
+        // Stage 1 MidBoss (妖莲花) countdown matches scroll-speed exit in both story and Practice warp.
+        const int savedStage=v.m_playStage;
+        const bool savedPractice=v.m_bPracticeMode;
+        const auto savedConfig=v.m_practiceConfig;
+        for (bool practiceWarp : {false, true}) {
+            v.m_playStage=0;
+            v.m_bPracticeMode=practiceWarp;
+            v.m_practiceConfig={};
+            if (practiceWarp) {
+                v.m_practiceConfig.mode=1;
+                v.m_practiceConfig.stage=0;
+                v.m_practiceConfig.warp=1;
+                v.m_practiceConfig.section=1;
+            }
+            v.OnBeginGame();
+            auto s1=std::make_unique<CStage>();
+            s1->Initialize();
+            s1->m_bLogo=false;
+            if (!practiceWarp) {
+                for (int f=0;f<3100;++f) {
+                    s1->m_curFrame=f+1;
+                    if (s1->m_pBackground->GetCurScrollSpeed()!=0) s1->m_pBackground->Step();
+                }
+                s1->CheckMidBoss();
+                assert(s1->m_pMidBoss && s1->m_pMidBoss->m_curPhase==0);
+                assert(s1->GetPhaseTimeout(true).unit==practice::PhaseTimeout::None);
+            } else {
+                assert(s1->m_pMidBoss && s1->m_pMidBoss->m_curPhase==2);
+            }
+            int prevFrames=-1;
+            bool sawPhase3=false;
+            for (int tick=0;tick<4000;++tick) {
+                s1->m_curFrame++;
+                s1->m_pMidBoss->Step();
+                if (s1->m_pBackground->GetCurScrollSpeed()!=0) s1->m_pBackground->Step();
+                const int phase=s1->m_pMidBoss->m_curPhase;
+                const auto timer=s1->GetPhaseTimeout(true);
+                if (phase==0) {
+                    assert(timer.unit==practice::PhaseTimeout::None);
+                } else if (phase>=1 && phase<=3) {
+                    if (phase==3) sawPhase3=true;
+                    assert(timer.unit==practice::PhaseTimeout::Seconds && timer.frames>0);
+                    if (prevFrames>=0) assert(timer.frames==prevFrames-1);
+                    prevFrames=timer.frames;
+                } else {
+                    assert(phase==0xfe && sawPhase3 && prevFrames==1);
+                    assert(timer.unit==practice::PhaseTimeout::None);
+                    break;
+                }
+            }
+            assert(sawPhase3 && prevFrames==1);
+            v.m_replay.CloseStage();
+        }
+        v.m_playStage=savedStage;
+        v.m_bPracticeMode=savedPractice;
+        v.m_practiceConfig=savedConfig;
+        puts("stage 1 midboss exact scroll-speed countdown verified in story and practice");
+    }
     auto sprite=res.m_patternArray.LoadedImage(128);
     assert(sprite && !sprite->GetDataPointer() && !sprite->m_planeBits.empty());
     web::graphics::BeginFrame();

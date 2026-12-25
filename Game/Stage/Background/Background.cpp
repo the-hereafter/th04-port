@@ -318,6 +318,43 @@ void CBackground::Step()
 		ScrollStage4Carpet(m_renderPos,m_curPos,m_scrollLine,m_curDeltaPixel);
 }
 
+int CBackground::FramesUntilScrollSpeedExceeds(int maxSpeed) const
+{
+	if (m_curSpeed > maxSpeed) return 0;
+	if (!m_pStage || !m_pStage->m_pStageRes || !m_pStage->m_pStageRes->m_pStageStd) return -1;
+	const auto* std = m_pStage->m_pStageRes->m_pStageStd;
+	int speed = m_curSpeed;
+	unsigned char fraction = m_scrollFraction;
+	int scrollLine = m_scrollLine;
+	int previousTileRow = m_previousTileRow;
+	int tileRowInSection = m_tileRowInSection;
+	int speedCursor = m_speedCursor;
+	constexpr int kMaxFrames = 200000;
+	for (int frames = 1; frames <= kMaxFrames; ++frames) {
+		if (speed <= 0) return -1;
+		int delta = 0;
+		fraction = static_cast<unsigned char>(fraction + speed);
+		if (fraction >= 16) {
+			delta = fraction >> 4;
+			fraction &= 15;
+			scrollLine -= delta;
+			if (scrollLine < 0) scrollLine += 400;
+		}
+		if (delta && speed && scrollLine / 16 != previousTileRow) {
+			previousTileRow = scrollLine / 16;
+			if (--tileRowInSection < 0) {
+				tileRowInSection = 4;
+				++speedCursor;
+				speed = speedCursor < std->m_nBGScroolSpeed
+					? std->m_pBGScrollSpeedArray[speedCursor] : 0;
+				if (!speed) return -1;
+				if (speed > maxSpeed) return frames;
+			}
+		}
+	}
+	return -1;
+}
+
 #ifdef __EMSCRIPTEN__
 void CBackground::RefreshTileAtlas()
 {

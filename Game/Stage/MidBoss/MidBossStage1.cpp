@@ -265,7 +265,15 @@ void CMidBossStage1::DrawStatistics()
 }
 
 practice::PhaseTimeout CMidBossStage1::GetPhaseTimeout() const {
-	return practice::PhaseTimeout();
+	if (m_curPhase < 1 || m_curPhase > 3 || !m_pStage || !m_pStage->m_pBackground)
+		return {};
+	const int scrollFrames = m_pStage->m_pBackground->FramesUntilScrollSpeedExceeds(2);
+	if (scrollFrames < 0) return {};
+	int minToPhase3Exit = 1;
+	if (m_curPhase == 1) minToPhase3Exit = (96 - m_curPhaseFrame) + 25 + 1;
+	else if (m_curPhase == 2) minToPhase3Exit = (25 - m_curPhaseFrame) + 1;
+	const int remaining = (scrollFrames + 1 > minToPhase3Exit) ? (scrollFrames + 1) : minToPhase3Exit;
+	return practice::PhaseTimeout::Frames(remaining, 0);
 }
 
 }

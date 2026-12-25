@@ -68,6 +68,7 @@ public:
 	__forceinline int GetLastScrollDeltaPixel() {return m_curDeltaPixel;}
 	__forceinline int GetCurScrollSpeed() {return m_curSpeed;}
 	__forceinline int GetScrollSubpixelLine() const {return m_scrollFraction;}
+	int FramesUntilScrollSpeedExceeds(int maxSpeed) const;
 	__forceinline void SetDraw(bool enable) {m_bDraw=enable;}
 	__forceinline void ForceDrawFirstScreen(bool enable) {m_bForceDraw=enable;}
 	__forceinline void SetCurScrollSpeed(int speed) {m_curSpeed=speed;}
