@@ -81,6 +81,8 @@ void CStage::SeekPracticePhase(int targetPhase, int targetVariant)
 		else
 		{
 			if (!m_pBoss) throw std::runtime_error("Practice boss is missing");
+			m_pBoss->SnapshotBackground();
+			m_pBoss->StepBackgroundPreActor();
 			m_pBoss->Step();
 		}
 	};
@@ -222,6 +224,7 @@ void CStage::ApplyPracticeSection()
 	m_shakeUntilFrame = -1;
 	if (m_pBoss)
 	{
+		m_pBoss->SnapshotBackground();
 		m_pBoss->m_lastDrawnHP = 0;
 		m_pBoss->m_bHitThisFrame = false;
 		m_pBoss->m_HPLostThisFrame = 0;

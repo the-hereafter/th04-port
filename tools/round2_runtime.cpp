@@ -1936,6 +1936,39 @@ struct PracticeTests {
         real.m_pEnemyBullet->Initialize();
         puts("chasecross OOB kill, midboss4 x==192 jle, and Kurumi ray template verified");
     }
+    {
+        // F-2: Returning to title from Music Room or High Score View advances resident->rand.
+        const unsigned savedSeed=v.m_titleRandSeed;
+        CScheme* next=nullptr; int id=0;
+        assert(CSchemeSwitcher::SwitchScheme(&next,&id,8,1) && id==2);
+        delete next; next=nullptr;
+        assert(v.m_titleRandSeed==savedSeed+1);
+        assert(CSchemeSwitcher::SwitchScheme(&next,&id,7,HIGHSCORESCREEN_END_VIEW_END) && id==2);
+        delete next; next=nullptr;
+        assert(v.m_titleRandSeed==savedSeed+2);
+        v.m_titleRandSeed=savedSeed;
+
+        // R-7: Stage 5 Practice Section 1 starts with clean post-transition backgroundPhase==2.
+        const int savedStage=v.m_playStage;
+        const bool savedPractice=v.m_bPracticeMode;
+        const auto savedConfig=v.m_practiceConfig;
+        v.m_playStage=4;
+        v.m_bPracticeMode=true;
+        v.m_practiceConfig={};
+        v.m_practiceConfig.mode=1;
+        v.m_practiceConfig.stage=4;
+        v.m_practiceConfig.warp=2;
+        v.m_practiceConfig.section=1;
+        v.OnBeginGame();
+        auto s5p=std::make_unique<CStage>();
+        s5p->Initialize();
+        assert(s5p->m_pBoss && s5p->m_pBoss->m_curPhase==2 && s5p->m_pBoss->m_backgroundPhase==2);
+        v.m_replay.CloseStage();
+        v.m_playStage=savedStage;
+        v.m_bPracticeMode=savedPractice;
+        v.m_practiceConfig=savedConfig;
+        puts("title seed return increment and practice boss background snapshot verified");
+    }
     puts("real uploaded BFNT alpha retained, CD2 1 OR 2 = 3");
     {
         CBossStage2 kurumi;
