@@ -19,6 +19,7 @@
 #include "Game/SchemeSwitcher.h"
 #include "Game/ED/Ending.h"
 #include "efs_beeper.hpp"
+#include "pmd_synth.hpp"
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
 #include "Game/Stage/Summary/Summary.h"
@@ -157,6 +158,48 @@ struct PracticeTests {
         for (auto sample:pcm) assert(!sample);
     }
     puts("MIKO.EFS effects 1-15 at 44.1/48 kHz and mute verified");
+ }
+ static void checkPmdRhythmAndBoard() {
+    auto& pack=CGame::s_pCurGame->m_th5Dat2;
+    const int m86Id=pack.GetChildFileIndex("ST00.M86");
+    const int m26Id=pack.GetChildFileIndex("ST00.M26");
+    assert(m86Id>=0 && m26Id>=0);
+    th04::PmdSynth synth86(44100);
+    assert(synth86.load_pmd(pack.GetChildFileContentPointer(m86Id),
+                            static_cast<std::size_t>(pack.GetChildFileLength(m86Id)), nullptr, false));
+    assert(!synth86.board_26_ && synth86.se_channel_==5 && synth86.fm_down_==0 && synth86.rhythm_volume_==48);
+    // Advance until multi-drum OPNA ADPCM-A rhythm hits occur in ST00.M86.
+    int maxSimultaneous=0;
+    unsigned seenDrums=0;
+    std::array<std::int16_t,512> pcm{};
+    for (int block=0;block<2500;++block) {
+        synth86.render_stereo_i16(pcm.data(),256);
+        int active=0;
+        for (unsigned d=0;d<6;++d) {
+            if (synth86.chip_.rhythm_[d].playing) { ++active; seenDrums|=1u<<d; }
+        }
+        if (active>maxSimultaneous) maxSimultaneous=active;
+    }
+    assert(seenDrums!=0 && maxSimultaneous>=2);
+    // Lowering BGM volume must increase chip_.rhythm_level_ (attenuation) and mute must key off.
+    const unsigned fullAtten=synth86.chip_.rhythm_level_;
+    synth86.set_bgm_volume(0.5f);
+    assert(synth86.chip_.rhythm_level_>fullAtten);
+    synth86.set_bgm_volume(0.0f);
+    for (unsigned d=0;d<6;++d) assert(!synth86.chip_.rhythm_[d].playing);
+    synth86.set_bgm_volume(1.0f);
+    assert(synth86.chip_.rhythm_level_==fullAtten);
+
+    // .M26 (PC-9801-26K) uses FM3 SE, default /DF16, and no OPNA ADPCM-A rhythm.
+    th04::PmdSynth synth26(44100);
+    assert(synth26.load_pmd(pack.GetChildFileContentPointer(m26Id),
+                            static_cast<std::size_t>(pack.GetChildFileLength(m26Id)), nullptr, true));
+    assert(synth26.board_26_ && synth26.se_channel_==2 && synth26.fm_down_==16);
+    for (int block=0;block<200;++block) {
+        synth26.render_stereo_i16(pcm.data(),256);
+        for (unsigned d=0;d<6;++d) assert(!synth26.chip_.rhythm_[d].playing);
+    }
+    puts("PMD86 polyphonic OPNA rhythm, 0x11 attenuation and PMD26 board mode verified");
  }
  static void checkClearBonus() {
     auto stage=std::make_unique<CStage>();
@@ -1032,6 +1075,7 @@ struct PracticeTests {
     v.m_playDifficulty=1;
     v.OnBeginGame();
     checkBeeper();
+    checkPmdRhythmAndBoard();
     checkClearBonus();
     checkEndings();
     checkBossAttackLimits();

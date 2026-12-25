@@ -36,7 +36,8 @@ public:
     explicit PmdSynth(int sample_rate = 44100) noexcept;
 
     // Starts a new song on success. A failed load leaves the current song intact.
-    bool load_pmd(const std::uint8_t* data, std::size_t size, std::string* error = nullptr);
+    bool load_pmd(const std::uint8_t* data, std::size_t size, std::string* error = nullptr,
+                  bool board_26 = false);
     void stop_bgm() noexcept;
     void set_paused(bool paused) noexcept; // Freezes BGM sequencing/fade and mutes its sources, not SE.
     void start_fadeout(float seconds = 1.5f) noexcept;
@@ -175,12 +176,13 @@ private:
     std::int64_t until_tick_ = 0, until_timer_a_ = 0;
     int timer_b_ = 200, quarter_ = 79, timer_a_ticks_ = 0, tail_frames_ = 0;
     int measure_ = 0, measure_tick_ = 0, measure_length_ = 96;
-    int noise_period_ = 0, ssg_mixer_ = 0xbf, rhythm_volume_ = 60, fm_mode_ = 0x3f;
+    int noise_period_ = 0, ssg_mixer_ = 0xbf, rhythm_volume_ = 48, fm_mode_ = 0x3f;
     int fm_down_ = 0, ssg_down_ = 0, rhythm_down_ = 0;
     std::uint32_t sequence_seed_ = 0;
     float bgm_volume_ = 1, se_volume_ = 1;
     std::uint64_t fade_left_ = 0, fade_total_ = 0;
     double fade_start_ = 1;
+    bool board_26_ = false;
     bool loaded_ = false, paused_ = false, sequencing_ = false, se_rendering_ = false;
 };
 

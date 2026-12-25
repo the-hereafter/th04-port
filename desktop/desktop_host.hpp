@@ -19,7 +19,7 @@ void ShutdownAudio() noexcept;
 bool LoadEfsBank(const unsigned char* data, int size);
 bool LoadEfcBank(const unsigned char* data, int size);
 bool AkyuAvailable();
-bool LoadPmdSong(const unsigned char* data, int size, int album, float gain);
+bool LoadPmdSong(const unsigned char* data, int size, int album, float gain, bool board_26 = false);
 void AudioPlay() noexcept;
 void AudioPause() noexcept;
 void AudioResume() noexcept;

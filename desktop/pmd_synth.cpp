@@ -38,7 +38,14 @@ constexpr std::uint8_t kFallbackPatch[25] = {
     2, 3, 1, 1, 27, 36, 5, 12, 31, 31, 30, 31, 17, 16, 10, 11, 4, 4, 2, 2, 0x8a, 0x79, 0x3a, 0x4a, 0x1c,
 };
 
-// PMD rhythm-pattern bits select SSG-C effects, not the OPNA rhythm kit.
+// Retail PMD86.COM (/N- in GAME.BAT) triggers both OPNA ADPCM-A rhythm
+// (table at PMD86.COM:0x3f62) and the lowest-bit SSG-C percussion effect.
+constexpr std::uint8_t kRhythmPatternMap[11][3] = {
+    {0x18, 0xdf, 0x01}, {0x19, 0xdf, 0x02}, {0x1c, 0x5f, 0x10},
+    {0x1c, 0xdf, 0x10}, {0x1c, 0x9f, 0x10}, {0x1d, 0xd3, 0x20},
+    {0x19, 0xdf, 0x02}, {0x1b, 0x9c, 0x88}, {0x1a, 0x9d, 0x04},
+    {0x1a, 0xdf, 0x04}, {0x1a, 0x5e, 0x04},
+};
 struct PercussionSegment { int count, tone, noise, mixer, volume, envelope, tone_step, noise_step; };
 constexpr PercussionSegment kPercussion[11][2] = {
     {{1, 1500, 31, 54, 15, 0, 127, 0}, {8, 1700, 0, 62, 16, 1200, 127, 0}},
@@ -212,7 +219,7 @@ PmdSynth::PmdSynth(int sample_rate) noexcept
     } catch (...) {}
 }
 
-bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string* error) {
+bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string* error, bool board_26) {
     const auto fail = [error](const char* reason) {
         if (error != nullptr) {
             *error = reason;
@@ -329,7 +336,8 @@ bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string*
     // all, retain the OPNA/FM6 default (including SE-only playback).
     const bool lower_fm = tracks_[0].position || tracks_[1].position || tracks_[2].position;
     const bool upper_fm = tracks_[3].position || tracks_[4].position || tracks_[5].position;
-    se_channel_ = lower_fm && !upper_fm ? 2 : 5;
+    board_26_ = board_26;
+    se_channel_ = board_26_ || (lower_fm && !upper_fm) ? 2 : 5;
     measure_ = measure_tick_ = 0;
     measure_length_ = 96;
     timer_b_ = 200;
@@ -338,8 +346,9 @@ bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string*
     const int startup_delta = sample_rate_ == 55467 ? 12 : 11;
     until_tick_ = std::int64_t{sample_rate_} * OpnaChip::clocks_per_sample * (16 * (256 - timer_b_) - startup_delta);
     until_timer_a_ = std::int64_t{sample_rate_} * kTimerAClocks;
-    noise_period_ = fm_down_ = ssg_down_ = rhythm_down_ = 0;
-    rhythm_volume_ = 60;
+    noise_period_ = ssg_down_ = rhythm_down_ = 0;
+    fm_down_ = board_26_ ? 16 : 0; // Retail PMD.COM defaults /DF to 16; PMD86.COM defaults to 0.
+    rhythm_volume_ = 48;
     sequence_seed_ = 0;
     fade_left_ = fade_total_ = 0;
     paused_ = false;
@@ -496,6 +505,7 @@ void PmdSynth::adopt_bgm(PmdSynth& prepared) noexcept {
     swap(fade_left_, prepared.fade_left_);
     swap(fade_total_, prepared.fade_total_);
     swap(fade_start_, prepared.fade_start_);
+    swap(board_26_, prepared.board_26_);
     swap(loaded_, prepared.loaded_);
     swap(paused_, prepared.paused_);
     swap(sequencing_, prepared.sequencing_);
@@ -599,8 +609,10 @@ void PmdSynth::output_bgm_register(unsigned address, int value) noexcept {
     } else if (address >= 0x08 && address <= 0x0a) {
         if (bgm_attenuation_ >= 127) { value = 0; }
         else if ((value & 16) == 0) { value = std::max(0, (value & 15) - (bgm_attenuation_ + 1) / 2); }
+    } else if (address == 0x10) {
+        if ((value & 0x80) == 0 && bgm_attenuation_ >= 63) { return; }
     } else if (address == 0x11) {
-        value = std::min(63, (value & 63) + bgm_attenuation_);
+        value = std::max(0, (value & 63) - bgm_attenuation_);
     }
     if (address < 0x100) { chip_.write_low(static_cast<std::uint8_t>(address), static_cast<std::uint8_t>(value)); }
     else { chip_.write_high(static_cast<std::uint8_t>(address), static_cast<std::uint8_t>(value)); }
@@ -621,6 +633,7 @@ void PmdSynth::refresh_bgm_gain() noexcept {
             output_bgm_register(address, bgm_regs_[address]);
         }
     }
+    if (bgm_attenuation_ >= 63) { chip_.write_low(0x10, 0xff); }
 }
 
 void PmdSynth::stop_se() noexcept {
@@ -933,28 +946,33 @@ bool PmdSynth::command(std::size_t index, std::size_t& pc, std::uint8_t opcode) 
             write_fm(index, 0xb4, (t.pan << 6) | (fm_[index].pan_delay == 0 ? fm_[index].am_pm : 0));
         }
         break;
-    case 0xeb: rhythm_key(value); break;
+    case 0xeb: if (!board_26_) { rhythm_key(value); } break;
     case 0xea:
     case 0xe9: {
-        const int drum = (value >> 5) - 1;
-        if (drum < 0 || drum >= 6) { return false; }
-        auto& reg = rhythm_regs_[drum];
-        reg = opcode == 0xea ? ((reg & 0xc0) | (value & 31)) : ((reg & 31) | ((value & 3) << 6));
-        write_low(0x18 + drum, reg);
+        if (!board_26_) {
+            const int drum = (value >> 5) - 1;
+            if (drum < 0 || drum >= 6) { return false; }
+            auto& reg = rhythm_regs_[drum];
+            reg = opcode == 0xea ? ((reg & 0xc0) | (value & 31)) : ((reg & 31) | ((value & 3) << 6));
+            write_low(0x18 + drum, reg);
+        }
         break;
     }
-    case 0xe8: rhythm_volume_ = value; rhythm_level(); break;
+    case 0xe8: if (!board_26_) { rhythm_volume_ = std::clamp(value, 0, 63); rhythm_level(); } break;
     case 0xe7: if (!rhythm) { t.shift = std::clamp(t.shift + delta, -32768, 32767); } break;
     case 0xe6:
-        rhythm_volume_ = std::max(-32768, rhythm_volume_ + delta);
-        if (rhythm_volume_ >= 64) { rhythm_volume_ = (rhythm_volume_ & 0x80) != 0 ? 0 : 63; }
-        rhythm_level();
+        if (!board_26_) {
+            rhythm_volume_ = std::clamp(rhythm_volume_ + delta, 0, 63);
+            rhythm_level();
+        }
         break;
     case 0xe5: {
-        if (value < 1 || value > 6) { return false; }
-        auto& reg = rhythm_regs_[value - 1];
-        reg = (reg & 0xe0) | std::clamp((reg & 31) + signed_byte(arg[1]), 0, 31);
-        write_low(0x17 + value, reg);
+        if (!board_26_) {
+            if (value < 1 || value > 6) { return false; }
+            auto& reg = rhythm_regs_[value - 1];
+            reg = (reg & 0xe0) | std::clamp((reg & 31) + signed_byte(arg[1]), 0, 31);
+            write_low(0x17 + value, reg);
+        }
         break;
     }
     case 0xe4: if (fm) { fm_[index].hard_lfo_delay = value; } break;
@@ -1039,8 +1057,13 @@ bool PmdSynth::command(std::size_t index, std::size_t& pc, std::uint8_t opcode) 
         case 0xfe: fm_down_ = std::clamp(fm_down_ + signed_byte(arg[1]), 0, 255); break;
         case 0xfd: ssg_down_ = arg[1]; break;
         case 0xfc: ssg_down_ = std::clamp(ssg_down_ + signed_byte(arg[1]), 0, 255); break;
-        case 0xf9: rhythm_down_ = arg[1]; break;
-        case 0xf5: case 0xf6: case 0xf7: case 0xf8: case 0xfa: case 0xfb: break;
+        case 0xf9: if (!board_26_) { rhythm_down_ = arg[1]; } break;
+        case 0xf8:
+            if (!board_26_) {
+                rhythm_down_ = arg[1] == 0 ? 0 : std::clamp(rhythm_down_ + signed_byte(arg[1]), 0, 255);
+            }
+            break;
+        case 0xf5: case 0xf6: case 0xf7: case 0xfa: case 0xfb: break;
         default: return false;
         }
         break;
@@ -1164,9 +1187,24 @@ void PmdSynth::tick_track(std::size_t index, int timer_a_ticks) noexcept {
                 }
                 if (!contains(pc)) { break; }
                 t.remaining = song_[pc++];
-                if (!t.muted) {
-                    for (int bit = 0; bit < 11; ++bit) {
-                        if ((mask & (1 << bit)) != 0) { percussion_start(bit); break; }
+                if (!t.muted && mask != 0) {
+                    if (!board_26_) {
+                        for (int bit = 0; bit < 11; ++bit) {
+                            if ((mask & (1 << bit)) != 0) {
+                                write_low(kRhythmPatternMap[bit][0], kRhythmPatternMap[bit][1]);
+                                int key = kRhythmPatternMap[bit][2];
+                                if ((key & 0x80) != 0) {
+                                    write_low(0x10, 0x84);
+                                    key = 0x08;
+                                }
+                                write_low(0x10, key);
+                            }
+                        }
+                    }
+                    if (fade_left_ == 0) {
+                        for (int bit = 0; bit < 11; ++bit) {
+                            if ((mask & (1 << bit)) != 0) { percussion_start(bit); break; }
+                        }
                     }
                 }
                 return;

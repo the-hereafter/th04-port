@@ -153,7 +153,7 @@ bool CPMDPlayer::LoadPMDData(unsigned char* data,int size,const char* stem){
   return 1;
  },data,size,album,gain)!=0;
 #else
- return th04_desktop::LoadPmdSong(data,size,album,gain);
+ return th04_desktop::LoadPmdSong(data,size,album,gain,CGame::GVar().m_bgmMode==1);
 #endif
 }
 void CCommonFunctionSystem::CreateConsoleWindow(){}
