@@ -81,6 +81,9 @@ th04::EfsBeeper g_beeper(th04::AudioDriver::kSampleRate);
 th04::PmdSynth g_synth(th04::AudioDriver::kSampleRate);
 th04::AudioDriver g_audio;
 bool g_audio_ready = false;
+std::array<std::uint8_t, 0x2000> g_external_rhythm_rom{};
+bool g_external_rhythm_rom_loaded = false;
+bool g_external_rhythm_rom_probed = false;
 struct AlbumPlayer {
     std::vector<std::int16_t> pcm;
     std::size_t position=0;
@@ -397,6 +400,29 @@ void ToggleFullscreen() noexcept {
 }
 
 bool InitAudio() {
+    if (!g_external_rhythm_rom_probed) {
+        g_external_rhythm_rom_probed = true;
+        const std::filesystem::path candidates[] = {
+            resolve_asset_fs_path("ym2608_adpcm_rom.bin"),
+            std::filesystem::path("GENSO") / "ym2608_adpcm_rom.bin",
+            std::filesystem::path("ym2608_adpcm_rom.bin"),
+        };
+        for (const auto& path : candidates) {
+            if (path.empty()) continue;
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec) ||
+                std::filesystem::file_size(path, ec) != g_external_rhythm_rom.size()) {
+                continue;
+            }
+            std::ifstream stream(path, std::ios::binary);
+            if (stream && stream.read(reinterpret_cast<char*>(g_external_rhythm_rom.data()),
+                                      static_cast<std::streamsize>(g_external_rhythm_rom.size()))) {
+                g_external_rhythm_rom_loaded = true;
+                g_synth.load_rhythm_rom(g_external_rhythm_rom.data(), g_external_rhythm_rom.size());
+                break;
+            }
+        }
+    }
     if (g_muted) return true;
     if (g_audio_ready) return true;
     g_audio_ready = g_audio.init([](std::int16_t* out, std::size_t frames) {
@@ -442,6 +468,9 @@ bool AkyuAvailable() {
 
 bool LoadPmdSong(const unsigned char* data, int size, int album, float gain, bool board_26) {
     th04::PmdSynth prepared(th04::AudioDriver::kSampleRate);
+    if (g_external_rhythm_rom_loaded) {
+        prepared.load_rhythm_rom(g_external_rhythm_rom.data(), g_external_rhythm_rom.size());
+    }
     std::string error;
     if (!prepared.load_pmd(data, size > 0 ? static_cast<std::size_t>(size) : 0, &error, board_26)) {
         std::cerr << "[th04-port] load_pmd failed (" << size << " bytes): " << error << "\n";

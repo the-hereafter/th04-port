@@ -579,22 +579,33 @@ void OpnaChip::generate_stereo(std::int32_t& out_l, std::int32_t& out_r) noexcep
 
 void OpnaChip::render_resampled(std::uint32_t rate, float& out_l, float& out_r) noexcept {
     if (rate == 0) { out_l = out_r = 0; return; }
+    const auto denominator = std::uint64_t{clocks_per_sample} * rate;
     if (resample_rate_ != rate) {
         resample_rate_ = rate;
         resample_phase_ = 0;
         generate_stereo(current_[0], current_[1]);
         previous_ = current_;
     }
-    const auto denominator = std::uint64_t{clocks_per_sample} * rate;
-    while (resample_phase_ >= denominator) {
-        previous_ = current_;
-        generate_stereo(current_[0], current_[1]);
-        resample_phase_ -= denominator;
+    // Exact rational box-filter integration over the native clock_hz / 144 stream
+    // (equivalent to opentouhou's 39.936 MHz -> 48 kHz integrator at any rate).
+    std::uint64_t remaining = clock_hz;
+    std::int64_t sum_l = 0, sum_r = 0;
+    while (remaining != 0) {
+        const std::uint64_t avail = denominator - resample_phase_;
+        const std::uint64_t take = std::min(remaining, avail);
+        sum_l += static_cast<std::int64_t>(current_[0]) * static_cast<std::int64_t>(take);
+        sum_r += static_cast<std::int64_t>(current_[1]) * static_cast<std::int64_t>(take);
+        resample_phase_ += take;
+        remaining -= take;
+        if (resample_phase_ == denominator) {
+            resample_phase_ = 0;
+            previous_ = current_;
+            generate_stereo(current_[0], current_[1]);
+        }
     }
-    const auto t = static_cast<float>(resample_phase_) / static_cast<float>(denominator);
-    out_l = (previous_[0] + t * (current_[0] - previous_[0])) / 32768.0f;
-    out_r = (previous_[1] + t * (current_[1] - previous_[1])) / 32768.0f;
-    resample_phase_ += clock_hz;
+    const float inv = 1.0f / (static_cast<float>(clock_hz) * 32768.0f);
+    out_l = static_cast<float>(sum_l) * inv;
+    out_r = static_cast<float>(sum_r) * inv;
 }
 
 bool OpnaChip::has_active_voices() const noexcept {

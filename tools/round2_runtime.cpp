@@ -196,9 +196,37 @@ struct PracticeTests {
     assert(synth86.chip_.rhythm_level_==fullAtten);
     assert(synth86.chip_.psg_gain_num_*2==synth86.chip_.psg_gain_den_);
 
-    // Verify 6 calibrated fallback PCM drums match YM2608 ADPCM-A peak range at 0x11=48, vol=31.
+    // Verify built-in 8 KiB YM2608 ADPCM-A ROM (default), external ROM override,
+    // and fallback synthetic PCM drums when ROM is explicitly cleared.
     {
         th04::PmdSynth drumSynth(44100);
+        assert(drumSynth.has_rhythm_rom() && drumSynth.chip_.rom_present_);
+        drumSynth.chip_.write_low(0x11, 48);
+        constexpr std::int32_t kExpectedRomPeaks[6] = {8152, 7720, 7976, 6600, 7200, 7664};
+        for (unsigned d=0;d<6;++d) {
+            drumSynth.chip_.write_low(static_cast<std::uint8_t>(0x18+d), 0xdf);
+            drumSynth.chip_.write_low(0x10, static_cast<std::uint8_t>(1u<<d));
+            std::int32_t peak=0;
+            for (int s=0;s<16384;++s) {
+                std::int32_t l=0, r=0;
+                drumSynth.chip_.generate_stereo(l, r);
+                peak=std::max(peak, std::abs(l));
+            }
+            assert(std::abs(peak - kExpectedRomPeaks[d]) <= 64);
+            drumSynth.chip_.write_low(0x10, 0xff);
+        }
+        // Invalid ROM size must be rejected without losing the active ROM.
+        std::array<std::uint8_t, 16> badRom{};
+        assert(!drumSynth.load_rhythm_rom(badRom.data(), badRom.size()));
+        assert(drumSynth.has_rhythm_rom());
+        // External 8 KiB ROM overrides the built-in bank cleanly.
+        std::array<std::uint8_t, 0x2000> customRom{};
+        customRom.fill(0x88);
+        assert(drumSynth.load_rhythm_rom(customRom.data(), customRom.size()));
+        assert(drumSynth.has_rhythm_rom() && drumSynth.chip_.rhythm_rom_[0] == 0x88);
+        // Clearing ROM falls back cleanly to calibrated synthetic PCM drums.
+        assert(drumSynth.load_rhythm_rom(nullptr, 0));
+        assert(!drumSynth.has_rhythm_rom() && !drumSynth.chip_.rom_present_);
         drumSynth.chip_.write_low(0x11, 48);
         for (unsigned d=0;d<6;++d) {
             drumSynth.chip_.write_low(static_cast<std::uint8_t>(0x18+d), 0xdf);
@@ -214,10 +242,9 @@ struct PracticeTests {
         }
     }
 
-    // Verify DC high-pass filter removes unipolar SSG DC offset while preserving full AC swing,
-    // and smooth SSG gain scaling attenuates hardware-envelope SSG (bit 4 set).
-    {
-        th04::PmdSynth dcSynth(44100);
+    // Verify box-filter resampler + DC high-pass filter at both 44.1 kHz and 48 kHz.
+    for (int rate : {44100, 48000}) {
+        th04::PmdSynth dcSynth(rate);
         dcSynth.loaded_=true;
         dcSynth.paused_=true; // Freeze sequencer so direct SSG registers stay constant.
         dcSynth.chip_.set_psg_gain(16384, 32768);

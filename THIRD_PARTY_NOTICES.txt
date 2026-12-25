@@ -139,3 +139,13 @@ freely, subject to the following restrictions:
 
   3. This notice may not be removed or altered from any source
      distribution.
+
+================================================================================
+8. YM2608 ADPCM-A Rhythm Table (desktop/ym2608_adpcm_rom.hpp)
+   Source: MAME / libvgm (fmopn_2608rom.h)
+   Copyright (C) Jarek Burczynski, Tatsuyuki Satoh
+   License: GNU General Public License v2.0 or later (GPL-2.0-or-later)
+
+Reconstructed from real YM2608 audio output (internal chip ROM cannot be read)
+and verified bit-accurate against hardware output. Used under GPL-2.0-or-later,
+compatible with this project's GPL-3.0 license.

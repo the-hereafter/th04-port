@@ -46,6 +46,11 @@ public:
     bool is_bgm_loaded() const noexcept;
     int measure() const noexcept; // Zero-based bars; -1 without a playing song.
 
+    // Override the built-in 8 KiB YM2608 ADPCM-A rhythm bank with an external
+    // ROM image (or pass nullptr/0 to fall back to the built-in synthetic kit).
+    bool load_rhythm_rom(const std::uint8_t* data, std::size_t size) noexcept;
+    bool has_rhythm_rom() const noexcept;
+
     // Commit an already validated temporary synth. Swaps leave old allocations
     // in prepared, so the host can destroy them outside the audio mutex.
     void adopt_bgm(PmdSynth& prepared) noexcept;
@@ -185,6 +190,7 @@ private:
     std::uint64_t fade_left_ = 0, fade_total_ = 0;
     double fade_start_ = 1;
     bool board_26_ = false;
+    bool has_rhythm_rom_ = true;
     bool loaded_ = false, paused_ = false, sequencing_ = false, se_rendering_ = false;
 };
 

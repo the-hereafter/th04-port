@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // PMD register sequencing and SSG percussion data adapted from pmd-core.
 #include "pmd_synth.hpp"
+#include "ym2608_adpcm_rom.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -220,7 +221,19 @@ PmdSynth::PmdSynth(int sample_rate) noexcept
         return click * std::exp(-u * 4.0f);
     });
     } catch (...) {}
+
+    // Default to the built-in MAME/libvgm reconstructed 8 KiB YM2608 ADPCM-A rhythm
+    // stream; hosts may override this with an external ym2608_adpcm_rom.bin file.
+    (void)chip_.set_rhythm_rom(kYm2608AdpcmRom, sizeof(kYm2608AdpcmRom));
 }
+
+bool PmdSynth::load_rhythm_rom(const std::uint8_t* data, std::size_t size) noexcept {
+    if (!chip_.set_rhythm_rom(data, size)) { return false; }
+    has_rhythm_rom_ = (data != nullptr && size != 0);
+    return true;
+}
+
+bool PmdSynth::has_rhythm_rom() const noexcept { return has_rhythm_rom_; }
 
 bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string* error, bool board_26) {
     const auto fail = [error](const char* reason) {
@@ -509,6 +522,7 @@ void PmdSynth::adopt_bgm(PmdSynth& prepared) noexcept {
     swap(fade_total_, prepared.fade_total_);
     swap(fade_start_, prepared.fade_start_);
     swap(board_26_, prepared.board_26_);
+    swap(has_rhythm_rom_, prepared.has_rhythm_rom_);
     swap(loaded_, prepared.loaded_);
     swap(paused_, prepared.paused_);
     swap(sequencing_, prepared.sequencing_);
