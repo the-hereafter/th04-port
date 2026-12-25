@@ -468,11 +468,10 @@ void CBossStage6::StepCrosses()
 		if (cross.hp <= 0) continue;
 		cross.x += vector::X(cross.angle, 32);
 		cross.y += vector::Y(cross.angle, 32);
-		// ReC98 th04_main.asm:20796-20806: mark OOB release right after motion,
-		// while still completing player collision and shot damage on this frame.
-		if (cross.x <= -16 * P || cross.x >= (W + 16) * P ||
-		    cross.y <= -16 * P || cross.y >= (H + 16) * P)
-			cross.hp = 0;
+		// ReC98 th04_main.asm:20796-20876: OOB releases the slot unless a player
+		// shot kills it on this same frame (which sets CCF_EXPLODING + reward).
+		const bool oob = cross.x <= -16 * P || cross.x >= (W + 16) * P ||
+		                 cross.y <= -16 * P || cross.y >= (H + 16) * P;
 		const float dx = player.GetCurX() - cross.x, dy = player.GetCurY() - cross.y;
 		m_pStage->m_collisionOverlay.Square(cross.x, cross.y, -12 * P, 12 * P - 1, &cross);
 		// ReC98 th04_main.asm:20815-20823: unconditionally set m_bMiss on overlap.
@@ -486,16 +485,16 @@ void CBossStage6::StepCrosses()
 		m_pStage->AddScore(damage);
 		cross.hit = damage != 0;
 		if (cross.hit) Sound(4);
-		if (cross.hp > 0) {
-			cross.hp -= damage;
-			if (cross.hp <= 0) {
-				Sound(3);
-				m_pStage->AddScore(3000);
-				m_pStage->m_pSparkEffect->AddEffect(cross.x, cross.y, 4 * P, 8, false);
-				m_pStage->m_pItem->AddItem(cross.x, cross.y, ITEM_BIGPOWER, 0, -48);
-				cross.age = 0; // MAIN:20868 resets age before the common increment.
-				cross.deathFrame = 0;
-			}
+		cross.hp -= damage;
+		if (cross.hp <= 0) {
+			Sound(3);
+			m_pStage->AddScore(3000);
+			m_pStage->m_pSparkEffect->AddEffect(cross.x, cross.y, 4 * P, 8, false);
+			m_pStage->m_pItem->AddItem(cross.x, cross.y, ITEM_BIGPOWER, 0, -48);
+			cross.age = 0; // MAIN:20868 resets age before the common increment.
+			cross.deathFrame = 0;
+		} else if (oob) {
+			cross.hp = 0;
 		}
 		++cross.age;
 	}

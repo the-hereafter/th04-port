@@ -33,6 +33,7 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/SparkEffect/SparkEffect.h"
 #include "Game/Stage/Boss/BossCommon.h"
 #include "Game/Stage/Boss/BossStage1.h"
+#include "Game/Stage/MidBoss/MidBossStage4.h"
 #include "Game/Stage/MidBoss/MidBossStage2.h"
 #include "Game/Stage/MidBoss/MidBossStage3.h"
 #include "Game/Stage/Boss/BossStage3.h"
@@ -1900,6 +1901,41 @@ struct PracticeTests {
     boss.Step();
     assert(!real.m_bHomingEnemyExist);
     puts("palette slot zero and final homing target verified");
+    {
+        // L-1: OOB ChaseCross killed by a shot on the same frame still awards +3000 & explosion.
+        boss.Initialize();
+        auto& cross=boss.m_crosses[0];
+        cross={1, 0, 128, -1, -1, -15*16, 100*16, false}; // Moves left by 32 subpx -> -17*16 (OOB)
+        auto& shots=*real.m_pCharaBullet;
+        shots.Initialize();
+        auto* shot=shots.Allocate(-17*16, 100*16, 28, 10);
+        shot->inHitSnapshot=true;
+        const int scoreBefore=real.m_curScore;
+        boss.StepCrosses();
+        assert(cross.deathFrame==0 && cross.age==1 && real.m_curScore==scoreBefore+3010);
+        shots.Initialize();
+        // L-2: Stage 4 MidBoss Attack uses <= Sp(192) for left-side mirror (ReC98 jle).
+        CMidBossStage4 mb4;
+        mb4.m_pStage=&real;
+        mb4.Initialize();
+        mb4.m_curX=192*16;
+        mb4.m_mode=2;
+        mb4.m_curPhaseFrame=24;
+        mb4.Attack();
+        assert(mb4.m_angle==0x36);
+        // L-3: Kurumi ray wall-hit writes BSM_SPEEDUP + delta=1 into shared template/speed_delta.
+        CBossStage2 kurumiRay;
+        kurumiRay.m_pStage=&real;
+        kurumiRay.Initialize();
+        real.m_pEnemyBullet->Initialize();
+        real.m_pEnemyBullet->SetSpecialTurnsMax(9);
+        kurumiRay.m_rays[0]={CBossStage2::SpawnRay::Grow, 100*16, 100*16, -16*16, 100*16, -32, 0};
+        kurumiRay.StepRays();
+        assert(real.m_pEnemyBullet->SharedTemplate().bulletMoveType==EBMT03_SPEED_UP);
+        assert(real.m_pEnemyBullet->m_globalSpecialTurnsMax==1);
+        real.m_pEnemyBullet->Initialize();
+        puts("chasecross OOB kill, midboss4 x==192 jle, and Kurumi ray template verified");
+    }
     puts("real uploaded BFNT alpha retained, CD2 1 OR 2 = 3");
     {
         CBossStage2 kurumi;

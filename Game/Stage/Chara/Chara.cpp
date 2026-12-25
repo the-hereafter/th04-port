@@ -626,11 +626,12 @@ void CChara::StepBomb()
 			if (m_bombScrollFrozen && !stage.m_pBackground->GetCurScrollSpeed())
 				stage.m_pBackground->SetCurScrollSpeed(m_bombScrollSpeed);
 			m_bombScrollFrozen=false;
-			if (m_bombPaletteSaved) memcpy(palette14,m_bombPalette14,3);
-			m_bombPaletteSaved=false;
 		}
+		// ReC98 th04_main.asm:6676-6695 restores Palettes[14] on every frame 176..225.
+		if (m_bombPaletteSaved) memcpy(palette14,m_bombPalette14,3);
 		stage.m_curScrFade=200-2*(frame-176);
 	} else if (frame>=226) {
+		m_bombPaletteSaved=false;
 		stage.m_pCircle->SetPaletteColor(13);
 		stage.m_bInCharaBomb=false;
 		stage.m_curScrFade=100;

@@ -110,8 +110,12 @@ bool CBossStage2::StepRays()
 				auto b = m_pStage->m_pEnemyBullet->SharedTemplate();
 				b.shootOrigX = x;
 				b.shootOrigY = y;
+				b.bulletMoveType = EBMT03_SPEED_UP;
+				b.specialMoveVar = 1;
 				b.fromStageScript = true;
-				// BSM_SPEEDUP is written, but the regular fixed-speed add ignores it.
+				// ReC98 th04_main.asm:18510-18511 writes BSM_SPEEDUP and delta=1 into
+				// the shared template/speed_delta, while regular fixed-speed add ignores them.
+				m_pStage->m_pEnemyBullet->SetSpecialTurnsMax(1);
 				for (int speed : {32, 38, 44}) {
 					b.bulletSpeed = speed;
 					m_pStage->m_pEnemyBullet->Shoot(&b, false, false);
