@@ -180,6 +180,8 @@ private:
     int fm_down_ = 0, ssg_down_ = 0, rhythm_down_ = 0;
     std::uint32_t sequence_seed_ = 0;
     float bgm_volume_ = 1, se_volume_ = 1;
+    float dc_pole_ = 0.9967f;
+    std::array<float, 2> dc_prev_in_{}, dc_prev_out_{};
     std::uint64_t fade_left_ = 0, fade_total_ = 0;
     double fade_start_ = 1;
     bool board_26_ = false;

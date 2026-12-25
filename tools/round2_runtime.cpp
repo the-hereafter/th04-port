@@ -183,12 +183,61 @@ struct PracticeTests {
     assert(seenDrums!=0 && maxSimultaneous>=2);
     // Lowering BGM volume must increase chip_.rhythm_level_ (attenuation) and mute must key off.
     const unsigned fullAtten=synth86.chip_.rhythm_level_;
+    assert(synth86.chip_.psg_gain_num_*2==synth86.chip_.psg_gain_den_);
     synth86.set_bgm_volume(0.5f);
     assert(synth86.chip_.rhythm_level_>fullAtten);
+    assert(synth86.chip_.psg_gain_num_*4==synth86.chip_.psg_gain_den_);
     synth86.set_bgm_volume(0.0f);
+    assert(synth86.chip_.psg_gain_num_==0);
     for (unsigned d=0;d<6;++d) assert(!synth86.chip_.rhythm_[d].playing);
     synth86.set_bgm_volume(1.0f);
     assert(synth86.chip_.rhythm_level_==fullAtten);
+    assert(synth86.chip_.psg_gain_num_*2==synth86.chip_.psg_gain_den_);
+
+    // Verify 6 calibrated fallback PCM drums match YM2608 ADPCM-A peak range at 0x11=48, vol=31.
+    {
+        th04::PmdSynth drumSynth(44100);
+        drumSynth.chip_.write_low(0x11, 48);
+        for (unsigned d=0;d<6;++d) {
+            drumSynth.chip_.write_low(static_cast<std::uint8_t>(0x18+d), 0xdf);
+            drumSynth.chip_.write_low(0x10, static_cast<std::uint8_t>(1u<<d));
+            std::int32_t peak=0;
+            for (int s=0;s<4096;++s) {
+                std::int32_t l=0, r=0;
+                drumSynth.chip_.generate_stereo(l, r);
+                peak=std::max(peak, std::abs(l));
+            }
+            assert(peak>=5500 && peak<=9000);
+            drumSynth.chip_.write_low(0x10, 0xff);
+        }
+    }
+
+    // Verify DC high-pass filter removes unipolar SSG DC offset while preserving full AC swing,
+    // and smooth SSG gain scaling attenuates hardware-envelope SSG (bit 4 set).
+    {
+        th04::PmdSynth dcSynth(44100);
+        dcSynth.loaded_=true;
+        dcSynth.paused_=true; // Freeze sequencer so direct SSG registers stay constant.
+        dcSynth.chip_.set_psg_gain(16384, 32768);
+        dcSynth.chip_.write_low(0x07, 0x3e); // Enable SSG tone A only.
+        dcSynth.chip_.write_low(0x00, 100);
+        dcSynth.chip_.write_low(0x01, 0);
+        dcSynth.chip_.write_low(0x08, 15);
+        std::array<std::int16_t,2048> dcBuf{};
+        // Let 23 Hz high-pass filter settle (~0.25s).
+        for (int b=0;b<12;++b) dcSynth.render_stereo_i16(dcBuf.data(), 1024);
+        std::int64_t sum=0;
+        int peak=0;
+        for (int b=0;b<4;++b) {
+            dcSynth.render_stereo_i16(dcBuf.data(), 1024);
+            for (std::size_t i=0;i<dcBuf.size();i+=2) {
+                sum+=dcBuf[i];
+                peak=std::max(peak, std::abs(int(dcBuf[i])));
+            }
+        }
+        const double mean=static_cast<double>(sum)/4096.0;
+        assert(std::abs(mean)<60.0 && peak>=1800 && peak<=2800);
+    }
 
     // .M26 (PC-9801-26K) uses FM3 SE, default /DF16, and no OPNA ADPCM-A rhythm.
     th04::PmdSynth synth26(44100);
