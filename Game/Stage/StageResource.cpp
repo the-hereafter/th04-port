@@ -718,7 +718,7 @@ void CStageResource::InitImages()
 	LoadPatterns(bmt,256,useBfntPalette);
 
 	m_duelBackdrop={};
-	auto loadBackdropTransparent0=[this](const char* name) -> C2DImage* {
+	auto loadBackdropTransparent0=[this](const char* name,bool trackSlot16) -> C2DImage* {
 		// Emulate PC-98 hardware palette[0] background fill: make palette[0] pixels transparent
 		// so each boss's ClearPlayArea(bgR,bgG,bgB) blends seamlessly behind ST0*BK.CDG / ST04.CDG.
 		const auto file=ReadMember(name);
@@ -731,8 +731,9 @@ void CStageResource::InitImages()
 				auto* out=img->GetDataPointer();
 				const auto* colors=data+16+(layout==1?plane:0);
 				// MAIN:8818-8847 blits CDG indices with the post-dialog
-				// palette. BossStage4 supplies the animated index-zero mask.
-				if (StageIndex()==3) m_duelBackdrop.indices.resize(w*h);
+				// palette. Track indices so RefreshPatternColors() keeps
+				// slot 16 synchronized with DisplayPalette() across all stages.
+				if (trackSlot16) m_duelBackdrop.indices.resize(w*h);
 				// stage5_render can OR stars over the last boss backdrop.
 				if (StageIndex()==4) img->m_planeBits.resize(w*h);
 				for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
@@ -740,10 +741,10 @@ void CStageResource::InitImages()
 					int index=0;
 					for (int p=0;p<4;p++) index|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
 					auto* dst=out+i*4;
-					memcpy(dst,m_palette+index*3,3);
+					for (int c=0;c<3;++c) dst[c]=Palette4To8(m_palette[index*3+c]>>4);
 					dst[3]=index?255:0;
 					if (!img->m_planeBits.empty()) img->m_planeBits[i]=static_cast<unsigned char>(index);
-					if (!m_duelBackdrop.indices.empty()) {
+					if (trackSlot16) {
 						m_duelBackdrop.indices[i]=index ? index : 0xff;
 						if (index) m_duelBackdrop.used|=1u<<index;
 					}
@@ -758,8 +759,8 @@ void CStageResource::InitImages()
 	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true));
 	LoadSpriteBank(Marisa()?"KAO1.CD2":"KAO0.CD2",2,8);
 	LoadBossFaces();
-	m_spriteArray.SetImage(16,loadBackdropTransparent0(StageIndex()==3 && !Marisa()?"ST03BK2.CDG":backdrop));
-	if (StageIndex()==5) m_spriteArray.SetImage(17,loadBackdropTransparent0("ST05BK2.CDG"));
+	m_spriteArray.SetImage(16,loadBackdropTransparent0(StageIndex()==3 && !Marisa()?"ST03BK2.CDG":backdrop,true));
+	if (StageIndex()==5) m_spriteArray.SetImage(17,loadBackdropTransparent0("ST05BK2.CDG",false));
 	// ReC98 th04/main/ems.cpp:64-73: TH04 selects EYE0.CDG..EYE4.CDG by difficulty (Extra -> 4).
 	const int eyeRank=(StageIndex()==6) ? 4 : std::clamp(int(CGame::GVar().m_playDifficulty),0,4);
 	char eyeName[]="EYE0.CDG";
