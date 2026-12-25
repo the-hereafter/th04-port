@@ -96,7 +96,7 @@ namespace th5w { class C2DImage; namespace web {
 void TouchMotion(float& x,float& y,float speed);
 unsigned short ConsumeShortPress(unsigned short live);
 void DiscardShortPress();
-void SetKey(int key,bool down); void ClearKeys(); void SampleKeys(BYTE* scans); void SampleUIKeys();
+void SetKey(int key,bool down); void SuppressKeyUntilRelease(int key); void ClearKeys(); void SampleKeys(BYTE* scans); void SampleUIKeys();
 void BeginUI(); void EndUI(); void InitializeUI(); void ShutdownUI();
 C2DImage* WideText(const wchar_t* text);
 #if defined(_WIN32)

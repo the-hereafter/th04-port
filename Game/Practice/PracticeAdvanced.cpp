@@ -17,6 +17,16 @@ namespace th5w::web { ImFont* LanguageNameFont(); }
 namespace th5w { namespace practice {
 namespace {
 AdvancedOptions options;int fpsDraft=56;bool open=false,retryRequest=false,quickIntro=false;
+struct OptionsMenu {
+ int page=0,focus=0,scroll=0;
+ bool dragging=false,license=false;
+ void Page(int n){
+  page=(n+5)%5;
+  focus=scroll=0;
+  dragging=license=false;
+  Reaction().Reset();
+ }
+} settings;
 const char* settingsFile=TH05_SAVE("thprac-th04.ini");
 const char* const CountdownLabel=th5w::locale::Text(u8"\u9636\u6bb5\u5269\u4f59\u65f6\u95f4/\u6b21\u6570\u663e\u793a");
 const char* const CountdownUnitsLabel=th5w::locale::Text(u8"\u8ba1\u65f6\u5355\u4f4d");
@@ -30,11 +40,18 @@ bool Shift(){const auto& io=ImGui::GetIO();return io.KeysDown[VK_SHIFT]||io.Keys
 }
 AdvancedOptions& Options(){static AdvancedOptions native;return original::DemoActive()||!Available()?native:options;}
 bool AdvancedOpen(){return Available()&&mobile::CapturesAdvanced(open)&&!original::DemoActive();}
-void SetAdvancedOpen(bool value){open=value;
+void SetAdvancedOpen(bool value){const bool wasOpen=open;open=value;
 #if defined(__EMSCRIPTEN__)
  if(mobile::Enabled()){eagler::thprac::mobile::expanded[eagler::thprac::mobile::Advanced]=value;if(value)eagler::thprac::mobile::visible=true;}
 #endif
- if(value)fpsDraft=options.fps;if(!value){Reaction().Reset();SaveAdvancedOptions();}}
+ if(value)fpsDraft=options.fps;if(!value){Reaction().Reset();SaveAdvancedOptions();
+  if(wasOpen){
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+   web::SuppressKeyUntilRelease(VK_ESCAPE);
+   web::SuppressKeyUntilRelease('X');
+#endif
+  }
+ }}
 float GameFPS(){return original::DemoActive()||!Available()?56.f:float(Config::Bound(options.fps,1,6000));}
 unsigned short FilterGameplayInput(unsigned short raw,bool replay){
  if(replay||!Available())return raw;
@@ -99,6 +116,17 @@ void AdvancedKeyEvent(UINT message,WPARAM key,LPARAM data){
  if(message==WM_KILLFOCUS){retryRequest=false;return;}
  if(message!=WM_KEYDOWN||(data&(1L<<30)))return;
  if(key==VK_F12){SetAdvancedOpen(!open);return;}
+ if(key==VK_ESCAPE&&AdvancedOpen()){
+  if(settings.license){
+   settings.license=false;
+#if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
+   web::SuppressKeyUntilRelease(VK_ESCAPE);
+#endif
+  }else{
+   SetAdvancedOpen(false);
+  }
+  return;
+ }
  if(!Available()||open||!CGame::s_pCurGame||CGame::s_pCurGame->m_curSchemeID!=4||CGame::GVar().m_bReplayMode||!Shift()||ImGui::GetIO().WantTextInput)return;
  bool changed=false;
  if(key=='D'){options.disableX=!options.disableX;changed=true;}
@@ -126,17 +154,6 @@ ReactionTest& Reaction(){static ReactionTest test;return test;}
 namespace {
 using namespace panel;
 using locale::Text;
-
-struct OptionsMenu {
- int page=0,focus=0,scroll=0;
- bool dragging=false,license=false;
- void Page(int n){
-  page=(n+5)%5;
-  focus=scroll=0;
-  dragging=license=false;
-  Reaction().Reset();
- }
-} settings;
 
 struct OptionsPage {
  const Panel& box;

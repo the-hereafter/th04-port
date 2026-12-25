@@ -34,6 +34,7 @@ extern "C" void th05_key(int,int);
 #include "Game/Stage/Boss/BossCommon.h"
 #include "Game/Stage/Boss/BossStage1.h"
 #include "Game/Stage/MidBoss/MidBossStage4.h"
+#include "third_party/imgui/imgui.h"
 #include "Game/Stage/MidBoss/MidBossStage2.h"
 #include "Game/Stage/MidBoss/MidBossStage3.h"
 #include "Game/Stage/Boss/BossStage3.h"
@@ -1968,6 +1969,43 @@ struct PracticeTests {
         v.m_bPracticeMode=savedPractice;
         v.m_practiceConfig=savedConfig;
         puts("title seed return increment and practice boss background snapshot verified");
+    }
+    {
+        // F12 Advanced Settings: ESC returns cleanly to normal interface without leaking ESC/X.
+        assert(!practice::AdvancedOpen());
+        th05_key(VK_F12, 1); th05_key(VK_F12, 0);
+        assert(practice::AdvancedOpen());
+        // Pressing ESC while held closes F12 and suppresses ESC until key release.
+        th05_key(VK_ESCAPE, 1);
+        assert(!practice::AdvancedOpen());
+        BYTE scans[256]{};
+        web::SampleKeys(scans);
+        assert(scans[DIK_ESCAPE] == 0);
+        web::SampleUIKeys();
+        if (ImGui::GetCurrentContext()) assert(!ImGui::GetIO().KeysDown[VK_ESCAPE]);
+        // Releasing and pressing ESC again reaches the normal interface as expected.
+        th05_key(VK_ESCAPE, 0);
+        th05_key(VK_ESCAPE, 1);
+        web::SampleKeys(scans);
+        assert(scans[DIK_ESCAPE] != 0);
+        th05_key(VK_ESCAPE, 0);
+        // Fast ESC tap (press + release before tick) still closes F12 without leaking.
+        th05_key(VK_F12, 1); th05_key(VK_F12, 0);
+        assert(practice::AdvancedOpen());
+        th05_key(VK_ESCAPE, 1); th05_key(VK_ESCAPE, 0);
+        assert(!practice::AdvancedOpen());
+        web::SampleKeys(scans);
+        assert(scans[DIK_ESCAPE] == 0);
+        // Closing F12 while X is held suppresses X until release (prevents bomb/menu leak).
+        th05_key(VK_F12, 1); th05_key(VK_F12, 0);
+        assert(practice::AdvancedOpen());
+        th05_key('X', 1);
+        practice::SetAdvancedOpen(false);
+        web::SampleKeys(scans);
+        assert(scans[DIK_X] == 0);
+        assert(web::ConsumeShortPress(0) == 0);
+        th05_key('X', 0);
+        puts("F12 advanced settings ESC return and held cancel-key suppression verified");
     }
     puts("real uploaded BFNT alpha retained, CD2 1 OR 2 = 3");
     {

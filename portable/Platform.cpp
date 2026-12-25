@@ -33,6 +33,7 @@ struct DeferredMusic {
 } deferredMusic;
 #endif
 bool physical[256]{};
+bool suppressed[256]{};
 
 // Keep only edges since the last logic tick. Direction keys are one chord,
 // not a union: two separate taps must never synthesize a diagonal.
@@ -167,8 +168,9 @@ bool CCommonFunctionSystem::GetFileMD5(unsigned char* result,const char* path){
 }
 namespace web {
 void SetKey(int key,bool down){if(key<0||key>=256)return;bool repeated=down&&physical[key];physical[key]=down;
- if(down && !repeated && !replayViewer)pendingPress.press(key);
- if(ImGui::GetCurrentContext())ImGui::GetIO().KeysDown[key]=down;
+ if(!down)suppressed[key]=false;
+ if(down && !repeated && !replayViewer && !suppressed[key] && !practice::AdvancedOpen())pendingPress.press(key);
+ if(ImGui::GetCurrentContext())ImGui::GetIO().KeysDown[key]=down && !suppressed[key];
 #if defined(_WIN32)
  // Read the modifier at key-down, before the next UI sample. Keep physical keys
  // available to the Music Room, which polls F4/F5 separately.
@@ -180,6 +182,12 @@ void SetKey(int key,bool down){if(key<0||key>=256)return;bool repeated=down&&phy
 #endif
  practice::WindowMessage(nullptr,down?WM_KEYDOWN:WM_KEYUP,key,repeated?(1L<<30):0);
 }
+void SuppressKeyUntilRelease(int key){
+ if(key<0||key>=256)return;
+ if(physical[key])suppressed[key]=true;
+ DiscardShortPress();
+ if(ImGui::GetCurrentContext())ImGui::GetIO().KeysDown[key]=false;
+}
 void TouchMotion(float& x,float& y,float speed){x=float(touchX);y=float(touchY);touchX=touchY=0;const float length=sqrtf(x*x+y*y);if(!touchUnlimited&&length>speed){x*=speed/length;y*=speed/length;}}
 void DiscardShortPress(){pendingPress={};}
 unsigned short ConsumeShortPress(unsigned short live){
@@ -187,9 +195,9 @@ unsigned short ConsumeShortPress(unsigned short live){
  DiscardShortPress();
  return result;
 }
-void ClearKeys(){DiscardShortPress();touchX=touchY=0;memset(physical,0,sizeof(physical));practice::WindowMessage(nullptr,WM_KILLFOCUS,0,0);}
+void ClearKeys(){DiscardShortPress();touchX=touchY=0;memset(physical,0,sizeof(physical));memset(suppressed,0,sizeof(suppressed));practice::WindowMessage(nullptr,WM_KILLFOCUS,0,0);}
 namespace {
-void ReadKeys(BYTE* keys){memset(keys,0,256);if(replayViewer)return;for(int i=0;i<256;i++)keys[i]=physical[i]?128:0;
+void ReadKeys(BYTE* keys){memset(keys,0,256);if(replayViewer)return;for(int i=0;i<256;i++)keys[i]=(physical[i]&&!suppressed[i])?128:0;
 #ifdef __EMSCRIPTEN__
  eagler::input::ApplyGamepadVirtualKeys(keys,eagler::input::BrowserGamepadState());
 #endif
