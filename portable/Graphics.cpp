@@ -199,17 +199,34 @@ void FramebufferEffect(const std::function<void()>& draw) {
 }
 void Forget(const void* slot) { if(!samples.empty()) samples.erase(slot); }
 
-Offset Track(const void* slot,float x,float y,bool snapped) {
+static Offset TrackInternal(const void* slot,float x,float y,bool hasPrev,float prevX,float prevY,bool snapped) {
     if(!recording) return {};
     auto& s=samples[slot];
     if(s.frame==frame) return s.delta;
     x/=16; y/=16;
     const float dx=snapped ? x-std::floor(x) : 0;
     const float dy=snapped ? y-std::floor(y) : 0;
-    const bool continuous=s.frame && s.frame+1==frame &&
-        std::abs(x-s.x)<=64 && std::abs(y-s.y)<=64;
-    s={frame,x,y,{dx+(continuous?s.x-x:0),dy+(continuous?s.y-y:0),dx,dy}};
+    float ox=0, oy=0;
+    if(s.frame && s.frame+1==frame) {
+        if(std::abs(x-s.x)<=64 && std::abs(y-s.y)<=64) {
+            ox=s.x-x;
+            oy=s.y-y;
+        }
+    } else if(hasPrev) {
+        prevX/=16; prevY/=16;
+        if(std::abs(x-prevX)<=64 && std::abs(y-prevY)<=64) {
+            ox=prevX-x;
+            oy=prevY-y;
+        }
+    }
+    s={frame,x,y,{dx+ox,dy+oy,dx,dy}};
     return s.delta;
+}
+Offset Track(const void* slot,float x,float y,bool snapped) {
+    return TrackInternal(slot,x,y,false,0,0,snapped);
+}
+Offset TrackFrom(const void* slot,float x,float y,float prevX,float prevY,bool snapped) {
+    return TrackInternal(slot,x,y,true,prevX,prevY,snapped);
 }
 Offset Follow(const void* slot) {
     if(!recording || !slot) return {};

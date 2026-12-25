@@ -338,7 +338,8 @@ void CCharaBullet::DrawBullets()
 		// Attach live rings to their own beam, leaving the original shot path for hit tests.
 		const bool ring=shot.flag==ALIVE && shot.laserSide && m_laserTime>LASER_COOLDOWN;
 		const float x=ring ? m_laserX+shot.laserSide*OPTION_DISTANCE : shot.curX;
-		web::graphics::Motion projectile(&shot,x,shot.curY);
+		const float prevX=ring ? x : shot.lastX;
+		web::graphics::Motion projectile(web::graphics::TrackFrom(&shot,x,shot.curY,prevX,shot.lastY));
 		const float drawX=SnapToPixel(x);
 		const float drawY=SnapToPixel(shot.curY);
 		res.DrawStageObjectImage(res.m_patternArray.GetImagePtr(pat),drawX,drawY);

@@ -88,6 +88,8 @@ void CItem::AddItem(float itemX,float itemY,unsigned char itemType,float velX,fl
 			m_item[i].flag=1;original::ItemSpawned();
 			m_item[i].curX=itemX;
 			m_item[i].curY=itemY;
+			m_item[i].lastX=itemX;
+			m_item[i].lastY=itemY;
 			m_item[i].velX=velX;
 			m_item[i].velY=velY;
 			m_item[i].itemType=itemType;
@@ -110,10 +112,13 @@ void CItem::AddMissItems(float x,float y,int bigPowerIdx,int curPosArea,bool las
 		if (m_item[s].flag!=0) continue;
 		unsigned char itemType = (dropped==bigPowerIdx) ? ITEM_BIGPOWER : (unsigned char)(original::Random() & 1);
 		if (lastLife) itemType = ITEM_FULLPOWER;
+		web::graphics::Forget(&m_item[s]);
 		m_item[s].flag=1;
 		original::ItemSpawned();
 		m_item[s].curX=x;
 		m_item[s].curY=y;
+		m_item[s].lastX=x;
+		m_item[s].lastY=y;
 		m_item[s].velX=velX[curPosArea][dropped];
 		m_item[s].velY=velY[curPosArea][dropped];
 		m_item[s].itemType=itemType;
@@ -217,7 +222,7 @@ void CItem::Draw()
 	for (int i=0;i<ITEM_N_RECORD;i++)
 		// ReC98 th04/main/item/render.asm:15-25, clip before SAR.
 		if (m_item[i].flag==1 && m_item[i].curY>-8*16) {
-			web::graphics::Motion item(&m_item[i],m_item[i].curX,m_item[i].curY);
+			web::graphics::Motion item(web::graphics::TrackFrom(&m_item[i],m_item[i].curX,m_item[i].curY,m_item[i].lastX,m_item[i].lastY));
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_item[i].imgIdx),
 										   SnapToPixel(m_item[i].curX),SnapToPixel(m_item[i].curY));
 		}

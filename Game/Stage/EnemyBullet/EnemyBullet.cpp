@@ -499,6 +499,8 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		m_bullets[freeRecIdx[i]].bornStageAndGrazeFlag=bornStage;
 		m_bullets[freeRecIdx[i]].curX=originalPattern?float(int(shootInfo->shootOrigX)):shootInfo->shootOrigX;
 		m_bullets[freeRecIdx[i]].curY=originalPattern?float(int(shootInfo->shootOrigY)):shootInfo->shootOrigY;
+		m_bullets[freeRecIdx[i]].lastX=m_bullets[freeRecIdx[i]].curX;
+		m_bullets[freeRecIdx[i]].lastY=m_bullets[freeRecIdx[i]].curY;
 		if (bSpecialBullet)
 		{
 			m_bullets[freeRecIdx[i]].origX=m_bullets[freeRecIdx[i]].curX;
@@ -883,6 +885,10 @@ void CEnemyBullet::Draw()
 	// Snap only the submitted sprite, preserving the simulation coordinates.
 	const auto motion = [&](int i) {
 		const auto& b=m_bullets[i];
+		if (b.age>0)
+			return web::graphics::TrackFrom(&b,b.curX,b.curY,b.lastX,b.lastY);
+		if (b.bornStageAndGrazeFlag==0 && b.dieStageAndMoveType!=0)
+			return web::graphics::TrackFrom(&b,b.curX,b.curY,b.curX-b.velX,b.curY-b.velY);
 		return web::graphics::Track(&b,b.curX,b.curY);
 	};
 	// ReC98 th04_main.asm:9729-9802:

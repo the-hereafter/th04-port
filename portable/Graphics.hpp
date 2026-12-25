@@ -30,6 +30,7 @@ void EndTerrain(int left,int bottom,Offset scroll);
 bool MotionPhase(int phase, bool redraw);
 void Forget(const void* slot);
 Offset Track(const void* slot, float x, float y, bool snapped=true);
+Offset TrackFrom(const void* slot, float x, float y, float prevX, float prevY, bool snapped=true);
 Offset Follow(const void* slot);
 class Motion {
     Offset saved;

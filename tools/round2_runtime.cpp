@@ -2360,6 +2360,73 @@ struct PracticeTests {
         assert(pacer.DriverForcedVsyncOff());
         puts("desktop FramePacer: 300 Hz jitter rejection, zero drift, VRR and VSync-off fallback verified");
     }
+    {
+        // Velocity-seeded first-frame tracking (TrackFrom):
+        // 1. No-op when smooth motion recording is disabled.
+        int slotA = 0, slotB = 0;
+        web::graphics::BeginMotion(false);
+        const auto off = web::graphics::TrackFrom(&slotA, 160 * 16.f, 200 * 16.f, 160 * 16.f, 212 * 16.f);
+        assert(off.x0 == 0 && off.y0 == 0 && off.x1 == 0 && off.y1 == 0);
+        web::graphics::EndMotion();
+
+        // 2. Frame 1 seeds from (prevX, prevY) -> (curX, curY) instead of freezing.
+        web::graphics::BeginMotion(true);
+        const auto f1 = web::graphics::TrackFrom(&slotA, 100 * 16.f + 4.f, 200 * 16.f, 100 * 16.f + 4.f, 212 * 16.f);
+        assert(std::abs(f1.x0 - 0.25f) < 1e-4f && std::abs(f1.x1 - 0.25f) < 1e-4f);
+        assert(std::abs(f1.y0 - 12.0f) < 1e-4f && std::abs(f1.y1 - 0.0f) < 1e-4f);
+        // Same-frame lookup returns cached delta.
+        const auto f1dup = web::graphics::TrackFrom(&slotA, 0, 0, 0, 0);
+        assert(f1dup.y0 == f1.y0 && f1dup.x1 == f1.x1);
+        // Huge >64 px jump clamps safely to zero motion (no streak).
+        const auto tele = web::graphics::TrackFrom(&slotB, 300 * 16.f, 300 * 16.f, 100 * 16.f, 100 * 16.f);
+        assert(tele.x0 == 0 && tele.y0 == 0);
+        web::graphics::EndMotion();
+
+        // 3. Frame 2 seamlessly continues from Frame 1's recorded position (not stale prev).
+        web::graphics::BeginMotion(true);
+        const auto f2 = web::graphics::TrackFrom(&slotA, 100 * 16.f + 4.f, 188 * 16.f, 999 * 16.f, 999 * 16.f);
+        assert(std::abs(f2.y0 - 12.0f) < 1e-4f && std::abs(f2.y1 - 0.0f) < 1e-4f);
+        web::graphics::EndMotion();
+
+        // 4. Slot reuse after Forget() never interpolates from old dead bullet; seeds cleanly from new bullet.
+        web::graphics::Forget(&slotA);
+        web::graphics::BeginMotion(true);
+        const auto f3 = web::graphics::TrackFrom(&slotA, 250 * 16.f, 150 * 16.f, 246 * 16.f, 158 * 16.f);
+        assert(std::abs(f3.x0 - (-4.0f)) < 1e-4f && std::abs(f3.y0 - 8.0f) < 1e-4f);
+        web::graphics::EndMotion();
+
+        // 5. Real stage CharaBullet & EnemyBullet first visible draw interpolates smoothly (non-zero delta).
+        auto stage = std::make_unique<CStage>();
+        stage->Initialize();
+        auto* shot = stage->m_pCharaBullet->Allocate(192 * 16.f, 300 * 16.f, 4, 10);
+        assert(shot != nullptr);
+        stage->m_pCharaBullet->Step();
+        web::graphics::BeginMotion(true);
+        stage->m_pCharaBullet->Draw();
+        const auto shotDelta = web::graphics::Follow(shot);
+        assert(std::abs(shotDelta.y0 - 12.0f) < 1e-4f && std::abs(shotDelta.y1) < 1e-4f);
+        web::graphics::EndMotion();
+
+        ENEMY_SHOOT_INFO info{};
+        info.bulletBornType = 0;
+        info.bulletImg = 0; // pellet pool
+        info.bulletSpeed = 96; // 6 px/tick
+        info.shootType = EST00_SINGLE;
+        info.shootOrigX = 192 * 16.f;
+        info.shootOrigY = 120 * 16.f;
+        info.shootAngle = 64; // straight down
+        stage->m_pEnemyBullet->Shoot(&info, false, false);
+        stage->m_pEnemyBullet->Step();
+        assert(stage->m_pEnemyBullet->m_pelletRenderCount == 1);
+        const int pelletIdx = stage->m_pEnemyBullet->m_pelletRenderSlots[0];
+        web::graphics::BeginMotion(true);
+        stage->m_pEnemyBullet->Draw();
+        const auto pelletDelta = web::graphics::Follow(&stage->m_pEnemyBullet->m_bullets[pelletIdx]);
+        assert(pelletDelta.y0 < -4.0f && std::abs(pelletDelta.y1) < 1.0f);
+        web::graphics::EndMotion();
+        web::graphics::BeginMotion(false);
+        puts("smooth motion TrackFrom: first-frame velocity seeding for player shots and enemy bullets verified");
+    }
 
  }
 };

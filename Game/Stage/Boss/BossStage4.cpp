@@ -174,6 +174,7 @@ void CBossStage4::AddOrbs(int count, int angle, int spinFrames)
 	int added = 0;
 	for (auto& orb : m_orbs) {
 		if (orb.active) continue;
+		web::graphics::Forget(&orb);
 		orb = {};
 		orb.active = true;
 		orb.originX = orb.x = m_curX;
