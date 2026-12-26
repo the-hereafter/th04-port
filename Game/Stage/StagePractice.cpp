@@ -103,19 +103,24 @@ void CStage::ApplyPracticeWarp()
 {
 	const auto& game = CGame::GVar();
 	const auto& p = game.m_practiceConfig;
-	if (!game.m_bPracticeMode || !p.mode || !p.warp || ((p.stage == 4 || p.stage == 5) && p.warp == 1))
+	if (!game.m_bPracticeMode || !p.mode || !p.warp)
 		return;
-	const int midFrames[] = {3100, 2600, 1600, 2800, 300000, 300000, 5400};
+	const auto midpoint = practice::StageMidpoint(p.stage);
+	const bool wave = p.warp == 1 && midpoint.wave;
+	// In older recordings this selection fell back to the stage start.
+	if (wave && game.m_bReplayMode && game.m_replay.m_practiceVersion < CReplay::MidpointWaveVersion)
+		return;
 	// ST01.STD spawns Kurumi as its last enemy before the dialogue gate.
 	m_kurumiIntro = p.stage == 1 && p.warp == 2 && (!p.section || (p.HasDialogue() && p.dialogue)) &&
 	                (!game.m_bReplayMode || game.m_replay.m_practiceVersion >= CReplay::KurumiIntroVersion);
 	const int target = m_kurumiIntro ? 6830
-	                   : p.warp == 1 ? midFrames[game.m_playStage]
+	                   : p.warp == 1 ? midpoint.frame
 	                   : p.warp == 3 ? p.frame
 	                                 : 60000;
 	// Do not run combat, collect items, change resources or record fake inputs.
 	// Advance the original background scroll.
-	for (int frame = m_kurumiIntro ? 0 : 1; frame < target; frame++)
+	// Wave starts include the native scroll tick on frame 0.
+	for (int frame = (m_kurumiIntro || wave) ? 0 : 1; frame < target; frame++)
 	{
 		m_curFrame = frame;
 		if (m_pBackground->GetCurScrollSpeed() != 0) m_pBackground->Step();

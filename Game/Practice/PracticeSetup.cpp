@@ -110,12 +110,11 @@ std::vector<Field> Fields(Config& p,int difficulty,std::string& hint){
   choice(Text(u8"\u96be\u5ea6"),regularDifficulty,{DifficultyName(0),DifficultyName(1),DifficultyName(2),DifficultyName(3)});
  if(Available())choice(Text(u8"\u6a21\u5f0f"),p.mode,{Text(u8"\u6b63\u5e38\u6a21\u5f0f"),Text(u8"\u81ea\u5b9a\u4e49\u6a21\u5f0f")});
  if(!p.mode)return rows;
- choice(Text(u8"\u8d77\u59cb\u4f4d\u7f6e"),p.warp,{Text(u8"\u65e0"),Text(u8"\u9053\u4e2d Boss"),Text(u8"\u5173\u5e95 Boss"),Text(u8"\u5e27")});
+ choice(Text(u8"\u8d77\u59cb\u4f4d\u7f6e"),p.warp,{Text(u8"\u65e0"),Text(StageMidpoint(p.stage).name),Text(u8"\u5173\u5e95 Boss"),Text(u8"\u5e27")});
  if(p.warp==1||p.warp==2){
   int count=0;
   auto sections=Sections(p.stage,p.warp,count);
-  if(!count)hint=Text(u8"\u672c\u9762\u65e0\u9053\u4e2d Boss\uff0c\u4ece\u5934\u5f00\u59cb");
-  else {
+  if(count){
    std::vector<const char*> names={Text(u8"\u6b63\u5e38\u5f00\u59cb")};
    for(int i=0;i<count;++i)names.push_back(sections[i].name);
    choice(Text(u8"\u9636\u6bb5"),p.section,std::move(names));

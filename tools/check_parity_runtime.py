@@ -80,16 +80,35 @@ def main():
     cases = [(f'live{s}', ['--stage', s, '--chara', s % 2, '--shot', (s // 2) % 2]) for s in range(7)]
     cases += [('practice1', ['--stage', 0, '--practice', '--warp', 1, '--section', 0]),
               ('practice4', ['--stage', 3, '--practice', '--warp', 1, '--section', 0]),
+              ('practice5', ['--stage', 4, '--practice', '--warp', 1, '--section', 0]),
+              ('practice6', ['--stage', 5, '--practice', '--warp', 1, '--section', 0]),
               ('practiceEx', ['--stage', 6, '--practice', '--warp', 2, '--section', 0])]
     for name, launch in cases:
         replay = out / (name + '.rpy')
         frames = 1800 if name == 'live0' else 900
         recorded = run(name, [*launch, '--save-replay', replay, '--key', '160-850:90', '--key', '500-501:88'], frames)
+        if name in ('practice5', 'practice6'):
+            first = recorded[1]
+            assert first['frame'] == (4500 if name == 'practice5' else 3700), name
+            assert first['mb'] == first['boss'] == -1, name
+            assert first['ring_p'] == (3 if name == 'practice5' else 1), (name, 'first wave did not spawn')
         data = replay.read_bytes()
         assert b'TST4' in data
         stage = int(launch[1])
         played = run(name + '_play', ['--replay-file', replay, '--replay-stage', stage], frames)
         assert recorded == played, (name, 'record/playback trace mismatch')
+        if name.startswith('practice'):
+            version_pos = data.index(b'TPC5') + 4
+            version, = struct.unpack_from('<I', data, version_pos)
+            if name in ('practice5', 'practice6'):
+                assert version == 6, name
+                # The same menu selection in v5 always started at frame 0.
+                legacy = out / (name + '_v5.rpy')
+                legacy.write_bytes(data[:version_pos] + struct.pack('<I', 5) + data[version_pos + 4:])
+                prior = run(name + '_v5', ['--replay-file', legacy, '--replay-stage', stage], 180)
+                assert prior[1]['frame'] == 0, name
+            else:
+                assert version == 5, name
         # Reverse-filled 256-byte ring, item-cycle IRand, 96 spark-angle IRands.
         seed = struct.unpack_from('<I', data, 312 + stage * 4)[0]
         ring = bytearray(256)
