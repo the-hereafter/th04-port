@@ -1,3 +1,7 @@
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#include <GL/gl.h>
+#endif
 #include "desktop_host.hpp"
 #include "display_viewport.hpp"
 #include "frame_pacer.hpp"
@@ -350,8 +354,13 @@ bool CreateWindowAndGL(const char* title, int width, int height) {
     else if(g_win_rect[2]>0) win_flags |= SDL_WINDOW_HIDDEN;
     g_window = SDL_CreateWindow(
         title ? title : "Touhou 04: Lotus Land Story (th04-port)",
+#ifdef TH04_MOTION_AUDIT
+        g_smoke_mode && std::getenv("TH04_AUDIT_SCREEN") ? 1280 : win_w,
+        g_smoke_mode && std::getenv("TH04_AUDIT_SCREEN") ? 800 : win_h,
+#else
         win_w,
         win_h,
+#endif
         win_flags
     );
     if (!g_window) {
@@ -905,6 +914,18 @@ int run_desktop(const RunOptions& opt) {
     FrameDump frames;
     if(!opt.dump_frames.empty()&&!frames.open(opt.dump_frames))return 1;
     const bool dump_frames=frames.enabled();
+#ifdef TH04_MOTION_AUDIT
+    const char* screen=g_smoke_mode ? std::getenv("TH04_AUDIT_SCREEN") : nullptr;
+    int first=0,last=0;
+    if(screen && (std::sscanf(screen,"%d-%d",&first,&last)!=2 || first<0 || last<first ||
+                  last-first>120 || dump_frames || opt.watch || !opt.smoke_render_all ||
+                  !std::getenv("TH04_AUDIT_MODE") || !std::getenv("TH04_AUDIT_PHASE") ||
+                  std::strcmp(std::getenv("TH04_AUDIT_PHASE"),"0")!=0)) return 1;
+    if (g_smoke_mode && (dump_frames || screen) && !th5w::motion_audit::Configure()) {
+        std::cerr << "Invalid motion audit settings or motion.csv already exists.\n";
+        return 1;
+    }
+#endif
     const int dump_segment=!opt.replay_trace.empty()?opt.segment:opt.demo?opt.demo:1;
     if(!opt.dump_trace.empty()&&!th04_dump_trace(opt.dump_trace.u8string().c_str()))return 1;
     if (!th05_initialize()) {
@@ -971,6 +992,26 @@ int run_desktop(const RunOptions& opt) {
                 if (c.frame == f) { want_capture = true; break; }
             }
             th05_tick((dump_frames || want_capture || opt.smoke_render_all) ? 1 : 0);
+#ifdef TH04_MOTION_AUDIT
+            // Capture the actual output grid, including redraws between ticks.
+            if(screen) {
+                const int frame=th04_current_stage_frame();
+                if(frame>=first && frame<=last) {
+                    int w,h;
+                    th04_desktop::GetDrawableSize(&w,&h);
+                    if(w!=1280 || h!=800) return 1;
+                    for(int p=0;p<256;p+=64) {
+                        if(p) th05_motion(p/256.,1);
+                        th05_present();
+                        std::vector<uint8_t> rgb(size_t(w)*h*3);
+                        glReadPixels(0,0,w,h,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
+                        if(glGetError()!=GL_NO_ERROR) return 1;
+                        std::ofstream out("display-"+std::to_string(frame)+"-"+std::to_string(p)+".rgb",std::ios::binary);
+                        if(!out.write(reinterpret_cast<const char*>(rgb.data()),rgb.size())) return 1;
+                    }
+                }
+            }
+#endif
             if(dump_frames&&!frames.completed_stage_body(dump_segment)){th05_shutdown();return 1;}
             if (opt.smoke_trace) {
                 char buf[256]{};

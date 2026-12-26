@@ -1,4 +1,7 @@
 #include <cstdlib>
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include ".\stage.h"
 #include "../Game.h"
 #include "../../portable/GameText.hpp"
@@ -1031,6 +1034,9 @@ void CStage::Draw()
 	glClear(GL_COLOR_BUFFER_BIT);
 
 	m_pStageRes->RefreshPatternColors();
+#ifdef TH04_MOTION_AUDIT
+	motion_audit::Stage(CGame::GVar().m_playStage, m_curFrame, m_playAreaUpperLeftX, m_playAreaUpperLeftY);
+#endif
 	TH04_STAGE_AUDIT(BeginDraw);
 	if (m_pBoss==NULL)
 	{
@@ -1077,7 +1083,9 @@ void CStage::Draw()
 	m_pItem->Draw();
 	m_pPopupNumber->Draw();
 	TH04_STAGE_AUDIT(EnemyBullets);
+	web::graphics::BeginProjectileLayer();
 	m_pEnemyBullet->Draw();
+	web::graphics::EndProjectileLayer();
 	m_pCircle->Draw();
 	if (!BrowserDialogue() && !m_bContinueScr && !m_pSummary->m_bRunning && !m_bQuit &&
 	    (!m_pBoss || m_pBoss->GetCurPhase() != 0xff))

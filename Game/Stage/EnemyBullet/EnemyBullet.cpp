@@ -1,6 +1,9 @@
 #ifdef TH04_DETAIL_AUDIT
 #include "../DetailAudit.h"
 #endif
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include <stdio.h>
 #include ".\enemybullet.h"
 #include "../Stage.h"
@@ -885,11 +888,9 @@ void CEnemyBullet::Draw()
 	// Snap only the submitted sprite, preserving the simulation coordinates.
 	const auto motion = [&](int i) {
 		const auto& b=m_bullets[i];
-		if (b.age>0)
-			return web::graphics::TrackFrom(&b,b.curX,b.curY,b.lastX,b.lastY);
-		if (b.bornStageAndGrazeFlag==0 && b.dieStageAndMoveType!=0)
-			return web::graphics::TrackFrom(&b,b.curX,b.curY,b.curX-b.velX,b.curY-b.velY);
-		return web::graphics::Track(&b,b.curX,b.curY);
+		// A boss can fire after Step(). Shoot() sets last = cur until the
+		// first actual move, so even an untracked shot starts at the muzzle.
+		return web::graphics::TrackFrom(&b,b.curX,b.curY,b.lastX,b.lastY);
 	};
 	// ReC98 th04_main.asm:9729-9802:
 	// - Reverse slot order (high -> low).
@@ -918,6 +919,11 @@ void CEnemyBullet::Draw()
 		}
 		else
 		{
+#ifdef TH04_MOTION_AUDIT
+			motion_audit::Identity identity(i, &m_bullets[i], m_bullets[i].imgIdx);
+			if (!identity.visible) continue;
+			motion_audit::Record("enemy", i, &m_bullets[i], m_bullets[i].imgIdx, m_bullets[i].curX, m_bullets[i].curY);
+#endif
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bullets[i].imgIdx),
 										   SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY));
 		}
@@ -948,8 +954,14 @@ void CEnemyBullet::Draw()
 	else
 	{
 		// ReC98 th04_main.asm:9803-9813 & pellet_r.asm:18-25,111-116:
-		// The smooth pass composites the native shadow inside one round silhouette.
-		const bool round=m_pelletRenderCount && CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
+		// Keep the original opaque mask and separate shadow even between ticks.
+		// The radial filter is only available as an offline comparison control.
+#ifdef TH04_MOTION_AUDIT
+		const bool round=motion_audit::LegacyPellets() && m_pelletRenderCount &&
+			CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
+#else
+		constexpr bool round=false;
+#endif
 		auto& res=*m_pStage->m_pStageRes;
 		m_dotBulletShadowColor[0]=res.DisplayColorF(9,0);
 		m_dotBulletShadowColor[1]=res.DisplayColorF(9,1);
@@ -960,7 +972,13 @@ void CEnemyBullet::Draw()
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
-			web::graphics::Motion bullet(motion(i));
+			auto delta=motion(i);
+#ifdef TH04_MOTION_AUDIT
+			motion_audit::Identity identity(i, &m_bullets[i], -1);
+			if (!identity.visible) continue;
+			delta=motion_audit::Pellet(i, &m_bullets[i], m_bullets[i].curX, m_bullets[i].curY, delta);
+#endif
+			web::graphics::Motion bullet(delta);
 			res.DrawStageObjectImageColorScaled(mask,SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY),
 				pr,pg,pb);
 		}
@@ -968,6 +986,10 @@ void CEnemyBullet::Draw()
 		else for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
+#ifdef TH04_MOTION_AUDIT
+			motion_audit::Identity identity(i, &m_bullets[i], -1);
+			if (!identity.visible) continue;
+#endif
 			web::graphics::Motion bullet(motion(i));
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,SnapToPixel(m_bullets[i].curX),
 													  SnapToPixel(m_bullets[i].curY),m_dotBulletShadowColor[0],

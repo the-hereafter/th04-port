@@ -22,6 +22,10 @@ namespace th5w::web::graphics {
 struct Offset { float x0=0, y0=0, x1=0, y1=0; };
 void BeginMotion(bool enabled);
 void EndMotion();
+void BeginProjectileLayer();
+void EndProjectileLayer();
+// Two ticks per clockwise quarter turn. Negative tick ends this sprite run.
+void OrbRotation(int tick);
 void ScrollingSprite(int rows,GLuint lower=0);
 void PelletShadow(const float* rgb);
 void FramebufferEffect(const std::function<void()>& draw);
@@ -42,7 +46,7 @@ public:
 
 bool Initialize();
 void BeginFrame();void Present();void Flush();
-GLuint MakeSpriteAtlas(const GLuint*,int);void SpriteAtlasEnabled(bool);
+GLuint MakeSpriteAtlas(const GLuint*,int,bool padEdges);void SpriteAtlasEnabled(bool);
 void Clear(GLbitfield);void Scissor(GLint,GLint,GLsizei,GLsizei);
 void Begin(GLenum);void End();void Vertex(float,float,float=0);void TexCoord(float,float);
 void Color(float,float,float,float=1);void MatrixMode(GLenum);void PushMatrix();void PopMatrix();

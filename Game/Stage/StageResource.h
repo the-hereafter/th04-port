@@ -111,7 +111,8 @@ public:
 
 private:
 	GLuint m_bombToneTexture=0;
-	GLuint m_planeOrTexture=0;
+	// Yuuka and her clone can each flash two halves in a single recorded tick.
+	std::array<GLuint,4> m_planeOrTextures{};
 	std::vector<unsigned char> m_bombTonePixels;
 	std::vector<unsigned char> m_planeOrPixels;
 	C2DImage* m_emptyImage=nullptr;
@@ -156,7 +157,7 @@ public:
 	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawDialogueFace(C2DImage* image,int x,int y);
 	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask,
-		const unsigned char* backdropIndices=nullptr);
+		const unsigned char* backdropIndices=nullptr, unsigned flashSlot=0);
 	void ClearPlayArea(float colorR,float colorG,float colorB);
 	void DrawCircle(float gameCoordX,float gameCoordY,float radius,
 					float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);

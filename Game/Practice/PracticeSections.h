@@ -2,6 +2,14 @@
 #include "../Stage/Boss/BossHealth.h"
 #include "../../portable/Localization.hpp"
 namespace th5w { namespace practice {
+// Stage 5 and 6 use actual enemy-table spawns in place of a midboss.
+struct Midpoint { const char* name; int frame; bool wave; };
+inline Midpoint StageMidpoint(int stage){
+ if(stage==4)return {u8"\u6ce2\u7eb9\u9635",4500,true}; // ST04.STD, type 5
+ if(stage==5)return {u8"\u94c1\u76ae\u5996\u7cbe",3700,true}; // ST05.STD, type 9
+ constexpr int midboss[]={3100,2600,1600,2800,0,0,5400};
+ return {u8"\u9053\u4e2d Boss",stage>=0&&stage<=6?midboss[stage]:0,false};
+}
 struct Section {int phase,variant,startHP,endHP,rageCount,continuous;const char* name;};
 inline const Section* Sections(int stage,int warp,int& count){
  // TH04 Boss phases & HP gates (verified against BossStage1..6 & BossStageEx)

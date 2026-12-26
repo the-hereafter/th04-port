@@ -1,3 +1,6 @@
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include "../Game/Game.h"
 #include "../Game/Stage/Stage.h"
 #include "../Game/Stage/Chara/Chara.h"
@@ -144,6 +147,9 @@ std::unique_ptr<th5w::CGame> game;bool failed=false;uint64_t ticks=0,renderVersi
 void DrawLogicalFrame() {
     using namespace th5w;
     const auto* stage=game->m_curSchemeID==4 ? static_cast<CStage*>(game->m_pCurScheme) : nullptr;
+#ifdef TH04_MOTION_AUDIT
+    motion_audit::DrawScope audit(CGame::GVar().m_options.smoothMotion);
+#endif
     web::graphics::BeginMotion(stage && !lastStep && CGame::GVar().m_options.smoothMotion &&
         !practice::AdvancedOpen() && stage->MotionAllowed());
     game->m_pCurScheme->Draw();

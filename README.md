@@ -56,7 +56,7 @@ The About screen has a keyboard shortcut hinted at by the Stage 3 theme. It unlo
 ### Practice a phase
 
 1. Choose **Practice**. Use up/down to select a stage and left/right to change difficulty. Extra has a fixed difficulty; switching back restores your selection.
-2. Start at the beginning of a stage or jump to a midboss or boss phase. Adjust lives, bombs, power and Dream before starting. Dream ranges from 0 to 7 and defaults to 0.
+2. Start at the beginning of a stage or jump to a midboss or boss phase. Stages 5 and 6 have no midboss, so the shortcuts jump to the first ripple waves and the first armored fairy respectively. Adjust lives, bombs, power and Dream before starting. Dream ranges from 0 to 7 and defaults to 0.
 3. The boss gauge shows phase boundaries and a countdown. Press `Tab` for inputs, timing and HP details, including individual bars for Marisa’s orbs in stage 4 and Yuuka’s crosses in stage 6.
 
 In Practice, **MISS counts hits**, even if a deathbomb saves the life. A successful deathbomb does not trigger automatic retry. Kurumi’s pre-dialogue shot follows the original difficulty and timing rules.

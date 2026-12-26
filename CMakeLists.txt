@@ -75,6 +75,12 @@ list(APPEND FILTERED_ENGINE_SOURCES
 )
 
 add_library(th04_engine STATIC ${FILTERED_ENGINE_SOURCES})
+option(TH04_MOTION_AUDIT "Enable offline smooth motion experiments in desktop frame dumps" OFF)
+if(TH04_MOTION_AUDIT)
+    target_sources(th04_engine PRIVATE tools/smooth/motion_audit.cpp)
+    target_include_directories(th04_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/tools/smooth")
+    target_compile_definitions(th04_engine PUBLIC TH04_MOTION_AUDIT=1)
+endif()
 option(TH04_DETAIL_AUDIT "Instrument desktop rendering for the offline retail audit" OFF)
 if(TH04_DETAIL_AUDIT)
     target_compile_definitions(th04_engine PRIVATE TH04_DETAIL_AUDIT=1)
