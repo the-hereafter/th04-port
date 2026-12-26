@@ -24,6 +24,8 @@ void BeginMotion(bool enabled);
 void EndMotion();
 void BeginProjectileLayer();
 void EndProjectileLayer();
+// Two ticks per clockwise quarter turn. Negative tick ends this sprite run.
+void OrbRotation(int tick);
 void ScrollingSprite(int rows,GLuint lower=0);
 void PelletShadow(const float* rgb);
 void FramebufferEffect(const std::function<void()>& draw);

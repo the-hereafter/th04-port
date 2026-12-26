@@ -156,6 +156,7 @@ struct State{
  int auditColor=0;
 #endif
  std::array<float,4> pelletShadow{};
+ bool spinning=false;
  int spriteRows=0;
  GLuint lower=0;
  bool textured=false,stipple=false,blend=false,depth=false,scissor=false;GLenum src=GL_ONE,dst=GL_ZERO,env=GL_MODULATE,polygon=GL_FILL;GLuint texture=0;std::array<GLboolean,4> mask{1,1,1,1};std::array<GLint,4> clip{0,0,640,480};};
@@ -191,6 +192,8 @@ static GLint gridUniform;
 static void ResolveNative();
 static void PresentForeground(int x,int y,int width,int height);
 static int phase=256;
+static int orbTick=-1;
+void OrbRotation(int tick) { orbTick=recording ? tick : -1; }
 static Offset offset;
 struct Sample { unsigned frame=0; float x=0,y=0; Offset delta; };
 static std::unordered_map<const void*,Sample> samples;
@@ -287,6 +290,7 @@ bool Initialize(){
  precision mediump int;
  #endif
  attribute vec4 position, color, motion;
+ attribute vec3 rotor;
  attribute vec2 texcoord;
  uniform mat4 transform;
  uniform int phase;
@@ -307,6 +311,14 @@ bool Initialize(){
     } else if(!terrainLayer && spriteRows==0 && pelletShadow.a==0.) shift=floor(shift+.5);
     gl_Position.xy+=shift*vec2(1./320.,-1./240.);
     if(outputGrid.z>0.) gl_Position.y*=1.2;
+    if(rotor.x!=0.) {
+       // motion interpolates from tick n-1 to n. The current cel is exact
+       // on even ticks. Rotate the quad, never blend two transparent cels.
+       float a=-(float(phase)/256.+rotor.z)*.7853981633974483;
+       float c=cos(a), s=sin(a);
+       vec2 p=rotor.xy;
+       gl_Position.xy+=(mat2(c,s,-s,c)*p-p)*vec2(1./320.,1./240.);
+    }
     uv=texcoord; tint=color;
  })";
  const char* fs=
@@ -389,7 +401,7 @@ bool Initialize(){
 #endif
  ;
  GLuint a=Shader(GL_VERTEX_SHADER,vs),b=Shader(GL_FRAGMENT_SHADER,fs);program=glCreateProgram();glAttachShader(program,a);glAttachShader(program,b);
- glBindAttribLocation(program,0,"position");glBindAttribLocation(program,1,"texcoord");glBindAttribLocation(program,2,"color");glBindAttribLocation(program,3,"motion");glLinkProgram(program);glDeleteShader(a);glDeleteShader(b);GLint ok=0;glGetProgramiv(program,GL_LINK_STATUS,&ok);if(!ok){char error[2048]{};glGetProgramInfoLog(program,sizeof(error),nullptr,error);
+ glBindAttribLocation(program,0,"position");glBindAttribLocation(program,1,"texcoord");glBindAttribLocation(program,2,"color");glBindAttribLocation(program,3,"motion");glBindAttribLocation(program,4,"rotor");glLinkProgram(program);glDeleteShader(a);glDeleteShader(b);GLint ok=0;glGetProgramiv(program,GL_LINK_STATUS,&ok);if(!ok){char error[2048]{};glGetProgramInfoLog(program,sizeof(error),nullptr,error);
 #ifndef __EMSCRIPTEN__
  th04_desktop::ReportError(error[0]?error:"OpenGL shader program link failed");
 #endif
@@ -468,6 +480,17 @@ void End(){
  else triangles=vertices;
  if(mode==GL_LINE_LOOP){triangles.clear();for(size_t i=0;i<vertices.size();i++){triangles.push_back(vertices[i]);triangles.push_back(vertices[(i+1)%vertices.size()]);}mode=GL_LINES;}
  State drawState=state;const Texture* region=nullptr;int atlasSize=1;
+ drawState.spinning=orbTick>=0;
+ if(drawState.spinning) {
+    // These 32x32 quads have no tint. Reuse the color lanes for corner
+    // offsets and tick parity so the whole atlas run remains one batch.
+    moving=true;
+    for(auto& p:triangles) {
+       p.r=p.u>0 ? 16.f : -16.f;
+       p.g=p.v>0 ? 16.f : -16.f;
+       p.b=(orbTick&1) ? 0.f : -1.f;
+    }
+ }
 #ifdef TH04_MOTION_AUDIT
  drawState.auditColor=motion_audit::Color();
  if(BatchSize() && drawState.auditColor!=batchState.auditColor) Flush();
@@ -489,7 +512,7 @@ void End(){
  }
  if(spriteAtlases&&state.textured){auto found=textures.find(state.texture);if(found!=textures.end()&&found->second.atlas&&std::all_of(triangles.begin(),triangles.end(),[](const VertexData& p){return p.u>=0&&p.u<=1&&p.v>=0&&p.v<=1;})){region=&found->second;drawState.texture=region->atlas;atlasSize=textures.at(region->atlas).width;}}
  const auto texture=[](const State& value){return value.textured&&value.texture?value.texture:white;};
- const bool matches=texture(drawState)==texture(batchState)&&drawState.stipple==batchState.stipple&&drawState.blend==batchState.blend&&drawState.depth==batchState.depth&&drawState.scissor==batchState.scissor&&drawState.src==batchState.src&&drawState.dst==batchState.dst&&drawState.env==batchState.env&&drawState.textured==batchState.textured&&drawState.mask==batchState.mask&&(!drawState.scissor||drawState.clip==batchState.clip)&&mode==batchMode;
+ const bool matches=drawState.spinning==batchState.spinning&&texture(drawState)==texture(batchState)&&drawState.stipple==batchState.stipple&&drawState.blend==batchState.blend&&drawState.depth==batchState.depth&&drawState.scissor==batchState.scissor&&drawState.src==batchState.src&&drawState.dst==batchState.dst&&drawState.env==batchState.env&&drawState.textured==batchState.textured&&drawState.mask==batchState.mask&&(!drawState.scissor||drawState.clip==batchState.clip)&&mode==batchMode;
  const bool animated=recording || std::any_of(triangles.begin(),triangles.end(),[](const AnimatedVertex& v){
     const auto& d=v.motion;
     return d.x0 || d.y0 || d.x1 || d.y1;
@@ -521,7 +544,12 @@ static void Submit(const State& batchState,GLenum batchMode,GLsizei count,bool a
  for(int n=0;n<3;n++)glEnableVertexAttribArray(n);
  glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,stride,nullptr);
  glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,stride,(void*)(4*sizeof(float)));
- glVertexAttribPointer(2,4,GL_FLOAT,GL_FALSE,stride,(void*)(6*sizeof(float)));
+ if(batchState.spinning) {
+    glDisableVertexAttribArray(2);
+    glVertexAttrib4f(2,1,1,1,1);
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4,3,GL_FLOAT,GL_FALSE,stride,(void*)(6*sizeof(float)));
+ } else glVertexAttribPointer(2,4,GL_FLOAT,GL_FALSE,stride,(void*)(6*sizeof(float)));
  if(animated){
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3,4,GL_FLOAT,GL_FALSE,stride,(void*)sizeof(VertexData));
@@ -533,7 +561,12 @@ static void Submit(const State& batchState,GLenum batchMode,GLsizei count,bool a
  batchState.blend?glEnable(GL_BLEND):glDisable(GL_BLEND);batchState.depth?glEnable(GL_DEPTH_TEST):glDisable(GL_DEPTH_TEST);batchState.scissor?glEnable(GL_SCISSOR_TEST):glDisable(GL_SCISSOR_TEST);glBlendFunc(batchState.src,batchState.dst);glColorMask(batchState.mask[0],batchState.mask[1],batchState.mask[2],batchState.mask[3]);
  if(batchState.scissor)glScissor(batchState.clip[0],batchState.clip[1],batchState.clip[2],batchState.clip[3]);
  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,batchState.lower ? batchState.lower : maskTexture);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,batchState.textured&&batchState.texture?batchState.texture:white);
- glDrawArrays(batchMode,0,count);++drawCalls;submitted+=count;glBindTexture(GL_TEXTURE_2D,state.texture);
+ glDrawArrays(batchMode,0,count);
+ if(batchState.spinning) {
+    glDisableVertexAttribArray(4);
+    glVertexAttrib4f(4,0,0,0,1);
+ }
+ ++drawCalls;submitted+=count;glBindTexture(GL_TEXTURE_2D,state.texture);
 }
 void Flush(){
  const GLsizei count=GLsizei(BatchSize());

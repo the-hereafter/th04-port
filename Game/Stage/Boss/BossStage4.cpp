@@ -1111,8 +1111,14 @@ void CBossStage4::DrawBoss()
 				pattern = motion_audit::OrbPattern(pattern);
 				motion_audit::Record("orb", i, &orb, pattern, orb.x, orb.y);
 #endif
+				// Patterns 140-143 and 144-147 are exact clockwise quarter turns.
+#ifdef TH04_MOTION_AUDIT
+				if (!motion_audit::LegacyPellets())
+#endif
+					web::graphics::OrbRotation(frame+i);
 				DrawPattern(pattern, snap(orb.x), snap(orb.y));
 			}
+			web::graphics::OrbRotation(-1);
 		} else {
 			const auto* c = res.m_palette + 9 * 3;
 			const Bit *first = nullptr, *previous = nullptr;
