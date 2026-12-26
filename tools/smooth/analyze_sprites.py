@@ -312,6 +312,8 @@ def analyze_sprite_group(name, pattern_ids, cels, clear_color, palette):
         diff = compare_cels(cels[i], cels[j], clear_color, palette, lum_table)
         diff["from_pattern"] = pattern_ids[i]
         diff["to_pattern"] = pattern_ids[j]
+        a, b = per_frame[i]["lum_center"], per_frame[j]["lum_center"]
+        diff["lum_step_px"] = round(math.dist(a, b), 4) if a is not None and b is not None else None
         direct_adjacent.append(diff)
 
     # Rotation tests around the shared sprite center.
@@ -510,7 +512,7 @@ def print_summary(report):
             f"union={g['group_mask_union_px']}px inter={g['group_mask_inter_px']}px iou={g['group_mask_iou']} ==="
         )
         print(
-            f"  center shifts: mask={g['mask_center_shift']['max_pair_dist_px']}px "
+            f"  max pairwise shifts: mask={g['mask_center_shift']['max_pair_dist_px']}px "
             f"lum={g['lum_center_shift']['max_pair_dist_px']}px "
             f"dark={g['dark_center_shift']['max_pair_dist_px']}px "
             f"bright={g['bright_center_shift']['max_pair_dist_px']}px"
@@ -525,7 +527,7 @@ def print_summary(report):
         for adj in g["direct_adjacent"]:
             print(
                 f"  direct {adj['from_pattern']}->{adj['to_pattern']}: "
-                f"mask_xor={adj['mask_xor_px']} idx_diff={adj['index_diff_px']} "
+                f"lum_step={adj['lum_step_px']}px mask_xor={adj['mask_xor_px']} idx_diff={adj['index_diff_px']} "
                 f"rgb_diff={adj['rgb_diff_px']} dark_xor={adj['dark_xor_px']} lum_mae={adj['lum_mae_on_union']}"
             )
         for tname, tres in g["rotation_tests"].items():

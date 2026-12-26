@@ -785,8 +785,9 @@ def main():
                 print(
                     f"  {idx:2d}. stg={w['stage']} f={w['frame_start']}..{w['frame_end']} ({w['active_frames']}f) "
                     f"{w['pool']}/{w['family']} [{w['category']}] ev={w['pair_events']} "
-                    f"ds={w['mean_ds_px']} d={w['mean_d_long_px']} lat={w['mean_d_lat_px']} "
-                    f"c/s={w['min_cross_over_same']} R56={r56} R240={r240} | {w['reason']}"
+                    f"mean(ds,d,lat)=({w['mean_ds_px']},{w['mean_d_long_px']},{w['mean_d_lat_px']}) "
+                    f"min_c/s={w['min_cross_over_same']} peak_f={w['peak_frame']} "
+                    f"peak(ds,d)=({pk['ds']},{pk['d_long']}) R56={r56} R240={r240} | {w['reason']}"
                 )
             if "multiphase" in report:
                 mp = report["multiphase"]

@@ -69,6 +69,9 @@ class AnalyzeSpritesTest(unittest.TestCase):
         cels = [np.rot90(c0, -k) for k in range(4)]
 
         g = asp.analyze_sprite_group("pure_rot", [140, 141, 142, 143], cels, 0, pal)
+        for adj in g["direct_adjacent"]:
+            self.assertAlmostEqual(adj["lum_step_px"] * np.sqrt(2),
+                                   g["lum_center_shift"]["max_pair_dist_px"], delta=0.001)
         self.assertEqual(g["group_mask_iou"], 1.0)
         self.assertEqual(g["mask_center_shift"]["max_pair_dist_px"], 0.0)
         self.assertEqual(g["rotation_tests"]["cw"]["total_same_center_index_diff"], 0)
