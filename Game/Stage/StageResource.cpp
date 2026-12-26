@@ -103,7 +103,7 @@ CStageResource::~CStageResource(void)
 #endif
 	SAFE_DELETE(m_pStageStd);
 	if (m_bombToneTexture) glDeleteTextures(1,&m_bombToneTexture);
-	if (m_planeOrTexture) glDeleteTextures(1,&m_planeOrTexture);
+	for (auto& texture : m_planeOrTextures) if (texture) glDeleteTextures(1,&texture);
 
 	SAFE_DESTROY(m_pImgDotBullet);
 	SAFE_DESTROY(m_pImgDotBulletShadow);
@@ -1246,7 +1246,7 @@ void CStageResource::DrawDialogueFace(C2DImage* image,int x,int y)
 		0x0f);
 }
 void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,
-	unsigned char planeOrMask,const unsigned char* backdropIndices)
+	unsigned char planeOrMask,const unsigned char* backdropIndices,unsigned flashSlot)
 {
 	// ReC98 libs/master.lib/super_put_1plane.asm:54-91 (PLANE_PUT | GC_BI):
 	// ORs the selected PC-98 bitplanes onto underlying VRAM pixels wherever the sprite is opaque.
@@ -1312,10 +1312,13 @@ void CStageResource::DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoor
 			dp[3]=255;
 		}
 	}
-	if (!m_planeOrTexture) glGenTextures(1,&m_planeOrTexture);
+	// The recorded draws keep texture names, not copies of the texels.
+	// A second upload to the same name would cancel all intermediate redraws.
+	auto& flashTexture=m_planeOrTextures.at(CGame::GVar().m_options.smoothMotion ? flashSlot : 0);
+	if (!flashTexture) glGenTextures(1,&flashTexture);
 	glPushAttrib(GL_ALL_ATTRIB_BITS);
 	glEnable(GL_TEXTURE_2D);
-	glBindTexture(GL_TEXTURE_2D,m_planeOrTexture);
+	glBindTexture(GL_TEXTURE_2D,flashTexture);
 	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,rw,rh,0,GL_RGBA,GL_UNSIGNED_BYTE,m_planeOrPixels.data());
 	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -1362,6 +1365,6 @@ void th5w::CStageResource::RefreshSpriteAtlas(){
  for(auto* images:{&m_patternArray,&m_spriteArray})for(int i=0;i<images->NImage();i++)if(auto* image=images->GetImagePtr(i))sprites.push_back(image->GetTexID());
  sprites.push_back(m_pImgDotBullet->GetTexID());sprites.push_back(m_pImgDotBulletShadow->GetTexID());
  for(auto* image:m_pImgSpark)sprites.push_back(image->GetTexID());for(auto* image:m_pImgNumber)sprites.push_back(image->GetTexID());
- m_spriteAtlas=web::graphics::MakeSpriteAtlas(sprites.data(),int(sprites.size()));
+ m_spriteAtlas=web::graphics::MakeSpriteAtlas(sprites.data(),int(sprites.size()),CGame::GVar().m_options.smoothMotion);
 }
 #endif

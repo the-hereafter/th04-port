@@ -1788,7 +1788,60 @@ struct PracticeTests {
     std::vector<unsigned char> backdrop(384*368,2);
     res.DrawStageObjectImagePlaneOR(img,80*16,90*16,9,backdrop.data());
     pixel(real.m_playAreaUpperLeftX+80,real.m_playAreaUpperLeftY+90,255,255);
+    {
+        // Each half of each Yuuka keeps its own image until the last redraw.
+        auto& smooth=CGame::GVar().m_options.smoothMotion;
+        const bool saved=smooth;
+        smooth=true;
+        web::graphics::BeginFrame();
+        web::graphics::MotionPhase(0,false);
+        web::graphics::BeginMotion(true);
+        glClear(GL_COLOR_BUFFER_BIT);
+        res.m_palette[6]=255;
+        for(unsigned part=0;part<4;++part) {
+            web::graphics::Motion path(web::graphics::Offset{0,0,2,0});
+            res.DrawStageObjectImagePlaneOR(img,(40+part*48)*16,90*16,
+                                            part%2 ? 1 : 2,nullptr,part);
+        }
+        web::graphics::Flush();
+        web::graphics::EndMotion();
+        for(int phase : {64,128,192,256}) {
+            assert(web::graphics::MotionPhase(phase,true));
+            for(int part=0;part<4;++part)
+                pixel(real.m_playAreaUpperLeftX+40+part*48,real.m_playAreaUpperLeftY+90,
+                      part%2 ? 0 : 255,part%2 ? 255 : 0);
+        }
+        web::graphics::BeginMotion(false);
+        web::graphics::EndMotion();
+        smooth=saved;
+        res.m_palette[6]=0;
+        puts("smooth: two-part boss and clone flashes preserve intermediate frames");
+    }
     img->Destroy();
+    {
+        // A nearest sample exactly on the upper UV bound must see the last
+        // texel of this sprite, including corners, never the next sprite.
+        GLuint ids[2];
+        glGenTextures(2,ids);
+        const unsigned char cell[]={11,0,0,255,22,0,0,255,33,0,0,255,44,0,0,255};
+        for(auto id:ids) {
+            glBindTexture(GL_TEXTURE_2D,id);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,cell);
+        }
+        const GLuint page=web::graphics::MakeSpriteAtlas(ids,2,true);
+        glBindTexture(GL_TEXTURE_2D,page);
+        GLint size=0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&size);
+        assert(size>=8);
+        std::vector<unsigned char> rgba(size_t(size)*size*4);
+        glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+        for(int y=0;y<4;++y) for(int x=0;x<8;++x)
+            assert(rgba[(y*size+x)*4]==cell[((y/2)*2+(x%4)/2)*4]);
+        glBindTexture(GL_TEXTURE_2D,0);
+        glDeleteTextures(1,&page);
+        glDeleteTextures(2,ids);
+        puts("smooth: atlas edge and corner samples stay within each sprite");
+    }
     {
         // A shorter archive script must still show the whole translation at
         // the input wait, including while the other speaker starts talking.

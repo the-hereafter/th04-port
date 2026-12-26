@@ -908,13 +908,13 @@ void CBossStage6::DrawBoss()
 	web::graphics::Motion body(this,m_curX,m_curY);
 	if (m_orb) th04boss::PutPattern(res, 182 + sf % 16 / 4, SnapToPixel(m_curX) + 8 * P, SnapToPixel(m_curY) - 8 * P);
 	if (m_curImage) {
-		const auto draw = [&](float x, float y, bool flash) {
+		const auto draw = [&](float x, float y, bool flash, unsigned base) {
 			for (int i = 0; i < 2; ++i) {
 				const float left = x + (i ? 32 : -16) * P, top = y - 32 * P;
 				if (!flash || CGame::GVar().m_options.reduceFlashes)
 					th04boss::PutPattern(res, m_curImage + i, left, top, flash);
 				else if (auto* img = res.m_patternArray.LoadedImage(m_curImage + i))
-					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02);
+					res.DrawStageObjectImagePlaneOR(img, left + (img->m_width / 2 - 32) * P, top + (img->m_height / 2 - 16) * P, 0x02, nullptr, base+i);
 			}
 		};
 		// ReC98 th04_main.asm:8208: consume hit state and flip parity on render.
@@ -923,7 +923,7 @@ void CBossStage6::DrawBoss()
 			m_hitParity = !m_hitParity;
 			m_bHitThisFrame = false;
 		}
-		draw(SnapToPixel(m_curX), SnapToPixel(m_curY), mainFlash);
+		draw(SnapToPixel(m_curX), SnapToPixel(m_curY), mainFlash, 0);
 		if (m_clone == 2) {
 			const bool cloneFlash = m_cloneHit && !m_cloneHitParity;
 			if (m_cloneHit) {
@@ -931,7 +931,7 @@ void CBossStage6::DrawBoss()
 				m_cloneHit = false;
 			}
 			web::graphics::Motion clone(&m_cloneX,m_cloneX,m_cloneY);
-			draw(SnapToPixel(m_cloneX), SnapToPixel(m_cloneY), cloneFlash);
+			draw(SnapToPixel(m_cloneX), SnapToPixel(m_cloneY), cloneFlash, 2);
 		}
 	}
 	// MAIN:loc_11D86 draws both explosion rings before the thick lasers.
