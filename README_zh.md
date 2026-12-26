@@ -4,7 +4,7 @@
 
 《東方幻想郷 〜 Lotus Land Story》（TH04）的 Windows 和浏览器移植版。
 
-**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-7bbbe73/th04-port-win64-7bbbe73.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-7bbbe73/th04-port-web-7bbbe73.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-7bbbe73)
+**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-win64-f5d7c68.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-web-f5d7c68.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-f5d7c68)
 
 [PC-98 自动对照工具与其他旧作适配说明](tools/README.md) · [自动构建下载](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
 

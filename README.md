@@ -4,7 +4,7 @@ English | [简体中文](README_zh.md)
 
 A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web browsers.
 
-**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-7bbbe73/th04-port-win64-7bbbe73.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-7bbbe73/th04-port-web-7bbbe73.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-7bbbe73)
+**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-win64-f5d7c68.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-web-f5d7c68.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-f5d7c68)
 
 [PC-98 comparison tools and adaptation guide](tools/README.md#english) · [Automated builds](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
 
