@@ -4,7 +4,7 @@
 
 《東方幻想郷 〜 Lotus Land Story》（TH04）的 Windows 和浏览器移植版。
 
-**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-win64-f5d7c68.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-web-f5d7c68.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-f5d7c68)
+**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-9dd3e96/th04-port-win64-9dd3e96.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-f5d7c68/th04-port-web-f5d7c68.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-9dd3e96)
 
 [PC-98 自动对照工具与其他旧作适配说明](tools/README.md) · [自动构建下载](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
 
@@ -14,7 +14,7 @@
 
 [Classic 分支](https://github.com/the-hereafter/th04-port/tree/classic)参照 [ReC98](https://github.com/nmlgc/ReC98) 中 TH04 的反汇编和重建源码，尽量还原 PC-98 原版的游戏逻辑和画面。Classic 的移植代码经过两轮重构，可供后续开发参考。Classic 不含下文介绍的多语言选项和 Windows 快照存档功能。
 
-**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-b56ad20/th04-port-win64-b56ad20.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-b56ad20/th04-port-web-b56ad20.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-b56ad20)
+**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-67f6345/th04-port-win64-67f6345.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-b56ad20/th04-port-web-b56ad20.zip) · [版本说明和校验值](https://github.com/the-hereafter/th04-port/releases/tag/win64-67f6345)
 
 ## 运行
 
