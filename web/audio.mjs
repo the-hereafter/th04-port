@@ -37,9 +37,9 @@ export async function createAudio() {
             };
             node.connect(analyser).connect(context.destination);
         });
-        function transfer(bytes, bank) {
+        function transfer(bytes, bank, board26 = false) {
             if (!bank) { generation++; bar = 0; }
-            node.port.postMessage({ bytes, bank, generation }, [bytes.buffer]);
+            node.port.postMessage({ bytes, bank, generation, board26 }, [bytes.buffer]);
         }
         // Keep PMD running silently for staff-roll measure cues and the separate SE voices.
         const gain = context.createGain();
@@ -95,12 +95,12 @@ export async function createAudio() {
             context, analyser, akyuAvailable,
             get albumTrack(){return recording ? album : 0;},
             bank(bytes, kind = 1) { transfer(bytes, kind); },
-            song(bytes,number=0,level=1) {
+            song(bytes,number=0,level=1,board26=false) {
                 stopRecording();
                 album=number;
                 volume=level;
                 playing=false;
-                transfer(bytes, false);
+                transfer(bytes, false, board26);
                 setGain();
                 if (album) loadRecording(album);
             },

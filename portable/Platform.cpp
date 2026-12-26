@@ -150,9 +150,9 @@ bool CPMDPlayer::LoadPMDData(unsigned char* data,int size,const char* stem){
  return EM_ASM_INT({
   const audio=Module['eaglerAudio'];
   if(!audio)return 0;
-  audio.song(HEAPU8.slice($0,$0+$1),$2,$3);
+  audio.song(HEAPU8.slice($0,$0+$1),$2,$3,!!$4);
   return 1;
- },data,size,album,gain)!=0;
+ },data,size,album,gain,int(CGame::GVar().m_bgmMode==1))!=0;
 #else
  return th04_desktop::LoadPmdSong(data,size,album,gain,CGame::GVar().m_bgmMode==1);
 #endif
