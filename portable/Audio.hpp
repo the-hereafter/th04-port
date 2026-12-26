@@ -32,14 +32,14 @@ public:
 #ifdef __EMSCRIPTEN__
   EM_ASM({Module.eaglerAudio?.focus(false);});
 #else
-  web::MusicAction(2);
+  th04_desktop::SetAudioFocused(false);
 #endif
  }
  static void OnActivate(){
 #ifdef __EMSCRIPTEN__
   EM_ASM({Module.eaglerAudio?.focus(true);});
 #else
-  web::MusicAction(3);
+  th04_desktop::SetAudioFocused(true);
 #endif
  }
  static void SetPlayThreadPriority(int){}
