@@ -105,11 +105,14 @@ void CStage::ApplyPracticeWarp()
 	const auto& p = game.m_practiceConfig;
 	if (!game.m_bPracticeMode || !p.mode || !p.warp)
 		return;
-	const auto midpoint = practice::StageMidpoint(p.stage);
+	auto midpoint = practice::StageMidpoint(p.stage);
 	const bool wave = p.warp == 1 && midpoint.wave;
 	// In older recordings this selection fell back to the stage start.
 	if (wave && game.m_bReplayMode && game.m_replay.m_practiceVersion < CReplay::MidpointWaveVersion)
 		return;
+	// v6 recorded the gear wave (ST05.STD type 9) under the same menu entry.
+	if (wave && p.stage == 5 && game.m_bReplayMode && game.m_replay.m_practiceVersion == CReplay::MidpointWaveVersion)
+		midpoint.frame = 3700;
 	// ST01.STD spawns Kurumi as its last enemy before the dialogue gate.
 	m_kurumiIntro = p.stage == 1 && p.warp == 2 && (!p.section || (p.HasDialogue() && p.dialogue)) &&
 	                (!game.m_bReplayMode || game.m_replay.m_practiceVersion >= CReplay::KurumiIntroVersion);

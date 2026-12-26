@@ -37,10 +37,10 @@ def check(exe, assets):
 
         def toggle_states():
             args = ['--key', '20-23:90']
-            for index, key in enumerate([38, 38, 38, 90, 40, 40, 40, 40, 40, 39, 88]):
+            for index, key in enumerate([38, 38, 38, 90, 40, 40, 40, 40, 40, 40, 39, 88]):
                 tick = 395 + index * 10
                 args += ['--key', f'{tick}-{tick+2}:{key}']
-            run(516, *args)
+            run(526, *args)
 
         def original_keys():
             for key in range(112, 119):
@@ -50,14 +50,14 @@ def check(exe, assets):
 
         original_keys()
         toggle_states()
-        assert cfg.read_bytes()[-1] == 1
+        assert cfg.read_bytes()[-2] == 1  # shortPress follows quickStates
         toggle_states()
-        assert cfg.read_bytes()[-1] == 0
+        assert cfg.read_bytes()[-2] == 0
         # Old saves ended with the About unlock flag.
-        cfg.write_bytes(cfg.read_bytes()[:-1])
+        cfg.write_bytes(cfg.read_bytes()[:-2])
         original_keys()
         toggle_states()
-        assert cfg.read_bytes()[-1] == 1
+        assert cfg.read_bytes()[-2] == 1
         print('PASS default, disabled and legacy keys, option persistence')
 
         # The key event captures the last completed frame and does not advance on load.
@@ -140,6 +140,12 @@ def check(exe, assets):
         run(2450, *finish)
         assert scores.read_bytes() == data
         print('PASS restored score persisted, clear flags unchanged, assisted score excluded')
+
+        fairy = run(450, '--stage', '5', '--practice', '--warp', '1', '--seed', '147',
+                    '--key', '330-331:113')
+        assert fairy[0]['frame'] == 1400 and slot0.read_bytes().startswith(b'TH04QS2\0')
+        same(fairy[-120:], run(122, *other, '--key', '1-2:115'))
+        print('PASS stage 6 red fairy quick state')
 
         for stage in range(7):
             # Exercise each boss, practice start, invincibility and an in-flight bomb.

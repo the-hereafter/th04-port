@@ -42,7 +42,8 @@ public:
  unsigned int m_combatRevision;
  static constexpr unsigned int KurumiIntroVersion=5;
  static constexpr unsigned int MidpointWaveVersion=6;
- static constexpr unsigned int CurrentPracticeVersion=MidpointWaveVersion;
+ static constexpr unsigned int RedFairyVersion=7;
+ static constexpr unsigned int CurrentPracticeVersion=RedFairyVersion;
  unsigned int m_practiceVersion;
  practice::Config m_practiceConfig;
 

@@ -89,9 +89,9 @@ def main():
         recorded = run(name, [*launch, '--save-replay', replay, '--key', '160-850:90', '--key', '500-501:88'], frames)
         if name in ('practice5', 'practice6'):
             first = recorded[1]
-            assert first['frame'] == (4500 if name == 'practice5' else 3700), name
+            assert first['frame'] == (4500 if name == 'practice5' else 1400), name
             assert first['mb'] == first['boss'] == -1, name
-            assert first['ring_p'] == (3 if name == 'practice5' else 1), (name, 'first wave did not spawn')
+            assert first['ring_p'] == (3 if name == 'practice5' else 2), (name, 'first wave did not spawn')
         data = replay.read_bytes()
         assert b'TST4' in data
         stage = int(launch[1])
@@ -101,7 +101,12 @@ def main():
             version_pos = data.index(b'TPC5') + 4
             version, = struct.unpack_from('<I', data, version_pos)
             if name in ('practice5', 'practice6'):
-                assert version == 6, name
+                assert version == (6 if name == 'practice5' else 7), name
+                if name == 'practice6':
+                    gear = out / 'practice6_v6.rpy'
+                    gear.write_bytes(data[:version_pos] + struct.pack('<I', 6) + data[version_pos + 4:])
+                    previous = run('practice6_v6', ['--replay-file', gear, '--replay-stage', stage], 180)
+                    assert previous[1]['frame'] == 3700 and previous[1]['ring_p'] == 1
                 # The same menu selection in v5 always started at frame 0.
                 legacy = out / (name + '_v5.rpy')
                 legacy.write_bytes(data[:version_pos] + struct.pack('<I', 5) + data[version_pos + 4:])

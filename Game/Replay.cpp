@@ -279,10 +279,11 @@ bool CReplay::SaveFile(const char *fileName)
 			FAIL_CLOSE_RETURN(fwrite(m_keyState[i].data(),2,nkey,fp)!=nkey)
 		}
  if(m_practiceConfig.mode){
-  // Only the two new wave starts need a newer reader. Keep ordinary runs
-  // playable on v5 clients and retain the version of older recordings.
-  const bool wave=m_practiceConfig.warp==1&&practice::StageMidpoint(m_practiceConfig.stage).wave;
-  const unsigned int version=(!wave&&m_practiceVersion==MidpointWaveVersion)?KurumiIntroVersion:m_practiceVersion;
+  // Only the corrected stage 6 start needs v7. Do not reinterpret older recordings.
+  const auto& p=m_practiceConfig;
+  const bool wave=p.warp==1&&practice::StageMidpoint(p.stage).wave;
+  const unsigned int required=!wave ? KurumiIntroVersion : p.stage==5 ? RedFairyVersion : MidpointWaveVersion;
+  const unsigned int version=(std::min)(m_practiceVersion,required);
   const unsigned int size=sizeof(practice::Config);
   FAIL_CLOSE_RETURN(fwrite("TPC5",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)

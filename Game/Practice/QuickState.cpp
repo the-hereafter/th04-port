@@ -94,7 +94,9 @@ bool Valid(const Header& h) {
     const auto& g=CGame::GVar();
     const auto& c=h.carry;
     const auto pos=[](float x){return std::isfinite(x) && std::abs(x)<1000000;};
-    return !memcmp(h.magic,"TH04QS1",8) && h.gameVersion==g.m_gameVersion && !memcmp(h.mod,g.m_modMD5,16)
+    const bool knownFormat = !memcmp(h.magic,"TH04QS1",8) ||
+        (!memcmp(h.magic,"TH04QS2",8) && h.setup.mode && h.stage==5 && h.setup.warp==1);
+    return knownFormat && h.gameVersion==g.m_gameVersion && !memcmp(h.mod,g.m_modMD5,16)
         && h.stage>=0 && h.stage<=6 && h.difficulty>=0 && h.difficulty<=4
         && (h.stage==6)==(h.difficulty==4) && unsigned(h.character)<=1 && unsigned(h.shot)<=1
         && unsigned(h.practiceMode)<=1 && unsigned(h.turbo)<=1
@@ -131,6 +133,9 @@ void RestoreReplayHeader(const Header& h,CReplay& r) {
     const int i=h.stage;
     r.m_playChara=h.character; r.m_playShotType=h.shot; r.m_playDifficulty=h.difficulty;
     r.m_bPracticeMode=h.practiceMode; r.m_turboMode=h.turbo; r.m_practiceConfig=h.setup;
+    // Snapshots replay their input prefix. QS1 used the old stage 6 gear start.
+    if(h.setup.mode && i==5 && h.setup.warp==1 && !memcmp(h.magic,"TH04QS1",8))
+        r.m_practiceVersion=CReplay::MidpointWaveVersion;
     r.m_nInitLife=h.initLives; r.m_nInitBomb=h.initBombs;
     r.m_stageFlag[i]=1; r.m_randSeed[i]=h.seed; r.m_stageCarry[i]=h.carry;
     r.m_nCurLife[i]=h.lives; r.m_nCurBomb[i]=h.bombs; r.m_curPower[i]=h.power;
@@ -213,6 +218,8 @@ bool QuickState::Save(CStage& s) {
     memcpy(h.mod,g.m_modMD5,16);
     h.stage=i; h.difficulty=r.m_playDifficulty; h.character=r.m_playChara; h.shot=r.m_playShotType;
     h.practiceMode=r.m_bPracticeMode; h.turbo=r.m_turboMode; h.setup=r.m_practiceConfig;
+    if(h.setup.mode && i==5 && h.setup.warp==1 && r.m_practiceVersion>=CReplay::RedFairyVersion)
+        memcpy(h.magic,"TH04QS2",8);
     h.initLives=r.m_nInitLife; h.initBombs=r.m_nInitBomb;
     h.seed=r.m_randSeed[i]; h.carry=r.m_stageCarry[i]; h.lives=r.m_nCurLife[i]; h.bombs=r.m_nCurBomb[i];
     h.power=r.m_curPower[i]; h.overflow=r.m_powerOverflowLevel[i]; h.dream=r.m_curDream[i];
