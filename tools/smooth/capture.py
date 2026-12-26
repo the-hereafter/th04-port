@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zmbv_reader import T4FRReader, T4FRWriter
 
 MODES = ('round', 'round-grid', 'pixel-grid')
-EXPERIMENTS = MODES + ('shot28', 'shot29', 'orb-fixed')
+EXPERIMENTS = MODES + ('shot28', 'shot29', 'orb-fixed', 'identity', 'neutral', 'single')
 
 
 def save_trace(src, dest):
@@ -42,7 +42,8 @@ def capture(args, mode, phase):
         else:
             cmd.extend(['--replay-file', args.replay, '--replay-stage', str(args.stage - 1)])
         subprocess.run(cmd, cwd=work, check=True, env=dict(os.environ,
-                       TH04_AUDIT_MODE=mode, TH04_AUDIT_PHASE=str(phase)))
+                       TH04_AUDIT_MODE=mode, TH04_AUDIT_PHASE=str(phase),
+                       TH04_AUDIT_TARGET=':'.join(map(str, args.target or []))))
         if not (work / 'motion.csv').is_file():
             raise RuntimeError('Use a desktop binary built with -DTH04_MOTION_AUDIT=ON')
         digest = save_trace(work / 'trace.jsonl', target / 'slow_frames.csv')
@@ -80,7 +81,15 @@ def main():
     p.add_argument('--phases', nargs='+', type=int, default=[128])
     p.add_argument('--modes', nargs='+', choices=EXPERIMENTS, default=MODES)
     p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--target', nargs=3, metavar=('POOL', 'SLOT', 'GENERATION'))
     args = p.parse_args()
+    if bool(args.target) != bool({'single', 'identity', 'neutral'} & set(args.modes)):
+        p.error('Use --target with identity, neutral or single')
+    if args.target:
+        pool, slot, gen = args.target
+        if pool not in ('enemy', 'pellet') or not slot.isdecimal() or not gen.isdecimal() or not int(gen):
+            p.error('Expected --target pellet|enemy SLOT GENERATION')
+        args.target = [pool, int(slot), int(gen)]
     if bool(args.replay) != bool(args.stage):
         p.error('Use --stage with --replay only')
     if not 0 <= args.first <= args.last or args.ticks <= 0 or not all(0 <= n <= 256 for n in args.phases):
@@ -94,7 +103,7 @@ def main():
                     exe_sha256=hashlib.sha256(args.exe.read_bytes()).hexdigest(),
                     demo=args.demo, stage=4 if args.orb_section else args.stage, orb_section=args.orb_section,
                     first=args.first, last=args.last,
-                    ticks=args.ticks, phases=args.phases, modes=args.modes)
+                    ticks=args.ticks, phases=args.phases, modes=args.modes, target=args.target)
     hashes = {capture(args, mode, phase) for phase in args.phases for mode in args.modes}
     if len(hashes) != 1:
         raise RuntimeError('Logic trace mismatch across captures')

@@ -9,7 +9,10 @@
 
 namespace th5w::motion_audit {
 namespace {
-enum class Mode { Off, Round, RoundGrid, PixelGrid, ShotA, ShotB, Orb };
+enum class Mode { Off, Round, RoundGrid, PixelGrid, ShotA, ShotB, Orb, Single, Neutral, Identity };
+int color, targetSlot;
+bool targetPellet;
+unsigned targetGeneration;
 Mode mode = Mode::Off;
 int phase = 256;
 int stage = -1, frame = -1, originX, originY;
@@ -44,7 +47,21 @@ bool Configure() {
     else if (!std::strcmp(name,"shot28")) mode = Mode::ShotA;
     else if (!std::strcmp(name,"shot29")) mode = Mode::ShotB;
     else if (!std::strcmp(name,"orb-fixed")) mode = Mode::Orb;
+    else if (!std::strcmp(name,"single")) mode = Mode::Single;
+    else if (!std::strcmp(name,"neutral")) mode = Mode::Neutral;
+    else if (!std::strcmp(name,"identity")) mode = Mode::Identity;
     else return false;
+    if (mode == Mode::Single || mode == Mode::Neutral || mode == Mode::Identity) {
+        const char* target = std::getenv("TH04_AUDIT_TARGET");
+        if (!target) return false;
+        targetPellet = !std::strncmp(target,"pellet:",7);
+        if (!targetPellet && std::strncmp(target,"enemy:",6)) return false;
+        const char* end = target + std::strlen(target);
+        auto slot = std::from_chars(target + (targetPellet ? 7 : 6),end,targetSlot);
+        if (slot.ec != std::errc{} || slot.ptr == end || *slot.ptr != ':' || targetSlot < 0) return false;
+        auto gen = std::from_chars(slot.ptr + 1,end,targetGeneration);
+        if (gen.ec != std::errc{} || gen.ptr != end || !targetGeneration) return false;
+    }
     const auto* value = std::getenv("TH04_AUDIT_PHASE");
     if (!value) return false;
     const auto* end = value + std::strlen(value);
@@ -77,6 +94,21 @@ int ShotPattern(int pattern) {
 int OrbPattern(int pattern) {
     return mode == Mode::Orb ? (pattern & ~3) : pattern;
 }
+
+Identity::Identity(int slot, const void* object, int pattern) : saved(color) {
+    if (mode != Mode::Single && mode != Mode::Neutral && mode != Mode::Identity) return;
+    if (targetPellet ? pattern != -1 : (pattern < 76 || pattern >= 92)) return;
+    const auto id = generations.at(object);
+    if (mode == Mode::Single) {
+        visible = targetSlot == slot && targetGeneration == id;
+    } else {
+        const unsigned hash = id * 2654435761u + unsigned(slot) * 2246822519u;
+        const bool focus = targetSlot == slot && targetGeneration == id;
+        color = mode == Mode::Neutral ? 1 : (focus ? 2 : 3 + (hash >> 31));
+    }
+}
+Identity::~Identity() { color = saved; }
+int Color() { return color; }
 
 void Spawn(const void* object) {
     if (Enabled()) generations[object] = ++nextId;

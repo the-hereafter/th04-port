@@ -26,7 +26,7 @@ python -B tools/smooth/review.py build/lab/sample --first 3830 --count 32
 | round-grid | 固定相位插值后取整 | 同一圆形软边与阴影 |
 | pixel-grid | 与 round-grid 相同 | 原像素贴图及独立阴影 |
 
-三组均保留原有平滑适用条件。采集器只在绘制时临时开启选项。场景自身禁止平滑时不强行插值。脚本默认跑三组，单独采样可用 `--modes round`。比较程序需要三组齐全，分别比较前两列和后两列。检查数量、身份、图案、逻辑位置、非目标物体提交中心及目标区域外像素。启用全屏震动或后处理时，提交中心与最终图像可能有偏移，应单独检查。报告像素数是模式差异总量，不是错误像素或重影率。
+三组均保留原有平滑适用条件。采集器只在绘制时临时开启选项。场景自身禁止平滑时不强行插值。脚本默认跑三组，单独采样可用 `--modes round`。compare_pellets.py 需要三组齐全，分别比较前两列和后两列。检查数量、身份、图案、逻辑位置、非目标物体提交中心及目标区域外像素。启用全屏震动或后处理时，提交中心与最终图像可能有偏移，应单独检查。报告像素数是模式差异总量，不是错误像素或重影率。
 
 ## 数据契约
 
@@ -35,3 +35,24 @@ python -B tools/smooth/review.py build/lab/sample --first 3830 --count 32
 - 使用 (stage, pool, slot, generation) 追踪对象。generation 在 Forget 清理旧样本时更新，不暴露内存地址。相同调用顺序的独立采集才可直接按生成号配对。图案 pattern 为当前贴图索引，普通米弹固定为 -1。
 - x、y 是游戏区中的当前坐标，单位为游戏像素。draw_x、draw_y 由提交位置、相位和插值偏移按渲染公式算出，原点是 640×400 帧左上角，常规游戏区左上为 (32,16)。它们不代表最终像素的亮度中心或面板扫描位置。
 - frames.t4fr 为无损 RGB，沿用 tools/zmbv_reader.py。review.py 输出纯本地 HTML，左右键逐帧，点击同步放大。不要用翻页速度评估帧间隔。
+
+## 动画与身份对照
+
+只使用上面的诊断构建。--orb-section 会从四面魔理沙自机的 Boss 练习进入，关卡计数从中途开始，--ticks 与逻辑帧号不等价。以下命令假定已设置 $exe、$assets、$replay 三个变量，分别指向诊断程序、独立资料目录和本机六关录像。
+
+```powershell
+python -B tools/smooth/capture.py --exe $exe --assets $assets --orb-section 3 --ticks 700 --first 12850 --last 13506 --modes round orb-fixed --out build/sample-orb3
+python -B tools/smooth/capture.py --exe $exe --assets $assets --orb-section 5 --ticks 700 --first 12850 --last 13506 --modes round orb-fixed --out build/sample-orb5
+python -B tools/smooth/capture.py --exe $exe --assets $assets --replay $replay --stage 4 --ticks 1100 --first 800 --last 850 --modes round shot28 shot29 --out build/sample-shot
+python -B tools/smooth/capture.py --exe $exe --assets $assets --replay $replay --stage 6 --ticks 3250 --first 2880 --last 2970 --modes round neutral identity single --target enemy 1800 6416 --out build/sample-fast
+python -B tools/smooth/capture.py --exe $exe --assets $assets --demo 1 --ticks 4150 --first 3835 --last 3900 --modes round neutral identity single --target pellet 121 9279 --out build/sample-dense
+python -B tools/smooth/check_variants.py build/sample-fast
+```
+
+对每个输出目录分别运行 check_variants.py。它会核对目标数量、绘制顺序、槽位和生成号、位置和目标区域外的像素。固定图案不改变自机符以外的射击类型，阴阳玉分别保留原本的两组颜色。identity 和 neutral 使用相同的近似 Rec.601 亮度和原透明度，目标显示为红色，同族其他对象为青色或黄色。single 仅隐藏同族内其余对象，仍执行其更新和运动追踪。enemy 只包含图案 76–91，pellet 只包含普通米弹。
+
+槽位和生成号仅对同一输入及起播条件有效。更换录像或代码后，先以 round 采一组，运行 `python -B tools/smooth/analyze_columns.py <motion.csv> --summary --out <report.json>`，从 top_windows 的 peak_pair 选择目标。窗口平均速度、间距与峰值弹对的速度、间距要分开看。R 是匀速假设下的近似量。静态截图不能证明视觉混叠的实际强度。
+
+`python -B tools/smooth/analyze_sprites.py <本机原版主档案> --summary` 可检查掩码、亮度中心与旋转关系。lum_step_px 是相邻图案的亮度中心位移，max_pair_dist_px 是任意两张图案之间的最大距离。两者都不表示碰撞位置发生移动。
+
+本地只读脚本测试用 `python -B -m unittest discover -s tools/smooth`。普通构建不得启用 TH04_MOTION_AUDIT。

@@ -147,7 +147,13 @@ struct VertexData { float x,y,z,w,u,v,r,g,b,a; };
 struct AnimatedVertex : VertexData { Offset motion; };
 struct Texture{int width=0,height=0;std::vector<unsigned char> rgba;GLuint atlas=0;int x=0,y=0;bool page=false;};
 static bool spriteAtlases=true;
+#ifdef TH04_MOTION_AUDIT
+static GLint auditUniform;
+#endif
 struct State{
+#ifdef TH04_MOTION_AUDIT
+ int auditColor=0;
+#endif
  std::array<float,4> pelletShadow{};
  int spriteRows=0;
  GLuint lower=0;
@@ -280,6 +286,9 @@ bool Initialize(){
 #else
  "#version 120\n"
 #endif
+#ifdef TH04_MOTION_AUDIT
+ "#define main originalFragment\n"
+#endif
  R"(
  uniform sampler2D image, maskImage;
  uniform vec4 pelletShadow;
@@ -333,7 +342,23 @@ bool Initialize(){
     }
     vec4 pixel=terrainLayer ? terrain(uv,1./400.) : (spriteRows!=0 ? scrollingSprite() : texture2D(image,uv));
     gl_FragColor=whiteMask?vec4(tint.rgb,pixel.a):(replaceTexture?pixel:pixel*tint);
- })";
+ })"
+#ifdef TH04_MOTION_AUDIT
+ R"(
+ #undef main
+ uniform int auditColor;
+ void main(){
+    originalFragment();
+    if(auditColor!=0){
+       // Same approximate Rec.601 luma (0.62), preserving coverage and shading.
+       float y=dot(gl_FragColor.rgb,vec3(.299,.587,.114));
+       vec3 hue=auditColor==1 ? vec3(.62) :
+                (auditColor==2 ? vec3(1.,.45,.50) : (auditColor==3 ? vec3(.10,.86,.75) : vec3(.81,.632,.055)));
+       gl_FragColor.rgb=y*hue;
+    }
+ })"
+#endif
+ ;
  GLuint a=Shader(GL_VERTEX_SHADER,vs),b=Shader(GL_FRAGMENT_SHADER,fs);program=glCreateProgram();glAttachShader(program,a);glAttachShader(program,b);
  glBindAttribLocation(program,0,"position");glBindAttribLocation(program,1,"texcoord");glBindAttribLocation(program,2,"color");glBindAttribLocation(program,3,"motion");glLinkProgram(program);glDeleteShader(a);glDeleteShader(b);GLint ok=0;glGetProgramiv(program,GL_LINK_STATUS,&ok);if(!ok){char error[2048]{};glGetProgramInfoLog(program,sizeof(error),nullptr,error);
 #ifndef __EMSCRIPTEN__
@@ -344,6 +369,9 @@ bool Initialize(){
  spriteRowsUniform=glGetUniformLocation(program,"spriteRows");
  pelletShadowUniform=glGetUniformLocation(program,"pelletShadow");
  phaseUniform=glGetUniformLocation(program,"phase");
+#ifdef TH04_MOTION_AUDIT
+ auditUniform=glGetUniformLocation(program,"auditColor");
+#endif
  maskUniform=glGetUniformLocation(program,"maskImage");transformUniform=glGetUniformLocation(program,"transform");textureUniform=glGetUniformLocation(program,"image");stippleUniform=glGetUniformLocation(program,"useStipple");envUniform=glGetUniformLocation(program,"replaceTexture");whiteMaskUniform=glGetUniformLocation(program,"whiteMask");
  glGenBuffers(1,&buffer);glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);const unsigned char pixel[]={255,255,255,255};glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,pixel);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
  glGenTextures(1,&maskTexture);glBindTexture(GL_TEXTURE_2D,maskTexture);
@@ -397,6 +425,10 @@ void End(){
  else triangles=vertices;
  if(mode==GL_LINE_LOOP){triangles.clear();for(size_t i=0;i<vertices.size();i++){triangles.push_back(vertices[i]);triangles.push_back(vertices[(i+1)%vertices.size()]);}mode=GL_LINES;}
  State drawState=state;const Texture* region=nullptr;int atlasSize=1;
+#ifdef TH04_MOTION_AUDIT
+ drawState.auditColor=motion_audit::Color();
+ if(BatchSize() && drawState.auditColor!=batchState.auditColor) Flush();
+#endif
  if(state.pelletShadow[3]){
     // Leave a pixel around the 8x8 mask for subpixel edge coverage.
     for(auto& point:triangles){
@@ -436,6 +468,9 @@ void End(){
 static void Submit(const State& batchState,GLenum batchMode,GLsizei count,bool animated) {
  glUseProgram(program);
  glUniform1i(phaseUniform,phase);
+#ifdef TH04_MOTION_AUDIT
+ glUniform1i(auditUniform,batchState.auditColor);
+#endif
  glUniform1i(spriteRowsUniform,batchState.spriteRows);
  glUniform4fv(pelletShadowUniform,1,batchState.pelletShadow.data());
  glUniform1i(terrainUniform,batchState.textured && terrainTexture && batchState.texture==terrainTexture);

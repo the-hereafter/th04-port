@@ -9,6 +9,15 @@ bool Enabled();
 bool PixelPellets();
 int ShotPattern(int pattern);
 int OrbPattern(int pattern);
+// Identity controls affect only the selected family in the offline dump.
+class Identity {
+    int saved;
+public:
+    bool visible = true;
+    Identity(int slot, const void* object, int pattern);
+    ~Identity();
+};
+int Color();
 void Spawn(const void* object);
 void Stage(int stage, int frame, int left, int top);
 void Record(const char* pool, int slot, const void* object, int pattern, float x, float y);
