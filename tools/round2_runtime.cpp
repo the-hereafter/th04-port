@@ -8,7 +8,9 @@
 #include "Game/Practice/Practice.h"
 #include "gameLib/th5DatFile/CD2CDG/CD2CDGFile.h"
 #include "Game/Original/OriginalFeatures.h"
+#include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <memory>
 #include <cstring>
 #include <cstdio>
@@ -2361,7 +2363,7 @@ struct PracticeTests {
         puts("desktop FramePacer: 300 Hz jitter rejection, zero drift, VRR and VSync-off fallback verified");
     }
     {
-        // Velocity-seeded first-frame tracking (TrackFrom):
+        // Previous-position first-frame tracking (TrackFrom):
         // 1. No-op when smooth motion recording is disabled.
         int slotA = 0, slotB = 0;
         web::graphics::BeginMotion(false);
@@ -2395,10 +2397,10 @@ struct PracticeTests {
         assert(std::abs(f3.x0 - (-4.0f)) < 1e-4f && std::abs(f3.y0 - 8.0f) < 1e-4f);
         web::graphics::EndMotion();
 
-        // 5. Real stage CharaBullet & EnemyBullet first visible draw interpolates smoothly (non-zero delta).
+        // 5. Check the actual stage objects, including shots drawn before their first update.
         auto stage = std::make_unique<CStage>();
         stage->Initialize();
-        auto* shot = stage->m_pCharaBullet->Allocate(192 * 16.f, 300 * 16.f, 4, 10);
+        auto* shot = stage->m_pCharaBullet->Allocate(192 * 16.f, 300 * 16.f, 28, 10); // Reimu ofuda
         assert(shot != nullptr);
         stage->m_pCharaBullet->Step();
         web::graphics::BeginMotion(true);
@@ -2409,12 +2411,78 @@ struct PracticeTests {
 
         ENEMY_SHOOT_INFO info{};
         info.bulletBornType = 0;
-        info.bulletImg = 0; // pellet pool
         info.bulletSpeed = 96; // 6 px/tick
         info.shootType = EST00_SINGLE;
         info.shootOrigX = 192 * 16.f;
         info.shootOrigY = 120 * 16.f;
         info.shootAngle = 64; // straight down
+        // Boss shots can be visible after the bullet update, before their first Step.
+        auto& bullets = *stage->m_pEnemyBullet;
+        info.bulletImg = 54;
+        bullets.Shoot(&info, false, false);
+        auto* sprite = std::find_if(std::begin(bullets.m_bullets) + ENEMY_BULLET_N_RECORD_DOT,
+                                    std::end(bullets.m_bullets), [](const auto& b) { return b.flag == 1; });
+        assert(sprite != std::end(bullets.m_bullets));
+        assert(sprite->age == 0 && sprite->velY > 0 && sprite->dieStageAndMoveType != 0);
+        const auto birthPixels = [&](bool smooth, int phase) {
+            web::graphics::BeginFrame();
+            web::graphics::MotionPhase(phase, false);
+            web::graphics::BeginMotion(smooth);
+            glClearColor(0,0,0,1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            bullets.Draw();
+            web::graphics::Flush();
+            web::graphics::EndMotion();
+            std::vector<unsigned char> pixels(32*32*4);
+            glReadPixels(stage->m_playAreaUpperLeftX + 192 - 16,
+                         480 - stage->m_playAreaUpperLeftY - 120 - 16,
+                         32,32,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            // Separate first draws, with no motion samples from other phases.
+            web::graphics::BeginMotion(false);
+            web::graphics::EndMotion();
+            return pixels;
+        };
+        const auto stationary = birthPixels(false, 256);
+        bool visible = false;
+        for (size_t i = 0; i < stationary.size(); i += 4)
+            visible |= stationary[i] || stationary[i+1] || stationary[i+2];
+        assert(visible);
+        for (int phase : {0, 64, 128, 192, 256})
+            assert(birthPixels(true, phase) == stationary);
+
+        // Reuse the same slot within the 64 px tracking radius. The last
+        // occupant must not seed either a new sprite or a cloud.
+        const auto drawSprite = [&] {
+            web::graphics::BeginMotion(true);
+            bullets.Draw();
+            const auto delta = web::graphics::Follow(sprite);
+            web::graphics::EndMotion();
+            return delta;
+        };
+        for (int born : {0, 2, 3}) {
+            sprite->flag = 0;
+            info.shootOrigX += 12 * 16.f;
+            info.bulletBornType = born;
+            bullets.Shoot(&info, false, false);
+            assert(sprite->flag == 1 && sprite->curX == info.shootOrigX);
+            const auto atBirth = drawSprite();
+            assert(atBirth.x0 == atBirth.x1 && atBirth.y0 == atBirth.y1);
+
+            // Also test a shot that moves before it is ever drawn, including
+            // the backwards cloud's 8x displacement.
+            sprite->flag = 0;
+            bullets.Shoot(&info, false, false);
+            assert(sprite->flag == 1);
+            bullets.Step();
+            const auto moved = drawSprite();
+            assert(moved.x0 == moved.x1);
+            assert(moved.y0 - moved.y1 == (born == 3 ? 48.f : -6.f));
+        }
+        bullets.Initialize();
+        info.bulletBornType = 0;
+        info.shootOrigX = 192 * 16.f;
+
+        info.bulletImg = 0; // pellet pool
         stage->m_pEnemyBullet->Shoot(&info, false, false);
         stage->m_pEnemyBullet->Step();
         assert(stage->m_pEnemyBullet->m_pelletRenderCount == 1);
@@ -2424,8 +2492,26 @@ struct PracticeTests {
         const auto pelletDelta = web::graphics::Follow(&stage->m_pEnemyBullet->m_bullets[pelletIdx]);
         assert(pelletDelta.y0 < -4.0f && std::abs(pelletDelta.y1) < 1.0f);
         web::graphics::EndMotion();
+
+        auto& items = *stage->m_pItem;
+        items.AddItem(160*16.f, 128*16.f, ITEM_POINT, 16, -32, false, false);
+        items.Step();
+        web::graphics::BeginMotion(true);
+        items.Draw();
+        const auto itemDelta = web::graphics::Follow(&items.m_item[0]);
+        assert(itemDelta.x0 - itemDelta.x1 == -1 && itemDelta.y0 - itemDelta.y1 == 2);
+        web::graphics::EndMotion();
+
+        // A non-stage frame clears history even if a later scene reuses the address.
         web::graphics::BeginMotion(false);
-        puts("smooth motion TrackFrom: first-frame velocity seeding for player shots and enemy bullets verified");
+        web::graphics::EndMotion();
+        web::graphics::BeginMotion(true);
+        const auto reset = web::graphics::Track(&items.m_item[0], 170*16.f, 128*16.f);
+        assert(reset.x0 == reset.x1 && reset.y0 == reset.y1);
+        web::graphics::EndMotion();
+        web::graphics::BeginMotion(false);
+        web::graphics::EndMotion();
+        puts("smooth motion: birth pixels, real steps, clouds, slot reuse and scene reset verified");
     }
 
  }

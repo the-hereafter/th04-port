@@ -885,11 +885,9 @@ void CEnemyBullet::Draw()
 	// Snap only the submitted sprite, preserving the simulation coordinates.
 	const auto motion = [&](int i) {
 		const auto& b=m_bullets[i];
-		if (b.age>0)
-			return web::graphics::TrackFrom(&b,b.curX,b.curY,b.lastX,b.lastY);
-		if (b.bornStageAndGrazeFlag==0 && b.dieStageAndMoveType!=0)
-			return web::graphics::TrackFrom(&b,b.curX,b.curY,b.curX-b.velX,b.curY-b.velY);
-		return web::graphics::Track(&b,b.curX,b.curY);
+		// A boss can fire after Step(). Shoot() sets last = cur until the
+		// first actual move, so even an untracked shot starts at the muzzle.
+		return web::graphics::TrackFrom(&b,b.curX,b.curY,b.lastX,b.lastY);
 	};
 	// ReC98 th04_main.asm:9729-9802:
 	// - Reverse slot order (high -> low).
