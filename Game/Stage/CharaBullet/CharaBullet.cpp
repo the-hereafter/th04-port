@@ -336,7 +336,7 @@ void CCharaBullet::DrawBullets()
 	for (int i=CHARA_BULLET_N_RECORD-1;i>=0;i--) {
 		const auto& shot=m_bullets[i];
 		if (shot.flag==FREE || shot.flag>=REMOVE) continue;
-		const int pat=shot.imgIdx+(shot.flag==ALIVE ? (shot.age&1) : 0);
+		int pat=shot.imgIdx+(shot.flag==ALIVE ? (shot.age&1) : 0);
 		// ReC98 th04_main.asm:7073-7091: integer pixel coordinates via arithmetic right shift.
 		// Attach live rings to their own beam, leaving the original shot path for hit tests.
 		const bool ring=shot.flag==ALIVE && shot.laserSide && m_laserTime>LASER_COOLDOWN;
@@ -344,6 +344,7 @@ void CCharaBullet::DrawBullets()
 		const float prevX=ring ? x : shot.lastX;
 		web::graphics::Motion projectile(web::graphics::TrackFrom(&shot,x,shot.curY,prevX,shot.lastY));
 #ifdef TH04_MOTION_AUDIT
+		pat=motion_audit::ShotPattern(pat);
 		motion_audit::Record("shot", i, &shot, pat, x, shot.curY);
 #endif
 		const float drawX=SnapToPixel(x);

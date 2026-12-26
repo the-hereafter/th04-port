@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zmbv_reader import T4FRReader, T4FRWriter
 
 MODES = ('round', 'round-grid', 'pixel-grid')
+EXPERIMENTS = MODES + ('shot28', 'shot29', 'orb-fixed')
 
 
 def save_trace(src, dest):
@@ -33,7 +34,10 @@ def capture(args, mode, phase):
         work = Path(tmp)
         cmd = [args.exe, '--mute', '--assets', args.assets, '--smoke-frames', str(args.ticks),
                '--dump-trace', 'trace.jsonl', '--dump-frames', 'raw.t4fr']
-        if args.demo:
+        if args.orb_section:
+            cmd.extend(['--practice', '--stage', '3', '--chara', '1', '--shot', '0', '--warp', '2',
+                        '--section', str(args.orb_section), '--key', '10-200:17'])
+        elif args.demo:
             cmd.extend(['--demo', str(args.demo), '--demo-rec', args.assets / f'DEMO{args.demo}.REC'])
         else:
             cmd.extend(['--replay-file', args.replay, '--replay-stage', str(args.stage - 1)])
@@ -67,26 +71,29 @@ def main():
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument('--demo', type=int, choices=range(1, 5))
     source.add_argument('--replay', type=Path)
+    source.add_argument('--orb-section', type=int, choices=(3, 5),
+                        help='Stage 4 practice as Marisa, boss Reimu orb section')
     p.add_argument('--stage', type=int, choices=range(1, 8), help='1-based replay stage')
     p.add_argument('--ticks', type=int, required=True, help='Include logo and transitions')
     p.add_argument('--first', type=int, required=True)
     p.add_argument('--last', type=int, required=True)
     p.add_argument('--phases', nargs='+', type=int, default=[128])
-    p.add_argument('--modes', nargs='+', choices=MODES, default=MODES)
+    p.add_argument('--modes', nargs='+', choices=EXPERIMENTS, default=MODES)
     p.add_argument('--out', type=Path, required=True)
     args = p.parse_args()
     if bool(args.replay) != bool(args.stage):
         p.error('Use --stage with --replay only')
-    if not 0 <= args.first <= args.last < args.ticks or not all(0 <= n <= 256 for n in args.phases):
-        p.error('Expected 0 <= first <= last < ticks and phases from 0 to 256')
+    if not 0 <= args.first <= args.last or args.ticks <= 0 or not all(0 <= n <= 256 for n in args.phases):
+        p.error('Expected 0 <= first <= last, positive ticks and phases from 0 to 256')
     args.exe, args.assets = args.exe.resolve(strict=True), args.assets.resolve(strict=True)
-    source = args.replay or args.assets / f'DEMO{args.demo}.REC'
+    source = args.replay or args.assets / ('東方幻想.郷' if args.orb_section else f'DEMO{args.demo}.REC')
     if args.replay:
         args.replay = args.replay.resolve(strict=True)
     args.out.mkdir(parents=True)
     manifest = dict(source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                     exe_sha256=hashlib.sha256(args.exe.read_bytes()).hexdigest(),
-                    demo=args.demo, stage=args.stage, first=args.first, last=args.last,
+                    demo=args.demo, stage=4 if args.orb_section else args.stage, orb_section=args.orb_section,
+                    first=args.first, last=args.last,
                     ticks=args.ticks, phases=args.phases, modes=args.modes)
     hashes = {capture(args, mode, phase) for phase in args.phases for mode in args.modes}
     if len(hashes) != 1:

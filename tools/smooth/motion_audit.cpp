@@ -9,7 +9,7 @@
 
 namespace th5w::motion_audit {
 namespace {
-enum class Mode { Off, Round, RoundGrid, PixelGrid };
+enum class Mode { Off, Round, RoundGrid, PixelGrid, ShotA, ShotB, Orb };
 Mode mode = Mode::Off;
 int phase = 256;
 int stage = -1, frame = -1, originX, originY;
@@ -41,6 +41,9 @@ bool Configure() {
     if (!std::strcmp(name,"round")) mode = Mode::Round;
     else if (!std::strcmp(name,"round-grid")) mode = Mode::RoundGrid;
     else if (!std::strcmp(name,"pixel-grid")) mode = Mode::PixelGrid;
+    else if (!std::strcmp(name,"shot28")) mode = Mode::ShotA;
+    else if (!std::strcmp(name,"shot29")) mode = Mode::ShotB;
+    else if (!std::strcmp(name,"orb-fixed")) mode = Mode::Orb;
     else return false;
     const auto* value = std::getenv("TH04_AUDIT_PHASE");
     if (!value) return false;
@@ -63,6 +66,17 @@ DrawScope::DrawScope(bool& smooth) : option(smooth), saved(smooth) {
     }
 }
 DrawScope::~DrawScope() { option = saved; }
+
+int ShotPattern(int pattern) {
+    if (pattern == 28 || pattern == 29) {
+        if (mode == Mode::ShotA) return 28;
+        if (mode == Mode::ShotB) return 29;
+    }
+    return pattern;
+}
+int OrbPattern(int pattern) {
+    return mode == Mode::Orb ? (pattern & ~3) : pattern;
+}
 
 void Spawn(const void* object) {
     if (Enabled()) generations[object] = ++nextId;
@@ -88,7 +102,7 @@ web::graphics::Offset Pellet(int slot, const void* object, float x, float y, web
         float dx = grid(shift(delta.x0, delta.x1)), dy = grid(shift(delta.y0, delta.y1));
         delta = {dx,dy,dx,dy};
     }
-    write("pellet", slot, object, -1, x, y, delta, mode == Mode::Round);
+    write("pellet", slot, object, -1, x, y, delta, mode != Mode::RoundGrid && mode != Mode::PixelGrid);
     return delta;
 }
 }

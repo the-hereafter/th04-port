@@ -1106,10 +1106,12 @@ void CBossStage4::DrawBoss()
 				const auto& orb = m_orbs[i];
 				if (!orb.active || orb.y <= Sp(-16)) continue;
 				web::graphics::Motion path(&orb,orb.x,orb.y);
+				int pattern = m_orbBase + ((frame + i) & 7) / 2;
 #ifdef TH04_MOTION_AUDIT
-				motion_audit::Record("orb", i, &orb, m_orbBase + ((frame + i) & 7) / 2, orb.x, orb.y);
+				pattern = motion_audit::OrbPattern(pattern);
+				motion_audit::Record("orb", i, &orb, pattern, orb.x, orb.y);
 #endif
-				DrawPattern(m_orbBase + ((frame + i) & 7) / 2, snap(orb.x), snap(orb.y));
+				DrawPattern(pattern, snap(orb.x), snap(orb.y));
 			}
 		} else {
 			const auto* c = res.m_palette + 9 * 3;

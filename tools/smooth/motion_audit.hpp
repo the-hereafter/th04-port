@@ -7,6 +7,8 @@ namespace th5w::motion_audit {
 bool Configure();
 bool Enabled();
 bool PixelPellets();
+int ShotPattern(int pattern);
+int OrbPattern(int pattern);
 void Spawn(const void* object);
 void Stage(int stage, int frame, int left, int top);
 void Record(const char* pool, int slot, const void* object, int pattern, float x, float y);
