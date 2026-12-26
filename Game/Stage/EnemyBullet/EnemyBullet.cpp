@@ -1,6 +1,9 @@
 #ifdef TH04_DETAIL_AUDIT
 #include "../DetailAudit.h"
 #endif
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include <stdio.h>
 #include ".\enemybullet.h"
 #include "../Stage.h"
@@ -916,6 +919,9 @@ void CEnemyBullet::Draw()
 		}
 		else
 		{
+#ifdef TH04_MOTION_AUDIT
+			motion_audit::Record("enemy", i, &m_bullets[i], m_bullets[i].imgIdx, m_bullets[i].curX, m_bullets[i].curY);
+#endif
 			m_pStage->m_pStageRes->DrawStageObjectImage(m_pStage->m_pStageRes->m_patternArray.GetImagePtr(m_bullets[i].imgIdx),
 										   SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY));
 		}
@@ -947,7 +953,10 @@ void CEnemyBullet::Draw()
 	{
 		// ReC98 th04_main.asm:9803-9813 & pellet_r.asm:18-25,111-116:
 		// The smooth pass composites the native shadow inside one round silhouette.
-		const bool round=m_pelletRenderCount && CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
+		bool round=m_pelletRenderCount && CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
+#ifdef TH04_MOTION_AUDIT
+		if (motion_audit::PixelPellets()) round=false;
+#endif
 		auto& res=*m_pStage->m_pStageRes;
 		m_dotBulletShadowColor[0]=res.DisplayColorF(9,0);
 		m_dotBulletShadowColor[1]=res.DisplayColorF(9,1);
@@ -958,7 +967,11 @@ void CEnemyBullet::Draw()
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
-			web::graphics::Motion bullet(motion(i));
+			auto delta=motion(i);
+#ifdef TH04_MOTION_AUDIT
+			delta=motion_audit::Pellet(i, &m_bullets[i], m_bullets[i].curX, m_bullets[i].curY, delta);
+#endif
+			web::graphics::Motion bullet(delta);
 			res.DrawStageObjectImageColorScaled(mask,SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY),
 				pr,pg,pb);
 		}

@@ -1,3 +1,6 @@
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include "CharaBullet.h"
 #include "../Stage.h"
 #include "../Boss/BossStage6.h"
@@ -340,6 +343,9 @@ void CCharaBullet::DrawBullets()
 		const float x=ring ? m_laserX+shot.laserSide*OPTION_DISTANCE : shot.curX;
 		const float prevX=ring ? x : shot.lastX;
 		web::graphics::Motion projectile(web::graphics::TrackFrom(&shot,x,shot.curY,prevX,shot.lastY));
+#ifdef TH04_MOTION_AUDIT
+		motion_audit::Record("shot", i, &shot, pat, x, shot.curY);
+#endif
 		const float drawX=SnapToPixel(x);
 		const float drawY=SnapToPixel(shot.curY);
 		res.DrawStageObjectImage(res.m_patternArray.GetImagePtr(pat),drawX,drawY);

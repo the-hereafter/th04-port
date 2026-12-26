@@ -1,3 +1,6 @@
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include "desktop_host.hpp"
 #include "display_viewport.hpp"
 #include "frame_pacer.hpp"
@@ -905,6 +908,12 @@ int run_desktop(const RunOptions& opt) {
     FrameDump frames;
     if(!opt.dump_frames.empty()&&!frames.open(opt.dump_frames))return 1;
     const bool dump_frames=frames.enabled();
+#ifdef TH04_MOTION_AUDIT
+    if (g_smoke_mode && dump_frames && !th5w::motion_audit::Configure()) {
+        std::cerr << "Invalid motion audit settings or motion.csv already exists.\n";
+        return 1;
+    }
+#endif
     const int dump_segment=!opt.replay_trace.empty()?opt.segment:opt.demo?opt.demo:1;
     if(!opt.dump_trace.empty()&&!th04_dump_trace(opt.dump_trace.u8string().c_str()))return 1;
     if (!th05_initialize()) {

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TH04 米弹同帧对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11161c;color:#eef1f5;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1440px;margin:auto;padding:3vw}header,nav{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+header{justify-content:space-between}h1{font-size:26px;margin:0}h2{font-size:17px;margin:8px 0}
+small,p{color:#bdc7d3}p{margin:8px 0 22px}b{color:#91e6cb}nav{padding:14px 0;border-block:1px solid #35404c}
+button,output{font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+button{background:#24303d;border:1px solid #526373;border-radius:6px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:#91e6cb}output{min-width:90px}input{accent-color:#91e6cb;flex:1;min-width:100px}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:14px 0}
+canvas{display:block;width:100%;aspect-ratio:384/368;image-rendering:pixelated;background:#05080b;cursor:zoom-in}
+.zoom canvas{cursor:zoom-out}footer{padding:12px 0;color:#bdc7d3}
+@media(max-width:760px){section{grid-template-columns:1fr}canvas{max-width:480px}}
+</style>
+<main>
+<header><h1>TH04 · 米弹同帧对照</h1><small id="sample"></small></header>
+<p>比较 A 和 B 看坐标取整的影响，比较 B 和 C 看轮廓和阴影的影响。三列均开启运动插值。</p>
+<nav><button id="prev">← 上一帧</button><output id="frame"></output><button id="next">下一帧 →</button>
+<input aria-label="逻辑帧" type="range" min="0" value="0" id="slider"><button id="reset">还原视野</button></nav>
+<section>
+<article><h2><b>A</b>　当前平滑</h2><canvas width="384" height="368"></canvas><small>圆形软边，保留小数位置</small></article>
+<article><h2><b>B</b>　只改取整</h2><canvas width="384" height="368"></canvas><small>圆形软边，整数位置</small></article>
+<article><h2><b>C</b>　只改 B 的画法</h2><canvas width="384" height="368"></canvas><small>原版米弹和阴影，整数位置</small></article>
+</section>
+<footer>点击任一画面，三列同步放大 4 倍。再点一次恢复。方向键可逐帧查看。<br>
+这里只显示游戏区域，采用相同显示相位的无损采集。静帧可检查边缘和间距，无法判断屏幕响应或连续运动时的感受。</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const canvases=[...document.querySelectorAll("canvas")];
+const get=id=>document.getElementById(id), slider=get("slider");
+const images=data.columns.map(col=>col.map(p=>{const im=new Image();im.src="data:image/png;base64,"+p;return im}));
+get("sample").textContent=(data.demo?"DEMO "+data.demo:"Stage "+data.stage)+"　·　显示相位 "+data.phase+" / 256";
+slider.max=images[0].length-1;
+let zoom=null,version=0;
+async function show(){
+  const n=Number(slider.value),serial=++version;
+  await Promise.all(images.map(col=>col[n].decode()));
+  if(version!==serial)return;
+  get("frame").textContent="第 "+(data.first+n)+" 帧";
+  get("prev").disabled=n===0;get("next").disabled=n===images[0].length-1;
+  document.body.classList.toggle("zoom",!!zoom);
+  canvases.forEach((canvas,i)=>{
+    const ctx=canvas.getContext("2d");ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(images[i][n],...(zoom||[32,16,384,368]),0,0,384,368);
+  });
+}
+function step(k){slider.value=Number(slider.value)+k;show()}
+slider.oninput=show;get("prev").onclick=()=>step(-1);get("next").onclick=()=>step(1);
+document.onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();step(e.key==="ArrowLeft"?-1:1)}};
+get("reset").onclick=()=>{zoom=null;show()};
+canvases.forEach(c=>c.onclick=e=>{
+  const r=c.getBoundingClientRect();
+  zoom=zoom?null:[32+Math.min(288,Math.max(0,Math.round((e.clientX-r.left)*384/r.width)-48)),
+                 16+Math.min(276,Math.max(0,Math.round((e.clientY-r.top)*368/r.height)-46)),96,92];
+  show();
+});
+show();
+</script>
+</html>

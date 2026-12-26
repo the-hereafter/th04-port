@@ -1,4 +1,7 @@
 #define TH05_GRAPHICS_IMPLEMENTATION
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include "Graphics.hpp"
 #ifdef __EMSCRIPTEN__
 #include <GLES2/gl2.h>
@@ -197,7 +200,12 @@ void FramebufferEffect(const std::function<void()>& draw) {
     Flush();
     recording=true;
 }
-void Forget(const void* slot) { if(!samples.empty()) samples.erase(slot); }
+void Forget(const void* slot) {
+#ifdef TH04_MOTION_AUDIT
+    motion_audit::Spawn(slot);
+#endif
+    if(!samples.empty()) samples.erase(slot);
+}
 
 static Offset TrackInternal(const void* slot,float x,float y,bool hasPrev,float prevX,float prevY,bool snapped) {
     if(!recording) return {};

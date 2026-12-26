@@ -1,4 +1,7 @@
 #include <cstdlib>
+#ifdef TH04_MOTION_AUDIT
+#include "motion_audit.hpp"
+#endif
 #include ".\stage.h"
 #include "../Game.h"
 #include "../../portable/GameText.hpp"
@@ -1031,6 +1034,9 @@ void CStage::Draw()
 	glClear(GL_COLOR_BUFFER_BIT);
 
 	m_pStageRes->RefreshPatternColors();
+#ifdef TH04_MOTION_AUDIT
+	motion_audit::Stage(CGame::GVar().m_playStage, m_curFrame, m_playAreaUpperLeftX, m_playAreaUpperLeftY);
+#endif
 	TH04_STAGE_AUDIT(BeginDraw);
 	if (m_pBoss==NULL)
 	{
