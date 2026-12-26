@@ -18,7 +18,7 @@ bool InitAudio();
 void ShutdownAudio() noexcept;
 bool LoadEfsBank(const unsigned char* data, int size);
 bool LoadEfcBank(const unsigned char* data, int size);
-bool LoadPmdSong(const unsigned char* data, int size);
+bool LoadPmdSong(const unsigned char* data, int size, bool board_26);
 void AudioPlay() noexcept;
 void AudioPause() noexcept;
 void AudioResume() noexcept;

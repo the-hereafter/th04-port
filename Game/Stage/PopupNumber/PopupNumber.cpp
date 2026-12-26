@@ -96,8 +96,10 @@ void CPopupNumber::Draw()
 	{
 		const int i=m_visibleSlots[n];
 		// pointnum/render.asm switches palette index at the first yellow slot.
-		const auto* rgb=m_pStage->m_pStageRes->m_palette+(i<POPUP_NUMBER_WHITE_COUNT ? 15 : 11)*3;
-		const float red=rgb[0]/255.f, green=rgb[1]/255.f, blue=rgb[2]/255.f;
+		const int ci=i<POPUP_NUMBER_WHITE_COUNT ? 15 : 11;
+		const float red=m_pStage->m_pStageRes->DisplayColorF(ci,0),
+		            green=m_pStage->m_pStageRes->DisplayColorF(ci,1),
+		            blue=m_pStage->m_pStageRes->DisplayColorF(ci,2);
 		// ReC98 th04/main/pointnum/render.asm:43-72: truncate center to integer
 		// pixels and center the nDigit*8px string without +4px rightward bias.
 		const float baseX=SnapToPixel(m_numbers[i].curX);

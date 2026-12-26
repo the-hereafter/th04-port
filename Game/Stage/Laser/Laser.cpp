@@ -439,32 +439,30 @@ void CLaser::DrawTh04ThickLasers()
 
 		const unsigned char c0 = l.colOutline & 15;
 		const unsigned char c1 = (l.colOutline + 1) & 15;
-		const unsigned char *p0 = m_pStage->m_pStageRes->m_palette + c0 * 3;
-		const unsigned char *p1 = m_pStage->m_pStageRes->m_palette + c1 * 3;
-		const unsigned char *pw = m_pStage->m_pStageRes->m_palette + 15 * 3;
+		auto& res = *m_pStage->m_pStageRes;
+		const float p0[3] = {res.DisplayColorF(c0, 0), res.DisplayColorF(c0, 1), res.DisplayColorF(c0, 2)};
+		const float p1[3] = {res.DisplayColorF(c1, 0), res.DisplayColorF(c1, 1), res.DisplayColorF(c1, 2)};
+		const float pw[3] = {res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2)};
 
 		if (halfD != 0)
 		{
 			const float rad = (float)r * 16.0f;
-			m_pStage->m_pStageRes->DrawCircle(cx, capY, rad, p0[0] / 255.0f, p0[1] / 255.0f, p0[2] / 255.0f, true);
+			res.DrawCircle(cx, capY, rad, p0[0], p0[1], p0[2], true);
 			if (rectH > 0)
-				m_pStage->m_pStageRes->DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH,
-					p0[0] / 255.0f, p0[1] / 255.0f, p0[2] / 255.0f, true, 1.0f);
+				res.DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH, p0[0], p0[1], p0[2], true, 1.0f);
 		}
 		if (d != 0)
 		{
 			const float rad = (float)(r - halfD) * 16.0f;
-			m_pStage->m_pStageRes->DrawCircle(cx, capY, rad, p1[0] / 255.0f, p1[1] / 255.0f, p1[2] / 255.0f, true);
+			res.DrawCircle(cx, capY, rad, p1[0], p1[1], p1[2], true);
 			if (rectH > 0)
-				m_pStage->m_pStageRes->DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH,
-					p1[0] / 255.0f, p1[1] / 255.0f, p1[2] / 255.0f, true, 1.0f);
+				res.DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH, p1[0], p1[1], p1[2], true, 1.0f);
 		}
 		{
 			const float rad = (float)(r - d) * 16.0f;
-			m_pStage->m_pStageRes->DrawCircle(cx, capY, rad, pw[0] / 255.0f, pw[1] / 255.0f, pw[2] / 255.0f, true);
+			res.DrawCircle(cx, capY, rad, pw[0], pw[1], pw[2], true);
 			if (rectH > 0)
-				m_pStage->m_pStageRes->DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH,
-					pw[0] / 255.0f, pw[1] / 255.0f, pw[2] / 255.0f, true, 1.0f);
+				res.DrawRectangle(cx - rad, capY, rad * 2.0f + onePixel, rectH, pw[0], pw[1], pw[2], true, 1.0f);
 		}
 	}
 }

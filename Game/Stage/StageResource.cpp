@@ -423,7 +423,8 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 			auto* px=out+((h-1-y)*w+x)*4;
 			if (mono) memset(px,255,3);
 			else {
-				memcpy(px,m_palette+index*3,3);
+				for (int channel=0;channel<3;++channel)
+					px[channel]=Palette4To8(m_palette[index*3+channel]>>4);
 				colors.indices[(h-1-y)*w+x]=(index==clearColor) ? 0xff : index;
 				if (index!=clearColor) colors.used|=1u<<index;
 			}
@@ -438,6 +439,8 @@ void CStageResource::LoadPatterns(const char* name,int limit,bool applyPalette)
 C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsigned char* palette,bool keepIndices)
 {
 	if (!palette) palette=m_palette;
+	unsigned char qpal[48];
+	for (int i=0;i<48;++i) qpal[i]=Palette4To8(palette[i]>>4);
 	const auto file=ReadMember(name);
 	const auto* data=file.data;
 	if (!data || file.size<16 || cel<0 || cel>=data[10] || data[11]>2) return nullptr;
@@ -457,12 +460,12 @@ C2DImage* CStageResource::LoadSprite(const char* name,int cel,bool noAlpha,unsig
 			int index=0;
 			for (int p=0;p<4;p++) index|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
 			if (keepIndices) image->m_planeBits[i]=static_cast<unsigned char>(index);
-			memcpy(px,palette+index*3,3);
+			memcpy(px,qpal+index*3,3);
 			px[3]=255;
 		}
 	} else {
 		CCD2CDGFile decoder(file.data,file.size);
-		if (!decoder.ExtractImage(image->GetDataPointer(),cel,palette,&image->m_planeBits)) {
+		if (!decoder.ExtractImage(image->GetDataPointer(),cel,qpal,&image->m_planeBits)) {
 			image->Destroy();
 			return nullptr;
 		}
@@ -721,7 +724,7 @@ void CStageResource::InitImages()
 	LoadPatterns(bmt,256,useBfntPalette);
 
 	m_duelBackdrop={};
-	auto loadBackdropTransparent0=[this](const char* name) -> C2DImage* {
+	auto loadBackdropTransparent0=[this](const char* name,bool trackSlot16) -> C2DImage* {
 		// Emulate PC-98 hardware palette[0] background fill: make palette[0] pixels transparent
 		// so each boss's ClearPlayArea(bgR,bgG,bgB) blends seamlessly behind ST0*BK.CDG / ST04.CDG.
 		const auto file=ReadMember(name);
@@ -734,8 +737,9 @@ void CStageResource::InitImages()
 				auto* out=img->GetDataPointer();
 				const auto* colors=data+16+(layout==1?plane:0);
 				// MAIN:8818-8847 blits CDG indices with the post-dialog
-				// palette. BossStage4 supplies the animated index-zero mask.
-				if (StageIndex()==3) m_duelBackdrop.indices.resize(w*h);
+				// palette. Track indices so RefreshPatternColors() keeps
+				// slot 16 synchronized with DisplayPalette() across all stages.
+				if (trackSlot16) m_duelBackdrop.indices.resize(w*h);
 				// stage5_render can OR stars over the last boss backdrop.
 				if (StageIndex()==4) img->m_planeBits.resize(w*h);
 				for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
@@ -743,10 +747,10 @@ void CStageResource::InitImages()
 					int index=0;
 					for (int p=0;p<4;p++) index|=((colors[p*plane+i/8]>>(7-i%8))&1)<<p;
 					auto* dst=out+i*4;
-					memcpy(dst,m_palette+index*3,3);
+					for (int c=0;c<3;++c) dst[c]=Palette4To8(m_palette[index*3+c]>>4);
 					dst[3]=index?255:0;
 					if (!img->m_planeBits.empty()) img->m_planeBits[i]=static_cast<unsigned char>(index);
-					if (!m_duelBackdrop.indices.empty()) {
+					if (trackSlot16) {
 						m_duelBackdrop.indices[i]=index ? index : 0xff;
 						if (index) m_duelBackdrop.used|=1u<<index;
 					}
@@ -761,8 +765,8 @@ void CStageResource::InitImages()
 	m_spriteArray.SetImage(0,LoadSprite(Marisa()?"BB1.CDG":"BB0.CDG",0,true,nullptr,StageIndex()==5));
 	LoadSpriteBank(Marisa()?"KAO1.CD2":"KAO0.CD2",2,8);
 	LoadBossFaces();
-	m_spriteArray.SetImage(16,loadBackdropTransparent0(StageIndex()==3 && !Marisa()?"ST03BK2.CDG":backdrop));
-	if (StageIndex()==5) m_spriteArray.SetImage(17,loadBackdropTransparent0("ST05BK2.CDG"));
+	m_spriteArray.SetImage(16,loadBackdropTransparent0(StageIndex()==3 && !Marisa()?"ST03BK2.CDG":backdrop,true));
+	if (StageIndex()==5) m_spriteArray.SetImage(17,loadBackdropTransparent0("ST05BK2.CDG",false));
 	// ReC98 th04/main/ems.cpp:64-73: TH04 selects EYE0.CDG..EYE4.CDG by difficulty (Extra -> 4).
 	const int eyeRank=(StageIndex()==6) ? 4 : std::clamp(int(CGame::GVar().m_playDifficulty),0,4);
 	char eyeName[]="EYE0.CDG";
@@ -944,7 +948,7 @@ void CStageResource::DrawWarningColumn(int x,int top,const unsigned char* rgb)
 	if (x<0 || x>=384 || top>bottom) return;
 	top=std::max(0,top);
 	DrawRectangle(float(x*16),float(top*16),16.f,float((bottom-top+1)*16),
-		rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,true);
+		Palette4To8(rgb[0]>>4)/255.f,Palette4To8(rgb[1]>>4)/255.f,Palette4To8(rgb[2]>>4)/255.f,true);
 }
 
 // master.lib/cutline.asm clips x first, dividing toward zero relative to
@@ -992,7 +996,7 @@ void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned
 	glLoadIdentity();
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_BLEND);
-	glColor3f(rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f);
+	glColor3f(Palette4To8(rgb[0]>>4)/255.f,Palette4To8(rgb[1]>>4)/255.f,Palette4To8(rgb[2]>>4)/255.f);
 	glBegin(GL_QUADS);
 	for (int i=0;i<=length;++i) {
 		const int minor=(0x8000+i*step)>>16;
@@ -1209,7 +1213,7 @@ void CStageResource::DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCo
 {
 	pImage->DrawColorMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
 						  gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY,
-						  m_palette[45]/255.0f,m_palette[46]/255.0f,m_palette[47]/255.0f);
+						  DisplayColorF(15,0),DisplayColorF(15,1),DisplayColorF(15,2));
 }
 void CStageResource::DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
 {

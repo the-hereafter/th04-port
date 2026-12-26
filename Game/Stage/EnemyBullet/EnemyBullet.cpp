@@ -50,9 +50,9 @@ void CEnemyBullet::Initialize()
 	m_bounceXHigh=6144;
 	m_bounceYLow=0;
 	m_bounceYHigh=5888;
-	m_dotBulletShadowColor[0]=m_pStage->m_pStageRes->m_palette[9*3]/255.0f;
-	m_dotBulletShadowColor[1]=m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f;
-	m_dotBulletShadowColor[2]=m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f;
+	m_dotBulletShadowColor[0]=m_pStage->m_pStageRes->DisplayColorF(9,0);
+	m_dotBulletShadowColor[1]=m_pStage->m_pStageRes->DisplayColorF(9,1);
+	m_dotBulletShadowColor[2]=m_pStage->m_pStageRes->DisplayColorF(9,2);
 
 }
 
@@ -410,9 +410,9 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		if (bSpecialBullet)
 			shootInfo->bulletBornType=0xfe;		//special value for special bullet type
 		m_pStage->m_pGatherEffect->AddEffect(shootInfo->shootOrigX,shootInfo->shootOrigY,1024,2,
-											 m_pStage->m_pStageRes->m_palette[9*3]/255.0f,
-											 m_pStage->m_pStageRes->m_palette[9*3+1]/255.0f,
-											 m_pStage->m_pStageRes->m_palette[9*3+2]/255.0f,
+											 m_pStage->m_pStageRes->DisplayColorF(9,0),
+											 m_pStage->m_pStageRes->DisplayColorF(9,1),
+											 m_pStage->m_pStageRes->DisplayColorF(9,2),
 											 8,shootInfo);
 		shootInfo->bulletBornType=bulletBornType;
 		return;
@@ -933,15 +933,17 @@ void CEnemyBullet::Draw()
 	{
 		// ReC98 th04_main.asm:9803-9813 & pellet_r.asm:18-25,111-116:
 		// Render only pellets captured during Step(), all white tops first then all gray bottoms.
+		const auto& res=*m_pStage->m_pStageRes;
+		for (int c=0;c<3;++c) m_dotBulletShadowColor[c]=res.DisplayColorF(9,c);
+		const float pr=res.DisplayColorF(15,0), pg=res.DisplayColorF(15,1), pb=res.DisplayColorF(15,2);
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
 			// th04_main.asm:9807-9812 selects V_WHITE (palette 15).
 			// Keep the shared gather mask white and tint only the pellet pass.
-			const auto* rgb = m_pStage->m_pStageRes->m_palette + 15*3;
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(
 				m_pStage->m_pStageRes->m_pImgDotBullet,SnapToPixel(m_bullets[i].curX),SnapToPixel(m_bullets[i].curY),
-				rgb[0]/255.0f,rgb[1]/255.0f,rgb[2]/255.0f);
+				pr,pg,pb);
 		}
 		for (int k=0;k<m_pelletRenderCount;k++)
 		{

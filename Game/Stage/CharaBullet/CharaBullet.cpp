@@ -314,11 +314,12 @@ void CCharaBullet::DrawLaser()
 	const int height=std::clamp(int(m_laserY)>>4,0,368);
 	if (!height) return;
 	auto& res=*m_pStage->m_pStageRes;
-	const auto* rgb=res.m_palette+(8+(m_pStage->m_curFrame&1))*3;
+	const int ci=8+(m_pStage->m_curFrame&1);
+	const float lr=res.DisplayColorF(ci,0), lg=res.DisplayColorF(ci,1), lb=res.DisplayColorF(ci,2);
 	const int left=((int(m_laserX)>>4)-4)*16;
 	for (int side:{-1,1}) for (int i=0;i<8;i++) if (mask&(0x80u>>i))
 		res.DrawRectangle(float(left+side*OPTION_DISTANCE+i*16),0,16,float(height*16),
-			rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f,true,1.0f);
+			lr,lg,lb,true,1.0f);
 }
 
 void CCharaBullet::SaveDialogShots()

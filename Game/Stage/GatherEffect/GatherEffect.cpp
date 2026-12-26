@@ -62,14 +62,14 @@ void CGatherEffect::AddEffectTrailed(float ctrX,float ctrY,unsigned char bodyCol
 	// frame 0 writes headColorIdx, frame 2 writes bodyColorIdx, frame 4 reuses current template color.
 	if (frameIdx==0)
 	{
-		AddEffect(ctrX,ctrY,initR,deltaAngle,m_pStage->m_pStageRes->m_palette[headColorIdx*3]/255.0f,
-				  m_pStage->m_pStageRes->m_palette[headColorIdx*3+1]/255.0f,m_pStage->m_pStageRes->m_palette[headColorIdx*3+2]/255.0f,
+		AddEffect(ctrX,ctrY,initR,deltaAngle,m_pStage->m_pStageRes->DisplayColorF(headColorIdx,0),
+				  m_pStage->m_pStageRes->DisplayColorF(headColorIdx,1),m_pStage->m_pStageRes->DisplayColorF(headColorIdx,2),
 				  nDots,NULL,velX,velY);
 	}
 	else if (frameIdx==2)
 	{
-		AddEffect(ctrX,ctrY,initR,deltaAngle,m_pStage->m_pStageRes->m_palette[bodyColorIdx*3]/255.0f,
-				  m_pStage->m_pStageRes->m_palette[bodyColorIdx*3+1]/255.0f,m_pStage->m_pStageRes->m_palette[bodyColorIdx*3+2]/255.0f,
+		AddEffect(ctrX,ctrY,initR,deltaAngle,m_pStage->m_pStageRes->DisplayColorF(bodyColorIdx,0),
+				  m_pStage->m_pStageRes->DisplayColorF(bodyColorIdx,1),m_pStage->m_pStageRes->DisplayColorF(bodyColorIdx,2),
 				  nDots,NULL,velX,velY);
 	}
 	else if (frameIdx==4)

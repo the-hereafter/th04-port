@@ -18,6 +18,15 @@ def main():
         page.on('pageerror', lambda error: (errors.append(str(error)), print('ERROR', error)))
         page.on('console', lambda msg: print(msg.type, msg.text[:500]) if msg.type in ('warning','error') else None)
         page.on('requestfailed', lambda r: print('Request failed', r.url, r.failure))
+        # Observe the board flag sent to the real worklet on each page load.
+        page.add_init_script("""
+            window.songBoards = [];
+            const send = MessagePort.prototype.postMessage;
+            MessagePort.prototype.postMessage = function(data, ...args) {
+                if (data?.bytes && data.bank === false) songBoards.push(data.board26);
+                return send.call(this, data, ...args);
+            };
+        """)
         page.set_default_timeout(30000)
         def start():
             page.locator('#start').click()
@@ -47,6 +56,7 @@ def main():
         page.wait_for_function('th04.m._th05_scene()===2')
         ticks(260)
         capture('title')
+        assert page.evaluate('songBoards.includes(false)'), 'Expected FM86 on a fresh profile'
         page.wait_for_function('''()=>{
             const a=th04.audio.analyser, v=new Float32Array(a.fftSize);
             a.getFloatTimeDomainData(v); window.peak=Math.max(...v.map(Math.abs));
@@ -94,6 +104,9 @@ def main():
             document.addEventListener('visibilitychange', e=>e.stopImmediatePropagation(), true);
             const s=th04.store, cfg=s.read('th04_game.cfg'), scores=s.read('th04_score.dat');
             new DataView(cfg.buffer).setInt32(0,5,true);
+            const audio = new TextDecoder('latin1').decode(cfg).indexOf('TH4AUD1');
+            if (audio < 0) throw Error('missing TH4AUD1');
+            cfg[audio + 8] = 1; // FM26
             new DataView(scores.buffer).setInt32(10,123456,true);
             s.write('th04_game.cfg',cfg); s.write('th04_score.dat',scores);
             await s.sync();
@@ -108,6 +121,11 @@ def main():
         }''')
         print('After reload',values)
         assert values==[5,123456]
+        if scene()==1:
+            press('z')
+        ticks(260)
+        assert page.evaluate('songBoards.includes(true)'), 'Expected FM26 after reload'
+        print('AudioWorklet received FM86 and FM26 song modes')
         # Isolate EFC from music. Wait for the analyser to drain before triggering SE.
         page.evaluate('''()=>{th04.audio.action(0); window.samplePeak=()=>{
             const a=th04.audio.analyser, v=new Float32Array(a.fftSize);

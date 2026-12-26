@@ -298,7 +298,8 @@ void CDialogue::DrawBoxBackground(int cel) const
 {
 	const int dx=m_pStage->m_playAreaUpperLeftX-32;
 	const int dy=m_pStage->m_playAreaUpperLeftY-16;
-	const auto* blue=m_pStage->m_pStageRes->m_palette+3;
+	auto& res=*m_pStage->m_pStageRes;
+	const float br=res.DisplayColorF(1,0), bg=res.DisplayColorF(1,1), bb=res.DisplayColorF(1,2);
 	const auto* tile=BOX_TILES[std::clamp(cel,0,2)];
 	for (int side=0;side<2;side++) {
 		const int x=BOX_X[side]+dx,y=BOX_Y[side]+dy;
@@ -309,7 +310,7 @@ void CDialogue::DrawBoxBackground(int cel) const
 				if (!(mask&(0x8000u>>(start&15)))) continue;
 				while (bit<320 && (mask&(0x8000u>>(bit&15)))) ++bit;
 				CCommonFunctionGraphic::DrawRectangle(float(x+start),float(y+row),float(x+bit-1),float(y+row),
-					blue[0]/255.f,blue[1]/255.f,blue[2]/255.f);
+					br,bg,bb);
 			}
 		}
 	}

@@ -467,11 +467,10 @@ void CBossStage6::StepCrosses()
 		if (cross.hp <= 0) continue;
 		cross.x += vector::X(cross.angle, 32);
 		cross.y += vector::Y(cross.angle, 32);
-		// ReC98 th04_main.asm:20796-20806: mark OOB release right after motion,
-		// while still completing player collision and shot damage on this frame.
-		if (cross.x <= -16 * P || cross.x >= (W + 16) * P ||
-		    cross.y <= -16 * P || cross.y >= (H + 16) * P)
-			cross.hp = 0;
+		// ReC98 th04_main.asm:20796-20876: OOB releases the slot unless a player
+		// shot kills it on this same frame (which sets CCF_EXPLODING + reward).
+		const bool oob = cross.x <= -16 * P || cross.x >= (W + 16) * P ||
+		                 cross.y <= -16 * P || cross.y >= (H + 16) * P;
 		const float dx = player.GetCurX() - cross.x, dy = player.GetCurY() - cross.y;
 		// ReC98 th04_main.asm:20815-20823: unconditionally set m_bMiss on overlap.
 		if (dx >= -12 * P && dx < 12 * P && dy >= -12 * P && dy < 12 * P)
@@ -484,16 +483,16 @@ void CBossStage6::StepCrosses()
 		m_pStage->AddScore(damage);
 		cross.hit = damage != 0;
 		if (cross.hit) Sound(4);
-		if (cross.hp > 0) {
-			cross.hp -= damage;
-			if (cross.hp <= 0) {
-				Sound(3);
-				m_pStage->AddScore(3000);
-				m_pStage->m_pSparkEffect->AddEffect(cross.x, cross.y, 4 * P, 8, false);
-				m_pStage->m_pItem->AddItem(cross.x, cross.y, ITEM_BIGPOWER, 0, -48);
-				cross.age = 0; // MAIN:20868 resets age before the common increment.
-				cross.deathFrame = 0;
-			}
+		cross.hp -= damage;
+		if (cross.hp <= 0) {
+			Sound(3);
+			m_pStage->AddScore(3000);
+			m_pStage->m_pSparkEffect->AddEffect(cross.x, cross.y, 4 * P, 8, false);
+			m_pStage->m_pItem->AddItem(cross.x, cross.y, ITEM_BIGPOWER, 0, -48);
+			cross.age = 0; // MAIN:20868 resets age before the common increment.
+			cross.deathFrame = 0;
+		} else if (oob) {
+			cross.hp = 0;
 		}
 		++cross.age;
 	}
@@ -952,11 +951,9 @@ void CBossStage6::DrawPostLaserForeground()
 	}
 	const auto& c = m_safety;
 	if (c.state != SafetyCircle::Free) {
-		const auto* fill = res.m_palette + 2 * 3;
-		res.DrawCircle(c.x * P, c.y * P, c.radius * P, fill[0] / 255.f, fill[1] / 255.f, fill[2] / 255.f, true);
+		res.DrawCircle(c.x * P, c.y * P, c.radius * P, res.DisplayColorF(2,0), res.DisplayColorF(2,1), res.DisplayColorF(2,2), true);
 		if (c.state == SafetyCircle::Shrink) {
-			const auto* rgb = res.m_palette + c.color * 3;
-			res.DrawCircle(c.x * P, c.y * P, (c.radius + c.ring) * P, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, false);
+			res.DrawCircle(c.x * P, c.y * P, (c.radius + c.ring) * P, res.DisplayColorF(c.color,0), res.DisplayColorF(c.color,1), res.DisplayColorF(c.color,2), false);
 		}
 	}
 }
@@ -969,13 +966,12 @@ void CBossStage6::DrawBackground()
 	}
 	auto& res = *m_pStage->m_pStageRes;
 	const auto* palette = res.DisplayPalette();
-	const auto* blue = palette + 3;
 	const bool checker = CheckerVisible();
 	if (m_curPhase==0xfe && m_curPhaseFrame==1) {
 		const int frame=m_pStage->GetCurFrameCount();
 		m_border.Draw(frame, m_pStage->m_playAreaUpperLeftX, m_pStage->m_playAreaUpperLeftY, palette);
 	}
-	res.ClearPlayArea(blue[0] / 255.f, blue[1] / 255.f, blue[2] / 255.f);
+	res.ClearPlayArea(res.DisplayColorF(1,0), res.DisplayColorF(1,1), res.DisplayColorF(1,2));
 	if (checker) {
 		for (int row = 0; row * 32 - m_checkerDrawOffset < H; ++row) {
 			const int y = std::max(0, row * 32 - m_checkerDrawOffset);
@@ -992,9 +988,8 @@ void CBossStage6::DrawBackground()
 #ifdef TH04_DETAIL_AUDIT
 		detail_audit::emit(12,m_backgroundFrame/4,15);
 #endif
-		const auto* white=palette+15*3;
 		res.DrawPlayAreaMask(res.m_pStageBB->GetMaskPtr(m_backgroundFrame / 4),
-			white[0]/255.f, white[1]/255.f, white[2]/255.f);
+			res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2));
 		return;
 	}
 	if (m_backgroundPhase < 2) return;
@@ -1007,7 +1002,9 @@ void CBossStage6::DrawBackground()
 		img->Draw(float(m_pStage->m_playAreaUpperLeftX + (W - img->m_width) / 2),
 		          float(m_pStage->m_playAreaUpperLeftY + (H - img->m_height) / 2));
 	}
-	const auto* rgb = res.m_palette + m_bgDrawColor * 3;
+	const float sr = res.DisplayColorF(m_bgDrawColor, 0);
+	const float sg = res.DisplayColorF(m_bgDrawColor, 1);
+	const float sb = res.DisplayColorF(m_bgDrawColor, 2);
 	for (unsigned i = 0; i < m_shapes.size(); ++i) {
 		const auto& s = m_shapes[i];
 		if (auto* img = res.m_patternArray.LoadedImage(m_bgPattern + (m_bgState == 17 ? i % 3 : 0)))
@@ -1015,7 +1012,7 @@ void CBossStage6::DrawBackground()
 			// opaque mask in the current GRCG color, with SAR 4 on both axes.
 			img->DrawColorMask(m_pStage->m_playAreaUpperLeftX + (int(s.x) >> 4) - 8,
 			                   m_pStage->m_playAreaUpperLeftY + (int(s.y) >> 4) - 8,
-			                   rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f);
+			                   sr, sg, sb);
 	}
 }
 

@@ -73,11 +73,11 @@ bool CPMDPlayer::LoadPMDData(unsigned char* data,int size){
  return EM_ASM_INT({
   const audio=Module['eaglerAudio'];
   if(!audio)return 0;
-  audio.song(HEAPU8.slice($0,$0+$1));
+  audio.song(HEAPU8.slice($0,$0+$1),!!$2);
   return 1;
- },data,size)!=0;
+ },data,size,int(CGame::GVar().m_bgmMode==1))!=0;
 #else
- return th04_desktop::LoadPmdSong(data,size);
+ return th04_desktop::LoadPmdSong(data,size,CGame::GVar().m_bgmMode==1);
 #endif
 }
 void CCommonFunctionSystem::CreateConsoleWindow(){}

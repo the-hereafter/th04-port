@@ -29,14 +29,13 @@ void PutPattern(CStageResource& res, int pat, float x, float y, bool hit)
 void Gather(CStageResource& res, CGatherEffect& effects, float x, float y,
             int radius, int points, int color, int turn)
 {
-	const auto* rgb = res.m_palette + color * 3;
-	effects.AddEffect(x, y, radius * P, turn, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, points);
+	effects.AddEffect(x, y, radius * P, turn,
+		res.DisplayColorF(color, 0), res.DisplayColorF(color, 1), res.DisplayColorF(color, 2), points);
 }
 
 void ShrinkCircle(CStageResource& res, CCircle& circles, float x, float y)
 {
-	const auto* rgb = res.m_palette + 15 * 3;
-	circles.AddCircle(x, y, rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, false);
+	circles.AddCircle(x, y, res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2), false);
 }
 }
 
@@ -473,8 +472,8 @@ void CBossStage5::DrawBoss()
 	} else {
 		const int r = m_warp == 1 ? std::max(0, 80 - m_curPhaseFrame * 2) :
 		              m_warp == 2 ? 16 : 16 + m_curPhaseFrame * 8;
-		const auto* white=res.m_palette+15*3;
-		res.DrawCircle(m_curX, m_curY, r * P, white[0]/255.f, white[1]/255.f, white[2]/255.f, true);
+		res.DrawCircle(m_curX, m_curY, r * P,
+			res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2), true);
 		if (m_warp != 2) th04boss::PutPattern(res, 128, m_curX, m_curY - 16 * P);
 	}
 	m_explosions.Draw(res);
@@ -488,19 +487,17 @@ void CBossStage5::DrawBackground()
 	} else {
 		const int left = m_pStage->m_playAreaUpperLeftX, top = m_pStage->m_playAreaUpperLeftY;
 		// Geometry is snapshotted before Boss update, palette_show runs after it.
-		const auto* color = res.m_palette;
 		// yuuka5_backdrop_colorfill: upper 112 rows, then the left 96 pixels.
 		// Fill behind the CDG too, since the loader makes palette index 0 transparent.
-		res.ClearPlayArea(color[0] / 255.f, color[1] / 255.f, color[2] / 255.f);
+		res.ClearPlayArea(res.DisplayColorF(0, 0), res.DisplayColorF(0, 1), res.DisplayColorF(0, 2));
 		if (auto* img = res.m_spriteArray.GetImagePtr(16)) {
 			img->Draw(float(left + 96), float(top + 112));
 			if (m_curPhase >= 0xfe) m_pStage->m_pBackground->DrawStage5Stars(img);
 		}
 	}
 	if (m_backgroundPhase == 1 && res.m_pStageBB) {
-		const auto* white=res.m_palette+15*3;
 		res.DrawPlayAreaMask(res.m_pStageBB->GetMaskPtr(m_backgroundFrame / 4),
-			white[0]/255.f, white[1]/255.f, white[2]/255.f);
+			res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2));
 	}
 }
 

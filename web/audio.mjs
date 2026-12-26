@@ -31,14 +31,14 @@ export async function createAudio() {
             };
             node.connect(analyser).connect(context.destination);
         });
-        function transfer(bytes, bank) {
+        function transfer(bytes, bank, board26 = false) {
             if (!bank) { generation++; bar = 0; }
-            node.port.postMessage({ bytes, bank, generation }, [bytes.buffer]);
+            node.port.postMessage({ bytes, bank, generation, board26 }, [bytes.buffer]);
         }
         return {
             context, analyser,
             bank(bytes, kind = 1) { transfer(bytes, kind); },
-            song(bytes) { transfer(bytes, false); },
+            song(bytes, board26 = false) { transfer(bytes, false, board26); },
             select(name, title) { this.track = { name, title }; },
             measure() { return context.state === 'running' ? bar : -1; },
             action(command, value = 0) {

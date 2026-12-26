@@ -12,6 +12,8 @@
 
 [第六、七轮交叉审计](cross-audit-flow.md) 汇总游戏流程、结算、成绩、音效、画面和结局的检查结果与修正。
 
+[2026-12-25 交叉审计原报告](https://github.com/the-hereafter/th04-port/blob/b38a634/tools/audit/cross-audit-20261225.md) 记录了 Windows main 的对照数据。classic 已同步其中的计分与碰撞边界、Bomb 调色板、标题随机种子、练习跳段背景、4 位 DAC、PMD 音源、倒计时和对照工具修正。classic 的练习跳段代码位于 `Game/Stage/Stage.cpp`。未引入 main 的平滑渲染和练习起点。原报告的全关卡统计仅代表当时的 main 样本。
+
 适用于本机提供的零售版和 ReC98 GAME=4 b6ba5b0。使用 Python 3.10+、NumPy、Visual Studio 2022 C++ x64 工具链，工作目录为 th04-port。只在本地使用原版文件和采集结果，不随工具发布。
 
 ## Windows 逻辑复核和重绘回归

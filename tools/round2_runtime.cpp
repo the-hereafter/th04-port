@@ -15,6 +15,9 @@
 #include "Game/SchemeSwitcher.h"
 #include "Game/ED/Ending.h"
 #include "efs_beeper.hpp"
+#include "pmd_synth.hpp"
+#include "Game/Stage/MidBoss/MidBossStage4.h"
+#include "Game/Stage/Background/Background.h"
 #include "Game/HighScoreScreen/HighScoreScreen.h"
 #include "Game/MusicRoom/MusicRoom.h"
 extern "C" void th05_key(int,int);
@@ -46,6 +49,97 @@ extern "C" void th05_key(int,int);
 
 namespace th5w {
 struct PracticeTests {
+ static void checkPmdRhythmAndBoard() {
+    auto& pack=CGame::s_pCurGame->m_th5Dat2;
+    const int m86Id=pack.GetChildFileIndex("ST00.M86");
+    const int m26Id=pack.GetChildFileIndex("ST00.M26");
+    assert(m86Id>=0 && m26Id>=0);
+    th04::PmdSynth synth86(44100);
+    assert(synth86.load_pmd(pack.GetChildFileContentPointer(m86Id),
+                            static_cast<std::size_t>(pack.GetChildFileLength(m86Id)), nullptr, false));
+    assert(!synth86.board_26_ && synth86.se_channel_==5 && synth86.fm_down_==0 && synth86.rhythm_volume_==48);
+    // Advance until multi-drum OPNA ADPCM-A rhythm hits occur in ST00.M86.
+    int maxSimultaneous=0;
+    unsigned seenDrums=0;
+    std::array<std::int16_t,512> pcm{};
+    for (int block=0;block<2500;++block) {
+        synth86.render_stereo_i16(pcm.data(),256);
+        int active=0;
+        for (unsigned d=0;d<6;++d) {
+            if (synth86.chip_.rhythm_[d].playing) { ++active; seenDrums|=1u<<d; }
+        }
+        if (active>maxSimultaneous) maxSimultaneous=active;
+    }
+    assert(seenDrums!=0 && maxSimultaneous>=2);
+    // Lowering BGM volume must increase chip_.rhythm_level_ (attenuation) and mute must key off.
+    const unsigned fullAtten=synth86.chip_.rhythm_level_;
+    assert(synth86.chip_.psg_gain_num_*2==synth86.chip_.psg_gain_den_);
+    synth86.set_bgm_volume(0.5f);
+    assert(synth86.chip_.rhythm_level_>fullAtten);
+    assert(synth86.chip_.psg_gain_num_*4==synth86.chip_.psg_gain_den_);
+    synth86.set_bgm_volume(0.0f);
+    assert(synth86.chip_.psg_gain_num_==0);
+    for (unsigned d=0;d<6;++d) assert(!synth86.chip_.rhythm_[d].playing);
+    synth86.set_bgm_volume(1.0f);
+    assert(synth86.chip_.rhythm_level_==fullAtten);
+    assert(synth86.chip_.psg_gain_num_*2==synth86.chip_.psg_gain_den_);
+
+    // Verify 6 calibrated fallback PCM drums match YM2608 ADPCM-A peak range at 0x11=48, vol=31.
+    {
+        th04::PmdSynth drumSynth(44100);
+        drumSynth.chip_.write_low(0x11, 48);
+        for (unsigned d=0;d<6;++d) {
+            drumSynth.chip_.write_low(static_cast<std::uint8_t>(0x18+d), 0xdf);
+            drumSynth.chip_.write_low(0x10, static_cast<std::uint8_t>(1u<<d));
+            std::int32_t peak=0;
+            for (int s=0;s<4096;++s) {
+                std::int32_t l=0, r=0;
+                drumSynth.chip_.generate_stereo(l, r);
+                peak=std::max(peak, std::abs(l));
+            }
+            assert(peak>=5500 && peak<=9000);
+            drumSynth.chip_.write_low(0x10, 0xff);
+        }
+    }
+
+    // Verify DC high-pass filter removes unipolar SSG DC offset while preserving full AC swing,
+    // and smooth SSG gain scaling attenuates hardware-envelope SSG (bit 4 set).
+    {
+        th04::PmdSynth dcSynth(44100);
+        dcSynth.loaded_=true;
+        dcSynth.paused_=true; // Freeze sequencer so direct SSG registers stay constant.
+        dcSynth.chip_.set_psg_gain(16384, 32768);
+        dcSynth.chip_.write_low(0x07, 0x3e); // Enable SSG tone A only.
+        dcSynth.chip_.write_low(0x00, 100);
+        dcSynth.chip_.write_low(0x01, 0);
+        dcSynth.chip_.write_low(0x08, 15);
+        std::array<std::int16_t,2048> dcBuf{};
+        // Let 23 Hz high-pass filter settle (~0.25s).
+        for (int b=0;b<12;++b) dcSynth.render_stereo_i16(dcBuf.data(), 1024);
+        std::int64_t sum=0;
+        int peak=0;
+        for (int b=0;b<4;++b) {
+            dcSynth.render_stereo_i16(dcBuf.data(), 1024);
+            for (std::size_t i=0;i<dcBuf.size();i+=2) {
+                sum+=dcBuf[i];
+                peak=std::max(peak, std::abs(int(dcBuf[i])));
+            }
+        }
+        const double mean=static_cast<double>(sum)/4096.0;
+        assert(std::abs(mean)<60.0 && peak>=1800 && peak<=2800);
+    }
+
+    // .M26 (PC-9801-26K) uses FM3 SE, default /DF16, and no OPNA ADPCM-A rhythm.
+    th04::PmdSynth synth26(44100);
+    assert(synth26.load_pmd(pack.GetChildFileContentPointer(m26Id),
+                            static_cast<std::size_t>(pack.GetChildFileLength(m26Id)), nullptr, true));
+    assert(synth26.board_26_ && synth26.se_channel_==2 && synth26.fm_down_==16);
+    for (int block=0;block<200;++block) {
+        synth26.render_stereo_i16(pcm.data(),256);
+        for (unsigned d=0;d<6;++d) assert(!synth26.chip_.rhythm_[d].playing);
+    }
+    puts("PMD86 polyphonic OPNA rhythm, 0x11 attenuation and PMD26 board mode verified");
+ }
  static void checkBeeper() {
     auto& pack=CGame::s_pCurGame->m_th5Dat2;
     const int id=pack.GetChildFileIndex("MIKO.EFS");
@@ -822,6 +916,7 @@ struct PracticeTests {
     v.m_playDifficulty=1;
     v.OnBeginGame();
     checkBeeper();
+    checkPmdRhythmAndBoard();
     checkClearBonus();
     checkEndings();
     checkBossAttackLimits();
@@ -1477,6 +1572,133 @@ struct PracticeTests {
     boss.Step();
     assert(!real.m_bHomingEnemyExist);
     puts("palette slot zero and final homing target verified");
+    {
+        // Stage 1 MidBoss (妖莲花) countdown matches scroll-speed exit in both story and Practice warp.
+        const int savedStage=v.m_playStage;
+        const bool savedPractice=v.m_bPracticeMode;
+        const auto savedConfig=v.m_practiceConfig;
+        for (bool practiceWarp : {false, true}) {
+            v.m_playStage=0;
+            v.m_bPracticeMode=practiceWarp;
+            v.m_practiceConfig={};
+            if (practiceWarp) {
+                v.m_practiceConfig.mode=1;
+                v.m_practiceConfig.stage=0;
+                v.m_practiceConfig.warp=1;
+                v.m_practiceConfig.section=1;
+            }
+            v.OnBeginGame();
+            auto s1=std::make_unique<CStage>();
+            s1->Initialize();
+            s1->m_bLogo=false;
+            if (!practiceWarp) {
+                for (int f=0;f<3100;++f) {
+                    s1->m_curFrame=f+1;
+                    if (s1->m_pBackground->GetCurScrollSpeed()!=0) s1->m_pBackground->Step();
+                }
+                s1->CheckMidBoss();
+                assert(s1->m_pMidBoss && s1->m_pMidBoss->m_curPhase==0);
+                assert(s1->m_pMidBoss->GetPhaseTimeout().unit==practice::PhaseTimeout::None);
+            } else {
+                assert(s1->m_pMidBoss && s1->m_pMidBoss->m_curPhase==2);
+            }
+            int prevFrames=-1;
+            bool sawPhase3=false;
+            for (int tick=0;tick<4000;++tick) {
+                s1->m_curFrame++;
+                s1->m_pMidBoss->Step();
+                if (s1->m_pBackground->GetCurScrollSpeed()!=0) s1->m_pBackground->Step();
+                const int phase=s1->m_pMidBoss->m_curPhase;
+                const auto timer=s1->m_pMidBoss->GetPhaseTimeout();
+                if (phase==0) {
+                    assert(timer.unit==practice::PhaseTimeout::None);
+                } else if (phase>=1 && phase<=3) {
+                    if (phase==3) sawPhase3=true;
+                    assert(timer.unit==practice::PhaseTimeout::Seconds && timer.frames>0);
+                    if (prevFrames>=0) assert(timer.frames==prevFrames-1);
+                    prevFrames=timer.frames;
+                } else {
+                    assert(phase==0xfe && sawPhase3 && prevFrames==1);
+                    assert(timer.unit==practice::PhaseTimeout::None);
+                    break;
+                }
+            }
+            assert(sawPhase3 && prevFrames==1);
+            v.m_replay.CloseStage();
+        }
+        v.m_playStage=savedStage;
+        v.m_bPracticeMode=savedPractice;
+        v.m_practiceConfig=savedConfig;
+        puts("stage 1 midboss exact scroll-speed countdown verified in story and practice");
+    }
+    {
+        // L-1: OOB ChaseCross killed by a shot on the same frame still awards +3000 & explosion.
+        boss.Initialize();
+        auto& cross=boss.m_crosses[0];
+        cross={1, 0, 128, -1, -1, -15*16, 100*16, false}; // Moves left by 32 subpx -> -17*16 (OOB)
+        auto& shots=*real.m_pCharaBullet;
+        shots.Initialize();
+        auto* shot=shots.Allocate(-17*16, 100*16, 28, 10);
+        shot->inHitSnapshot=true;
+        const int scoreBefore=real.m_curScore;
+        boss.StepCrosses();
+        assert(cross.deathFrame==0 && cross.age==1 && real.m_curScore==scoreBefore+3010);
+        shots.Initialize();
+        // L-2: Stage 4 MidBoss Attack uses <= Sp(192) for left-side mirror (ReC98 jle).
+        CMidBossStage4 mb4;
+        mb4.m_pStage=&real;
+        mb4.Initialize();
+        mb4.m_curX=192*16;
+        mb4.m_mode=2;
+        mb4.m_curPhaseFrame=24;
+        mb4.Attack();
+        assert(mb4.m_angle==0x36);
+        // L-3: Kurumi ray wall-hit writes BSM_SPEEDUP + delta=1 into shared template/speed_delta.
+        CBossStage2 kurumiRay;
+        kurumiRay.m_pStage=&real;
+        kurumiRay.Initialize();
+        real.m_pEnemyBullet->Initialize();
+        real.m_pEnemyBullet->SetSpecialTurnsMax(9);
+        kurumiRay.m_rays[0]={CBossStage2::SpawnRay::Grow, 100*16, 100*16, -16*16, 100*16, -32, 0};
+        kurumiRay.StepRays();
+        assert(real.m_pEnemyBullet->SharedTemplate().bulletMoveType==EBMT03_SPEED_UP);
+        assert(real.m_pEnemyBullet->m_globalSpecialTurnsMax==1);
+        real.m_pEnemyBullet->Initialize();
+        puts("chasecross OOB kill, midboss4 x==192 jle, and Kurumi ray template verified");
+    }
+    {
+        // F-2: Returning to title from Music Room or High Score View advances resident->rand.
+        const unsigned savedSeed=v.m_titleRandSeed;
+        CScheme* next=nullptr; int id=0;
+        assert(CSchemeSwitcher::SwitchScheme(&next,&id,8,1) && id==2);
+        delete next; next=nullptr;
+        assert(v.m_titleRandSeed==savedSeed+1);
+        assert(CSchemeSwitcher::SwitchScheme(&next,&id,7,HIGHSCORESCREEN_END_VIEW_END) && id==2);
+        delete next; next=nullptr;
+        assert(v.m_titleRandSeed==savedSeed+2);
+        v.m_titleRandSeed=savedSeed;
+
+        // R-7: Stage 5 Practice Section 1 starts with clean post-transition backgroundPhase==2.
+        const int savedStage=v.m_playStage;
+        const bool savedPractice=v.m_bPracticeMode;
+        const auto savedConfig=v.m_practiceConfig;
+        v.m_playStage=4;
+        v.m_bPracticeMode=true;
+        v.m_practiceConfig={};
+        v.m_practiceConfig.mode=1;
+        v.m_practiceConfig.stage=4;
+        v.m_practiceConfig.warp=2;
+        v.m_practiceConfig.section=1;
+        v.OnBeginGame();
+        auto s5p=std::make_unique<CStage>();
+        s5p->Initialize();
+        assert(s5p->m_pBoss && s5p->m_pBoss->m_curPhase==2 && s5p->m_pBoss->m_backgroundPhase==2);
+        v.m_replay.CloseStage();
+        v.m_playStage=savedStage;
+        v.m_bPracticeMode=savedPractice;
+        v.m_practiceConfig=savedConfig;
+        puts("title seed return increment and practice boss background snapshot verified");
+    }
     puts("real uploaded BFNT alpha retained, CD2 1 OR 2 = 3");
     {
         CBossStage2 kurumi;

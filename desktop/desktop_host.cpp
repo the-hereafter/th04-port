@@ -384,10 +384,10 @@ bool LoadEfcBank(const unsigned char* data, int size) {
     return true; // prepared destroys the old bank outside the audio lock.
 }
 
-bool LoadPmdSong(const unsigned char* data, int size) {
+bool LoadPmdSong(const unsigned char* data, int size, bool board_26) {
     th04::PmdSynth prepared(th04::AudioDriver::kSampleRate);
     std::string error;
-    if (!prepared.load_pmd(data, size > 0 ? static_cast<std::size_t>(size) : 0, &error)) {
+    if (!prepared.load_pmd(data, size > 0 ? static_cast<std::size_t>(size) : 0, &error, board_26)) {
         std::cerr << "[th04-port] load_pmd failed (" << size << " bytes): " << error << "\n";
         return false;
     }

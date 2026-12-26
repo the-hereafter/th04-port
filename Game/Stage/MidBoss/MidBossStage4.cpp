@@ -51,7 +51,8 @@ void CMidBossStage4::StartEncounter(bool second)
 void CMidBossStage4::Attack()
 {
 	const int frame = m_curPhaseFrame;
-	const bool left = m_curX < Sp(192);
+	// ReC98 th04_main.asm:11997-12004 uses jle (<= Sp(192)).
+	const bool left = m_curX <= Sp(192);
 	if (frame <= 24) {
 		m_curImage = frame / 8;
 		if (frame == 24) {

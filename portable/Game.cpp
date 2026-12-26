@@ -150,8 +150,10 @@ EMSCRIPTEN_KEEPALIVE int th05_tick(int render) {
         game->m_pCurScheme->PostPresent();
     }
     // Sample work before presentation / vsync waiting, using this tick's factor.
+    // Offline trace replay must remain deterministic regardless of host CPU jitter.
     const double budget = double(original::FrameDelay()) / std::max(1.f,game->m_fpsLimit);
-    original::RenderTiming(render && std::chrono::duration<double>(Clock::now()-begin).count() >= budget);
+    original::RenderTiming(render && !original::TraceReplayActive() &&
+        std::chrono::duration<double>(Clock::now()-begin).count() >= budget);
     ++ticks;
     if (lastStep) {
         CScheme* next=nullptr;

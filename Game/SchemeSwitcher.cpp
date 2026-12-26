@@ -43,6 +43,7 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
 	}
 
  if(curSchemeID==8) {
+  ++CGame::GVar().m_titleRandSeed;
   CTitleScreen* next=new CTitleScreen;next->Initialize(false,5,true);*ppOutNextScheme=next;*pOutNextSchemeID=SCHEME_TITLESCREEN;return true;
  }
  if(curSchemeID==SCHEME_TITLESCREEN && curSchemeExitValue==TITLESCREEN_END_MUSIC_ROOM) {
@@ -341,6 +342,7 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
 		}
 		if (curSchemeExitValue==HIGHSCORESCREEN_END_VIEW_END)
 		{
+			++CGame::GVar().m_titleRandSeed;
 			CTitleScreen *pScheme=new CTitleScreen;
 			pScheme->Initialize(false,4,true);
 			*ppOutNextScheme=(CScheme*)pScheme;

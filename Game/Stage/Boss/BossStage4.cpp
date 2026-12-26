@@ -110,10 +110,11 @@ void CBossStage4::Fire(ENEMY_SHOOT_INFO shot, bool tune, bool adjustSpeed, bool 
 
 void CBossStage4::Gather(float x, float y, int color, int points)
 {
-	const auto* p = m_pStage->m_pStageRes->m_palette + color * 3;
+	auto& res = *m_pStage->m_pStageRes;
 	// MAIN:8511 initializes +2. Reimu (26261-26277) retains it,
 	// whereas Marisa (14775,15293) explicitly reverses the direction.
-	m_pStage->m_pGatherEffect->AddEffect(x, y, Sp(256), m_reimu ? 2 : -2, p[0]/255.f, p[1]/255.f, p[2]/255.f, points);
+	m_pStage->m_pGatherEffect->AddEffect(x, y, Sp(256), m_reimu ? 2 : -2,
+		res.DisplayColorF(color, 0), res.DisplayColorF(color, 1), res.DisplayColorF(color, 2), points);
 }
 
 void CBossStage4::ShrinkingCircle(float x, float y)
@@ -1181,8 +1182,7 @@ void CBossStage4::DrawBackground()
 		m_pStage->m_pBackground->Draw();
 	} else {
 		auto& res = *m_pStage->m_pStageRes;
-		const auto* border = res.m_palette + 3;
-		res.ClearPlayArea(border[0]/255.f, border[1]/255.f, border[2]/255.f);
+		res.ClearPlayArea(res.DisplayColorF(1, 0), res.DisplayColorF(1, 1), res.DisplayColorF(1, 2));
 		if (auto* backdrop = res.m_spriteArray.GetImagePtr(16)) {
 			const float x = float(m_pStage->m_playAreaUpperLeftX + 64);
 			const float y = float(m_pStage->m_playAreaUpperLeftY + 56);
@@ -1196,9 +1196,8 @@ void CBossStage4::DrawBackground()
 	}
 	if (m_backgroundPhase == 1) {
 		auto& res = *m_pStage->m_pStageRes;
-		const auto* white = res.m_palette + 15 * 3;
 		if (res.m_pStageBB) res.DrawPlayAreaMask(res.m_pStageBB->GetMaskPtr(m_backgroundFrame / 8),
-			white[0]/255.f, white[1]/255.f, white[2]/255.f);
+			res.DisplayColorF(15, 0), res.DisplayColorF(15, 1), res.DisplayColorF(15, 2));
 	}
 }
 

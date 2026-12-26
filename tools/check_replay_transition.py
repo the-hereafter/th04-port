@@ -39,7 +39,9 @@ def check(exe, assets):
         direct = play('live', 1)
         assert len(second) == len(direct) > 1000 and second[0]['type'] == 'stage_init'
         assert second[0]['misses'] and second[0]['bombs_used']
-        assert second == direct
+        # Direct stage-2 replay starts RunStats frame counters from zero, whereas continuous play accumulates stage 1.
+        strip_run_counters = lambda rows: [{k: v for k, v in r.items() if k not in ('total_frames', 'std_frames')} for r in rows]
+        assert strip_run_counters(second) == strip_run_counters(direct)
         print('PASS live / continuous / direct including rank counters', len(live), len(direct))
 
         # A larger stage bonus can leave points rolling after the fade.

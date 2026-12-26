@@ -566,7 +566,12 @@ void CStage::ApplyPracticeSection()
   ++m_curFrame;
   if(m_pDialogue->IsRunning()){m_curGameKeyState=128;m_pDialogue->Step();m_curGameKeyState=0;return;}
   if(p.warp==1){if(!m_pMidBoss||m_pMidBoss->Step())throw std::runtime_error("Practice midboss phase ended before destination");}
-  else {if(!m_pBoss)throw std::runtime_error("Practice boss is missing");m_pBoss->Step();}
+  else {
+   if(!m_pBoss)throw std::runtime_error("Practice boss is missing");
+   m_pBoss->SnapshotBackground();
+   m_pBoss->StepBackgroundPreActor();
+   m_pBoss->Step();
+  }
  };
  m_practiceSeekDamage=1;
  int ticks=0;while(!ready()&&ticks++<20000)step();
@@ -588,7 +593,7 @@ void CStage::ApplyPracticeSection()
  }
  m_practiceSeekDamage=0;m_curFrame=stageFrame;
  m_shakeFromFrame=-1;m_shakeUntilFrame=-1;
- if(m_pBoss){m_pBoss->m_lastDrawnHP=0;m_pBoss->m_bHitThisFrame=false;m_pBoss->m_HPLostThisFrame=0;}
+ if(m_pBoss){m_pBoss->SnapshotBackground();m_pBoss->m_lastDrawnHP=0;m_pBoss->m_bHitThisFrame=false;m_pBoss->m_HPLostThisFrame=0;}
  if(m_pMidBoss)m_pMidBoss->m_lastDrawnHP=0;
  memset(m_pEnemyBullet->m_bullets,0,sizeof(m_pEnemyBullet->m_bullets));m_pEnemyBullet->m_clearEnemyBulletTimeLeft=0;
  m_pLaser->Initialize();

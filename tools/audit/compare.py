@@ -33,9 +33,11 @@ OBJECTS = [(name,kind,count,fields) for name,kind,_,count,_,_,fields in POOLS] +
 STAGE_FIELDS = 'next_stage scroll_line scroll_speed scroll_fraction scroll_delta'.split()
 CIRCLES = ('circles','circle',16,'slot flag age x y radius delta'.split())
 BOSS = ('boss_state','boss',1,'slot phase frame x y vx vy hp patnum end_hp'.split())
-FIELDS = ('stage rank turbo_mode px py input_key_det input_shift score score_delta score_delta_frame '
-          'power lives bombs continues ring_p ring_crc32 lcg_seed playperf playperf_min playperf_max '
-          'hit invinc respawn miss_time bombing bomb_frame shot_hit_counter stage_graze stage_point_items '
+FIELDS = ('stage rank turbo_mode px py options_x options_y input_key_det input_shift '
+          'score score0 score1 score2 score3 score4 score5 score6 score7 score_delta score_delta_frame '
+          'power shot_level lives bombs continues ring_p ring_crc32 lcg_seed playperf playperf_min playperf_max '
+          'hit invinc respawn miss_time bombing bomb_frame scroll_active std_frames total_frames '
+          'shot_hit_counter stage_graze stage_point_items '
           'item_playperf_raise item_playperf_lower extends_gained item_drop_cycle bullet_template_angle '
           'misses bombs_used dream dream_score power_overflow').split()
 
@@ -136,7 +138,9 @@ def decode(raw, demo, index, *, single=False, extended=False):
         raise ValueError('Invalid resident or stage frame')
     row.update(type='frame' if index else 'stage_init', segment=demo, frame=max(0,index-1),
                input_key_det=key if index else 0, input_shift=shift if index else 0,
-               input_source='stage_script' if single else 'post_DemoPlay', misses=row['miss_count'])
+               input_source='stage_script' if single else 'post_DemoPlay', misses=row['miss_count'],
+               slow_frames=row['total_slow_frames'],
+               **{f'score{i}': dg[0x4349 + i] for i in range(8)})
     for name,_,base,count,stride,layout,_ in POOLS:
         row[name]=[[i,*layout.unpack_from(dg,pos)] for i in range(count)
                    if dg[pos:=base+i*stride]]

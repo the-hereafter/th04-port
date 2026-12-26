@@ -19,10 +19,10 @@ std::uint8_t* opna_init(int hz) {
     return input;
 }
 
-int opna_load(int bank, unsigned length) {
+int opna_load(int bank, unsigned length, int board_26) {
     if (!length || length > sizeof(input)) return 0;
     if (bank == 2) return beeper->load(input, length);
-    return bank == 1 ? synth->load_efc(input, length) : synth->load_pmd(input, length);
+    return bank == 1 ? synth->load_efc(input, length) : synth->load_pmd(input, length, nullptr, board_26 != 0);
 }
 
 void opna_command(int command, float value) {

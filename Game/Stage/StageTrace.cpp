@@ -222,6 +222,17 @@ void CStage::DumpTrace(bool initial) const
 	    (!replay || original::Trace().playperfKnown) ? "true" : "false",
 	    (!replay || original::Trace().turboKnown) ? "true" : "false");
 	const int dreamScore = m_dreamScore;
+	const int optX = m_pChara->HasValidOptionPos() ? int(m_pChara->GetOptionX()) : 0;
+	const int optY = m_pChara->HasValidOptionPos() ? int(m_pChara->GetOptionY()) : 0;
+	const int scrollActive = int(!(m_bInCharaBomb && m_pChara->BombHidesBackground()));
+	const int s0 = m_nContinueUsed;
+	const int s1 = m_drawScore % 10;
+	const int s2 = (m_drawScore / 10) % 10;
+	const int s3 = (m_drawScore / 100) % 10;
+	const int s4 = (m_drawScore / 1000) % 10;
+	const int s5 = (m_drawScore / 10000) % 10;
+	const int s6 = (m_drawScore / 100000) % 10;
+	const int s7 = m_drawScore / 1000000;
 	const size_t end = strlen(line) - 1; // Extend the existing v1 object, preserving all keys.
 	snprintf(line + end, sizeof(line) - end,
 	         ",\"schema_version\":2,\"rank\":%d,\"turbo_mode\":%d,\"resident_turbo_mode\":%d,\"playperf_"
@@ -229,14 +240,21 @@ void CStage::DumpTrace(bool initial) const
 	         "items\":%d,\"stage_graze\":%d,\"dream\":%d,\"dream_score\":%d,\"item_playperf_raise\":%d,"
 	         "\"item_playperf_lower\":%d,\"bullet_template_angle\":%u,\"item_drop_cycle\":%d,\"miss_time\":%"
 	         "d,\"bombing\":%d,\"bomb_frame\":%d,\"shot_hit_counter\":%u,\"power_overflow\":%d,\"input_key_"
-	         "det\":%d,\"input_shift\":%d,\"input_source\":\"port_consumed\",\"input_missing\":%s}",
+	         "det\":%d,\"input_shift\":%d,\"input_source\":\"port_consumed\",\"input_missing\":%s,"
+	         "\"options_x\":%d,\"options_y\":%d,\"std_frames\":%u,\"total_frames\":%u,\"slow_frames\":%u,"
+	         "\"slowdown\":%d,\"scroll_active\":%d,\"shot_level\":%d,"
+	         "\"score0\":%d,\"score1\":%d,\"score2\":%d,\"score3\":%d,\"score4\":%d,\"score5\":%d,"
+	         "\"score6\":%d,\"score7\":%d}",
 	         CGame::GVar().m_playDifficulty, int(CGame::GVar().m_runTurboMode),
 	         int(CGame::GVar().m_turboMode), m_playerPerformanceLowerBound, m_playerPerformanceUpperBound,
 	         m_drawScoreDelta, m_extendsGained, m_curNPointItem, m_curNGraze, m_curDream, dreamScore,
 	         m_itemRankProgress, m_itemMissRankProgress, unsigned(rng.bulletTemplateAngle),
 	         m_pEnemy->m_enemyDropTableIdx, m_pChara->m_nextLifeComeTimeLeft, int(m_bInCharaBomb),
 	         m_pChara->m_bombTimer, unsigned(m_pCharaBullet->m_originalHitCounter), m_powerOverflowLevel, key,
-	         shift, input.interpolated ? "true" : "false");
+	         shift, input.interpolated ? "true" : "false",
+	         optX, optY, unsigned(stats.stdFrames), unsigned(stats.frames), unsigned(stats.slowFrames),
+	         original::FrameDelay(), scrollActive, m_pChara->m_powerLevel,
+	         s0, s1, s2, s3, s4, s5, s6, s7);
 	// Optional audit snapshots use TH04 slot numbers even though the host
 	// reserves a larger gap between the pellet and sprite pools.
 	static const bool auditObjects = std::getenv("TH04_AUDIT_OBJECTS") != nullptr;

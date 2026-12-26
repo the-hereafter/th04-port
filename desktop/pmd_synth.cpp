@@ -38,7 +38,14 @@ constexpr std::uint8_t kFallbackPatch[25] = {
     2, 3, 1, 1, 27, 36, 5, 12, 31, 31, 30, 31, 17, 16, 10, 11, 4, 4, 2, 2, 0x8a, 0x79, 0x3a, 0x4a, 0x1c,
 };
 
-// PMD rhythm-pattern bits select SSG-C effects, not the OPNA rhythm kit.
+// Retail PMD86.COM (/N- in GAME.BAT) triggers both OPNA ADPCM-A rhythm
+// (table at PMD86.COM:0x3f62) and the lowest-bit SSG-C percussion effect.
+constexpr std::uint8_t kRhythmPatternMap[11][3] = {
+    {0x18, 0xdf, 0x01}, {0x19, 0xdf, 0x02}, {0x1c, 0x5f, 0x10},
+    {0x1c, 0xdf, 0x10}, {0x1c, 0x9f, 0x10}, {0x1d, 0xd3, 0x20},
+    {0x19, 0xdf, 0x02}, {0x1b, 0x9c, 0x88}, {0x1a, 0x9d, 0x04},
+    {0x1a, 0xdf, 0x04}, {0x1a, 0x5e, 0x04},
+};
 struct PercussionSegment { int count, tone, noise, mixer, volume, envelope, tone_step, noise_step; };
 constexpr PercussionSegment kPercussion[11][2] = {
     {{1, 1500, 31, 54, 15, 0, 127, 0}, {8, 1700, 0, 62, 16, 1200, 127, 0}},
@@ -161,11 +168,13 @@ bool p86_name(const std::uint8_t* data, std::size_t size, std::size_t offset) no
 } // namespace
 
 PmdSynth::PmdSynth(int sample_rate) noexcept
-    : sample_rate_(sample_rate > 0 ? std::clamp(sample_rate, 1000, 768000) : 44100) {
-    chip_.set_psg_gain(1, 4); // PMD's SSG-to-FM mix ratio.
+    : sample_rate_(sample_rate > 0 ? std::clamp(sample_rate, 1000, 768000) : 44100),
+      dc_pole_(static_cast<float>(std::exp(-kTau * 23.1 / static_cast<double>(sample_rate_)))) {
+    chip_.set_psg_gain(1, 2); // PC-9801-86 / YM2608 SSG-to-FM mix ratio (~-9.5 dB vs FM).
     chip_.write_low(0x29, 0x83); // FM6 must also work with BGM off.
 
-    // 为无外部 YM2608 节奏 ROM 的环境合成 6 路高冲击力复古 PCM 鼓组 (0:BD 1:SD 2:TOP 3:HH 4:TOM 5:RIM)
+    // Fallback synthetic PCM drum kit calibrated to retail YM2608 ADPCM-A ROM peak/RMS
+    // (0:BD 1:SD 2:TOP 3:HH 4:TOM 5:RIM) when no external 8 KiB rhythm ROM is loaded.
     try {
     constexpr std::uint32_t kDrumRate = 22050;
     std::uint32_t rng = 0x2608A197u;
@@ -173,46 +182,47 @@ PmdSynth::PmdSynth(int sample_rate) noexcept
         rng = rng * 1664525u + 1013904223u;
         return static_cast<float>(static_cast<std::int32_t>(rng >> 8)) / 8388608.0f - 1.0f;
     };
-    auto load_drum = [&](std::size_t voice, std::size_t len, auto gen) {
+    auto load_drum = [&](std::size_t voice, std::size_t len, float amp, auto gen) {
         std::vector<std::int16_t> buf(len);
         for (std::size_t i = 0; i < len; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(kDrumRate);
             const float u = static_cast<float>(i) / static_cast<float>(len);
             const float s = std::clamp(static_cast<float>(gen(t, u)), -1.0f, 1.0f);
-            buf[i] = static_cast<std::int16_t>(s * 24000.0f);
+            buf[i] = static_cast<std::int16_t>(s * amp);
         }
         (void)chip_.set_rhythm_sample(voice, kDrumRate, buf.data(), buf.size());
     };
-    load_drum(0, 3600, [&](float t, float u) {
-        const float env = std::exp(-u * 6.5f);
-        const float freq = 48.0f + 135.0f * std::exp(-t * 42.0f);
-        return (std::sin(kTau * freq * t) + 0.25f * next_noise() * std::exp(-t * 140.0f)) * env;
+    load_drum(0, 1250, 30000.0f, [&](float t, float u) {
+        const float env = std::exp(-u * 2.1f);
+        const float freq = 52.0f + 140.0f * std::exp(-t * 55.0f);
+        return (std::sin(kTau * freq * t) + 0.25f * next_noise() * std::exp(-t * 180.0f)) * env;
     });
-    load_drum(1, 3200, [&](float t, float u) {
-        const float body = std::sin(kTau * (185.0f + 90.0f * std::exp(-t * 35.0f)) * t) * std::exp(-u * 8.0f);
-        const float snap = next_noise() * std::exp(-u * 5.2f);
-        return 0.55f * body + 0.75f * snap;
+    load_drum(1, 1800, 29000.0f, [&](float t, float u) {
+        const float body = std::sin(kTau * (185.0f + 90.0f * std::exp(-t * 45.0f)) * t) * std::exp(-u * 6.0f);
+        const float snap = next_noise() * std::exp(-u * 6.0f);
+        return 0.60f * body + 0.85f * snap;
     });
-    load_drum(2, 9000, [&](float t, float u) {
+    load_drum(2, 11000, 31500.0f, [&](float t, float u) {
         const float metallic = std::sin(kTau * 540.0f * t) * std::sin(kTau * 811.0f * t);
-        return (0.78f * next_noise() + 0.22f * metallic) * std::exp(-u * 4.5f) * 0.7f;
+        return (0.85f * next_noise() + 0.25f * metallic)
+            * (0.90f * std::exp(-u * 55.0f) + 0.10f * std::exp(-u * 6.0f));
     });
-    load_drum(3, 1400, [&](float t, float u) {
+    load_drum(3, 1000, 27000.0f, [&](float t, float u) {
         const float metallic = std::sin(kTau * 680.0f * t) * std::sin(kTau * 1023.0f * t);
-        return (0.82f * next_noise() + 0.18f * metallic) * std::exp(-u * 7.5f) * 0.65f;
+        return (0.85f * next_noise() + 0.30f * metallic) * std::exp(-u * 2.1f);
     });
-    load_drum(4, 3800, [&](float t, float u) {
-        const float freq = 95.0f + 120.0f * std::exp(-t * 28.0f);
-        return std::sin(kTau * freq * t) * std::exp(-u * 5.5f) * 0.9f;
+    load_drum(4, 3100, 27500.0f, [&](float t, float u) {
+        const float freq = 95.0f + 120.0f * std::exp(-t * 32.0f);
+        return std::sin(kTau * freq * t) * std::exp(-u * 5.0f);
     });
-    load_drum(5, 1100, [&](float t, float u) {
-        const float click = std::sin(kTau * 920.0f * t) * 0.6f + next_noise() * 0.5f;
-        return click * std::exp(-u * 10.0f);
+    load_drum(5, 700, 29000.0f, [&](float t, float u) {
+        const float click = std::sin(kTau * 920.0f * t) * 0.70f + next_noise() * 0.55f;
+        return click * std::exp(-u * 4.0f);
     });
     } catch (...) {}
 }
 
-bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string* error) {
+bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string* error, bool board_26) {
     const auto fail = [error](const char* reason) {
         if (error != nullptr) {
             *error = reason;
@@ -329,7 +339,8 @@ bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string*
     // all, retain the OPNA/FM6 default (including SE-only playback).
     const bool lower_fm = tracks_[0].position || tracks_[1].position || tracks_[2].position;
     const bool upper_fm = tracks_[3].position || tracks_[4].position || tracks_[5].position;
-    se_channel_ = lower_fm && !upper_fm ? 2 : 5;
+    board_26_ = board_26;
+    se_channel_ = board_26_ || (lower_fm && !upper_fm) ? 2 : 5;
     measure_ = measure_tick_ = 0;
     measure_length_ = 96;
     timer_b_ = 200;
@@ -338,8 +349,9 @@ bool PmdSynth::load_pmd(const std::uint8_t* data, std::size_t size, std::string*
     const int startup_delta = sample_rate_ == 55467 ? 12 : 11;
     until_tick_ = std::int64_t{sample_rate_} * OpnaChip::clocks_per_sample * (16 * (256 - timer_b_) - startup_delta);
     until_timer_a_ = std::int64_t{sample_rate_} * kTimerAClocks;
-    noise_period_ = fm_down_ = ssg_down_ = rhythm_down_ = 0;
-    rhythm_volume_ = 60;
+    noise_period_ = ssg_down_ = rhythm_down_ = 0;
+    fm_down_ = board_26_ ? 16 : 0; // Retail PMD.COM defaults /DF to 16; PMD86.COM defaults to 0.
+    rhythm_volume_ = 48;
     sequence_seed_ = 0;
     fade_left_ = fade_total_ = 0;
     paused_ = false;
@@ -496,6 +508,7 @@ void PmdSynth::adopt_bgm(PmdSynth& prepared) noexcept {
     swap(fade_left_, prepared.fade_left_);
     swap(fade_total_, prepared.fade_total_);
     swap(fade_start_, prepared.fade_start_);
+    swap(board_26_, prepared.board_26_);
     swap(loaded_, prepared.loaded_);
     swap(paused_, prepared.paused_);
     swap(sequencing_, prepared.sequencing_);
@@ -594,10 +607,12 @@ void PmdSynth::output_bgm_register(unsigned address, int value) noexcept {
             value = std::min(127, (value & 127) + bgm_attenuation_);
         }
     } else if (address >= 0x08 && address <= 0x0a) {
+        // SSG volume/fade (including hardware-envelope percussion) scales via chip_.set_psg_gain().
         if (bgm_attenuation_ >= 127) { value = 0; }
-        else if ((value & 16) == 0) { value = std::max(0, (value & 15) - (bgm_attenuation_ + 1) / 2); }
+    } else if (address == 0x10) {
+        if ((value & 0x80) == 0 && bgm_attenuation_ >= 63) { return; }
     } else if (address == 0x11) {
-        value = std::min(63, (value & 63) + bgm_attenuation_);
+        value = std::max(0, (value & 63) - bgm_attenuation_);
     }
     if (address < 0x100) { chip_.write_low(static_cast<std::uint8_t>(address), static_cast<std::uint8_t>(value)); }
     else { chip_.write_high(static_cast<std::uint8_t>(address), static_cast<std::uint8_t>(value)); }
@@ -606,7 +621,11 @@ void PmdSynth::output_bgm_register(unsigned address, int value) noexcept {
 void PmdSynth::refresh_bgm_gain() noexcept {
     const float fade = fade_total_ == 0 ? 1.0f
         : static_cast<float>(fade_start_ * (static_cast<double>(fade_left_) / fade_total_));
-    const int attenuation = gain_attenuation(loaded_ && !paused_ ? bgm_volume_ * fade : 0.0f);
+    const float gain = loaded_ && !paused_ ? std::clamp(bgm_volume_ * fade, 0.0f, 1.0f) : 0.0f;
+    // Scale SSG linearly at its 1/2 PC-9801-86 mix ratio so both tone and
+    // hardware-envelope percussion fade cleanly without touching FM SE.
+    chip_.set_psg_gain(static_cast<std::uint16_t>(std::lround(gain * 16384.0f)), 32768);
+    const int attenuation = gain_attenuation(gain);
     if (attenuation == bgm_attenuation_) { return; }
     bgm_attenuation_ = attenuation;
     // Apply BGM gain at its sources, not to the shared PCM mix: a paused,
@@ -618,6 +637,7 @@ void PmdSynth::refresh_bgm_gain() noexcept {
             output_bgm_register(address, bgm_regs_[address]);
         }
     }
+    if (bgm_attenuation_ >= 63) { chip_.write_low(0x10, 0xff); }
 }
 
 void PmdSynth::stop_se() noexcept {
@@ -930,28 +950,33 @@ bool PmdSynth::command(std::size_t index, std::size_t& pc, std::uint8_t opcode) 
             write_fm(index, 0xb4, (t.pan << 6) | (fm_[index].pan_delay == 0 ? fm_[index].am_pm : 0));
         }
         break;
-    case 0xeb: rhythm_key(value); break;
+    case 0xeb: if (!board_26_) { rhythm_key(value); } break;
     case 0xea:
     case 0xe9: {
-        const int drum = (value >> 5) - 1;
-        if (drum < 0 || drum >= 6) { return false; }
-        auto& reg = rhythm_regs_[drum];
-        reg = opcode == 0xea ? ((reg & 0xc0) | (value & 31)) : ((reg & 31) | ((value & 3) << 6));
-        write_low(0x18 + drum, reg);
+        if (!board_26_) {
+            const int drum = (value >> 5) - 1;
+            if (drum < 0 || drum >= 6) { return false; }
+            auto& reg = rhythm_regs_[drum];
+            reg = opcode == 0xea ? ((reg & 0xc0) | (value & 31)) : ((reg & 31) | ((value & 3) << 6));
+            write_low(0x18 + drum, reg);
+        }
         break;
     }
-    case 0xe8: rhythm_volume_ = value; rhythm_level(); break;
+    case 0xe8: if (!board_26_) { rhythm_volume_ = std::clamp(value, 0, 63); rhythm_level(); } break;
     case 0xe7: if (!rhythm) { t.shift = std::clamp(t.shift + delta, -32768, 32767); } break;
     case 0xe6:
-        rhythm_volume_ = std::max(-32768, rhythm_volume_ + delta);
-        if (rhythm_volume_ >= 64) { rhythm_volume_ = (rhythm_volume_ & 0x80) != 0 ? 0 : 63; }
-        rhythm_level();
+        if (!board_26_) {
+            rhythm_volume_ = std::clamp(rhythm_volume_ + delta, 0, 63);
+            rhythm_level();
+        }
         break;
     case 0xe5: {
-        if (value < 1 || value > 6) { return false; }
-        auto& reg = rhythm_regs_[value - 1];
-        reg = (reg & 0xe0) | std::clamp((reg & 31) + signed_byte(arg[1]), 0, 31);
-        write_low(0x17 + value, reg);
+        if (!board_26_) {
+            if (value < 1 || value > 6) { return false; }
+            auto& reg = rhythm_regs_[value - 1];
+            reg = (reg & 0xe0) | std::clamp((reg & 31) + signed_byte(arg[1]), 0, 31);
+            write_low(0x17 + value, reg);
+        }
         break;
     }
     case 0xe4: if (fm) { fm_[index].hard_lfo_delay = value; } break;
@@ -1036,8 +1061,13 @@ bool PmdSynth::command(std::size_t index, std::size_t& pc, std::uint8_t opcode) 
         case 0xfe: fm_down_ = std::clamp(fm_down_ + signed_byte(arg[1]), 0, 255); break;
         case 0xfd: ssg_down_ = arg[1]; break;
         case 0xfc: ssg_down_ = std::clamp(ssg_down_ + signed_byte(arg[1]), 0, 255); break;
-        case 0xf9: rhythm_down_ = arg[1]; break;
-        case 0xf5: case 0xf6: case 0xf7: case 0xf8: case 0xfa: case 0xfb: break;
+        case 0xf9: if (!board_26_) { rhythm_down_ = arg[1]; } break;
+        case 0xf8:
+            if (!board_26_) {
+                rhythm_down_ = arg[1] == 0 ? 0 : std::clamp(rhythm_down_ + signed_byte(arg[1]), 0, 255);
+            }
+            break;
+        case 0xf5: case 0xf6: case 0xf7: case 0xfa: case 0xfb: break;
         default: return false;
         }
         break;
@@ -1161,9 +1191,24 @@ void PmdSynth::tick_track(std::size_t index, int timer_a_ticks) noexcept {
                 }
                 if (!contains(pc)) { break; }
                 t.remaining = song_[pc++];
-                if (!t.muted) {
-                    for (int bit = 0; bit < 11; ++bit) {
-                        if ((mask & (1 << bit)) != 0) { percussion_start(bit); break; }
+                if (!t.muted && mask != 0) {
+                    if (!board_26_) {
+                        for (int bit = 0; bit < 11; ++bit) {
+                            if ((mask & (1 << bit)) != 0) {
+                                write_low(kRhythmPatternMap[bit][0], kRhythmPatternMap[bit][1]);
+                                int key = kRhythmPatternMap[bit][2];
+                                if ((key & 0x80) != 0) {
+                                    write_low(0x10, 0x84);
+                                    key = 0x08;
+                                }
+                                write_low(0x10, key);
+                            }
+                        }
+                    }
+                    if (fade_left_ == 0) {
+                        for (int bit = 0; bit < 11; ++bit) {
+                            if ((mask & (1 << bit)) != 0) { percussion_start(bit); break; }
+                        }
                     }
                 }
                 return;
@@ -1690,8 +1735,18 @@ void PmdSynth::render_stereo_i16(std::int16_t* out_interleaved, std::size_t fram
             // A single render advances the shared FM/LFO/envelope hardware.
             chip_.render_resampled(static_cast<std::uint32_t>(sample_rate_), left, right);
         }
-        *out_interleaved++ = linear_pcm(left);
-        *out_interleaved++ = linear_pcm(right);
+        // First-order ~23 Hz AC-coupling high-pass filter (matching PC-9801-86 / opentouhou)
+        // removes the unipolar DC offset produced by YM2608 SSG channels.
+        float out_l = left - dc_prev_in_[0] + dc_pole_ * dc_prev_out_[0];
+        float out_r = right - dc_prev_in_[1] + dc_pole_ * dc_prev_out_[1];
+        if (std::abs(out_l) < 1e-18f) { out_l = 0.0f; }
+        if (std::abs(out_r) < 1e-18f) { out_r = 0.0f; }
+        dc_prev_in_[0] = left;
+        dc_prev_out_[0] = out_l;
+        dc_prev_in_[1] = right;
+        dc_prev_out_[1] = out_r;
+        *out_interleaved++ = linear_pcm(out_l);
+        *out_interleaved++ = linear_pcm(out_r);
     }
 }
 
