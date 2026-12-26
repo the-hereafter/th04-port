@@ -132,6 +132,56 @@ struct PracticeTests {
     }
     locale::GameLanguage() = language;
  }
+ static void checkAudioFocus() {
+    using namespace th04_desktop;
+    auto& pack=CGame::s_pCurGame->m_th5Dat2;
+    const int song=pack.GetChildFileIndex("ST00.M86");
+    assert(song>=0);
+    auto play=[&] {
+        assert(LoadPmdSong(pack.GetChildFileContentPointer(song),
+                           pack.GetChildFileLength(song),0,1.f,false));
+        AudioPlay();
+    };
+    auto audible=[](int blocks=4) {
+        std::array<std::int16_t,2048> pcm;
+        bool heard=false;
+        for (int i=0;i<blocks;++i) {
+            pcm.fill(123);
+            RenderAudioForTest(pcm.data(),pcm.size()/2);
+            for (auto sample:pcm) heard|=sample!=0;
+        }
+        return heard;
+    };
+    AudioSetVolume(1.f);
+    AudioSetEffectVolume(1.f);
+    play();
+    assert(audible());
+    CPMDPlayer::OnDeactivate();
+    assert(!audible());
+    play(); // Background track changes must not bypass the focus mute.
+    assert(!audible());
+    CPMDPlayer::OnActivate();
+    assert(audible());
+    AudioPause();
+    CPMDPlayer::OnDeactivate();
+    assert(!audible(16));
+    CPMDPlayer::OnActivate();
+    assert(!audible()); // Restoring focus must not unpause playback.
+    AudioResume();
+    assert(audible());
+    AudioStop();
+    for (bool beep:{false,true}) {
+        CPMDPlayer::OnDeactivate();
+        AudioPlaySe(1,beep);
+        assert(!audible(48));
+        CPMDPlayer::OnActivate();
+        assert(!audible()); // No backlog of effects.
+        AudioPlaySe(1,beep);
+        assert(audible());
+        audible(48);
+    }
+    puts("Audio focus: PMD, paused music, FM and beeper effects verified");
+ }
  static void checkBeeper() {
     auto& pack=CGame::s_pCurGame->m_th5Dat2;
     const int id=pack.GetChildFileIndex("MIKO.EFS");
@@ -1157,6 +1207,7 @@ struct PracticeTests {
     v.OnBeginGame();
     checkBeeper();
     checkPmdRhythmAndBoard();
+    checkAudioFocus();
     checkClearBonus();
     checkEndings();
     checkBossAttackLimits();

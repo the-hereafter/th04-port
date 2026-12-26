@@ -15,6 +15,10 @@ void* GetGLProcAddress(const char* name) noexcept;
 void ToggleFullscreen() noexcept;
 
 bool InitAudio();
+void SetAudioFocused(bool focused) noexcept;
+#if defined(TH04_ROUND2_TEST)
+void RenderAudioForTest(std::int16_t* out, std::size_t frames);
+#endif
 void ShutdownAudio() noexcept;
 bool LoadEfsBank(const unsigned char* data, int size);
 bool LoadEfcBank(const unsigned char* data, int size);

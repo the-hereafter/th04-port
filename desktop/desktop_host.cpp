@@ -87,6 +87,7 @@ th04::EfsBeeper g_beeper(th04::AudioDriver::kSampleRate);
 th04::PmdSynth g_synth(th04::AudioDriver::kSampleRate);
 th04::AudioDriver g_audio;
 bool g_audio_ready = false;
+bool g_audio_focused = true; // Protected by g_audio.mutex(), independent of playback and volume.
 std::array<std::uint8_t, 0x2000> g_external_rhythm_rom{};
 bool g_external_rhythm_rom_loaded = false;
 bool g_external_rhythm_rom_probed = false;
@@ -381,6 +382,7 @@ bool CreateWindowAndGL(const char* title, int width, int height) {
     }
     SDL_GL_SetSwapInterval((g_smoke_mode || g_unpaced) ? 0 : 1);
     if (!g_smoke_mode) {
+        SetAudioFocused((SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0);
         InitAudio();
     }
     return true;
@@ -440,6 +442,29 @@ void ToggleFullscreen() noexcept {
     }
 }
 
+void SetAudioFocused(bool focused) noexcept {
+    std::lock_guard<std::mutex> lock(g_audio.mutex());
+    g_audio_focused = focused;
+}
+
+// AudioDriver holds the audio mutex. Let music advance and effects expire in
+// the background, then silence the complete mix without changing player state.
+static void MixAudio(std::int16_t* out, std::size_t frames) {
+    g_synth.render_stereo_i16(out, frames);
+    g_beeper.mix(out, frames);
+    g_album.mix(out, frames);
+    if (!g_audio_focused) {
+        std::fill_n(out, frames * th04::AudioDriver::kChannels, std::int16_t{0});
+    }
+}
+
+#if defined(TH04_ROUND2_TEST)
+void RenderAudioForTest(std::int16_t* out, std::size_t frames) {
+    std::lock_guard<std::mutex> lock(g_audio.mutex());
+    MixAudio(out, frames);
+}
+#endif
+
 bool InitAudio() {
     if (!g_external_rhythm_rom_probed) {
         g_external_rhythm_rom_probed = true;
@@ -466,11 +491,7 @@ bool InitAudio() {
     }
     if (g_muted) return true;
     if (g_audio_ready) return true;
-    g_audio_ready = g_audio.init([](std::int16_t* out, std::size_t frames) {
-        g_synth.render_stereo_i16(out, frames);
-        g_beeper.mix(out, frames);
-        g_album.mix(out,frames);
-    });
+    g_audio_ready = g_audio.init(MixAudio);
     if (!g_audio_ready) {
         std::cerr << "[th04-port] Audio device initialization failed: " << SDL_GetError() << "\n";
     }
@@ -800,6 +821,13 @@ std::map<std::string,std::string> command_fields(const std::string& line) {
     return fields;
 }
 
+bool poll_mirror_event(SDL_Event& ev) {
+    if (!SDL_PollEvent(&ev)) return false;
+    if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) th04_desktop::SetAudioFocused(false);
+    if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) th04_desktop::SetAudioFocused(true);
+    return true;
+}
+
 int run_live_mirror(FrameDump& frames) {
 #ifdef _WIN32
     HANDLE input=GetStdHandle(STD_INPUT_HANDLE);
@@ -809,7 +837,7 @@ int run_live_mirror(FrameDump& frames) {
     th04_live_idle();th05_draw();th05_present();th04_desktop::SwapWindowBuffers();
     while(running&&th05_alive()){
         SDL_Event ev;bool repaint=false;
-        while(SDL_PollEvent(&ev)){
+        while(poll_mirror_event(ev)){
             if(ev.type==SDL_EVENT_QUIT||(ev.type==SDL_EVENT_KEY_DOWN&&ev.key.scancode==SDL_SCANCODE_ESCAPE))running=false;
             if(ev.type==SDL_EVENT_KEY_DOWN&&!ev.key.repeat&&ev.key.scancode==SDL_SCANCODE_F11)th04_desktop::ToggleFullscreen();
             if(ev.type==SDL_EVENT_WINDOW_EXPOSED||ev.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)repaint=true;
@@ -854,7 +882,7 @@ int run_live_mirror(FrameDump& frames) {
                         if(dumping&&!frames.frame(active_segment,next_body,1u|(next_body<frame?2u:0u)))throw std::runtime_error("Frame dump write failed");
                         ++next_body;dirty=true;needs_draw=!dumping;
                         // A large boundary gap must not starve the OS event queue.
-                        while(SDL_PollEvent(&ev)){
+                        while(poll_mirror_event(ev)){
                             if(ev.type==SDL_EVENT_QUIT||(ev.type==SDL_EVENT_KEY_DOWN&&ev.key.scancode==SDL_SCANCODE_ESCAPE))running=false;
                             if(ev.type==SDL_EVENT_KEY_DOWN&&!ev.key.repeat&&ev.key.scancode==SDL_SCANCODE_F11)th04_desktop::ToggleFullscreen();
                         }
@@ -1140,12 +1168,19 @@ int run_desktop(const RunOptions& opt) {
                 std::fill_n(g_scancode_down, SDL_SCANCODE_COUNT, false);
                 pacer.Reset();
                 prev_vsync_swapped = false;
-                if(!opt.watch){th05_mouse(-1,-1,0);th05_focus(0);}else fast=false;
+                if (!opt.watch) {
+                    th05_mouse(-1,-1,0);
+                    th05_focus(0);
+                } else {
+                    fast = false;
+                    th04_desktop::SetAudioFocused(false);
+                }
             } else if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
                 display_refresh_hz = th04_desktop::GetDisplayRefreshHz();
                 pacer.Reset();
                 prev_vsync_swapped = false;
-                if(!opt.watch)th05_focus(1);
+                if (!opt.watch) th05_focus(1);
+                else th04_desktop::SetAudioFocused(true);
             }
         }
 
