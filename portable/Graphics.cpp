@@ -5,6 +5,7 @@
 #include "Graphics.hpp"
 #ifdef __EMSCRIPTEN__
 #include <GLES2/gl2.h>
+#include <emscripten.h>
 #else
 #include <GL/glext.h>
 #include "../desktop/desktop_host.hpp"
@@ -182,6 +183,13 @@ struct ScreenPass { size_t before; std::function<void()> draw; };
 static std::vector<ScreenPass> screenPasses;
 static size_t recorded=0;
 static bool recording=false, moving=false, reusable=false;
+// Defer the projectile pass and layers above it to the actual output. Keep
+// the background, terrain filter and plane operations on the original FBO.
+static constexpr size_t nativeOnly=size_t(-1);
+static size_t foreground=nativeOnly, projectileEnd=0;
+static GLint gridUniform;
+static void ResolveNative();
+static void PresentForeground(int x,int y,int width,int height);
 static int phase=256;
 static Offset offset;
 struct Sample { unsigned frame=0; float x=0,y=0; Offset delta; };
@@ -197,9 +205,25 @@ void BeginMotion(bool enabled) {
     if(!enabled) samples.clear();
 }
 void EndMotion() { recording=false; }
+void BeginProjectileLayer() {
+    if(!recording || !reusable) return;
+#ifdef TH04_MOTION_AUDIT
+    if(motion_audit::LegacyPellets()) return;
+#endif
+    Flush();
+    foreground=recorded;
+}
+void EndProjectileLayer() {
+    if(foreground==nativeOnly) return;
+    Flush();
+    projectileEnd=recorded;
+    if(foreground==projectileEnd) foreground=nativeOnly;
+}
 void FramebufferEffect(const std::function<void()>& draw) {
     if(!recording || !reusable) { draw(); return; }
     Flush();
+    // Shake, fades and palette effects require a complete native source.
+    ResolveNative();
     screenPasses.push_back({recorded,draw});
     recording=false;
     draw();
@@ -266,6 +290,7 @@ bool Initialize(){
  attribute vec2 texcoord;
  uniform mat4 transform;
  uniform int phase;
+ uniform vec4 outputGrid;
  uniform vec4 pelletShadow;
  uniform int spriteRows;
  uniform bool terrainLayer;
@@ -276,8 +301,12 @@ bool Initialize(){
     gl_PointSize=1.;
     vec2 shift=mix(motion.xy,motion.zw,float(phase)/256.);
     // Move sprites and their hit markers as a unit on the game pixel grid.
-    if(!terrainLayer && spriteRows==0 && pelletShadow.a==0.) shift=floor(shift+.5);
+    if(outputGrid.x>0.) {
+       // Snap at the destination resolution, with separate X/Y aspect scales.
+       shift=floor(shift*outputGrid.xy+.5)/outputGrid.xy;
+    } else if(!terrainLayer && spriteRows==0 && pelletShadow.a==0.) shift=floor(shift+.5);
     gl_Position.xy+=shift*vec2(1./320.,-1./240.);
+    if(outputGrid.z>0.) gl_Position.y*=1.2;
     uv=texcoord; tint=color;
  })";
  const char* fs=
@@ -369,6 +398,7 @@ bool Initialize(){
  spriteRowsUniform=glGetUniformLocation(program,"spriteRows");
  pelletShadowUniform=glGetUniformLocation(program,"pelletShadow");
  phaseUniform=glGetUniformLocation(program,"phase");
+ gridUniform=glGetUniformLocation(program,"outputGrid");
 #ifdef TH04_MOTION_AUDIT
  auditUniform=glGetUniformLocation(program,"auditColor");
 #endif
@@ -383,13 +413,20 @@ bool Initialize(){
  glGenTextures(1,&gameTexture);glBindTexture(GL_TEXTURE_2D,gameTexture);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,640,surfaceHeight,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
  glGenFramebuffers(1,&gameFramebuffer);glBindFramebuffer(GL_FRAMEBUFFER,gameFramebuffer);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gameTexture,0);glGenRenderbuffers(1,&gameDepth);glBindRenderbuffer(GL_RENDERBUFFER,gameDepth);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,640,surfaceHeight);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,gameDepth);return glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
 }
-void BeginFrame(){Flush();recorded=0;drawCalls=submitted=0;glBindFramebuffer(GL_FRAMEBUFFER,gameFramebuffer);glViewport(0,0,640,surfaceHeight);}
+void BeginFrame(){Flush();foreground=nativeOnly;recorded=0;drawCalls=submitted=0;glBindFramebuffer(GL_FRAMEBUFFER,gameFramebuffer);glViewport(0,0,640,surfaceHeight);}
 void Present(){
  Flush();const auto oldProjection=projection,oldModel=model;const auto oldMode=matrixMode;PushAttrib(GL_ALL_ATTRIB_BITS);
  glBindFramebuffer(GL_FRAMEBUFFER,0);
 #ifdef __EMSCRIPTEN__
- // The canvas clips off both margins.
- glViewport(0, -(surfaceHeight - 400) / 2, 640, surfaceHeight);
+ // Size the drawing buffer on option transitions only. CSS dimensions and
+ // pointer coordinates remain in logical game units.
+ static int canvasScale=1;
+ const int scale=reusable ? 2 : 1;
+ if(scale!=canvasScale) {
+    EM_ASM({ Module.canvas.width=640*$0; Module.canvas.height=400*$0; },scale);
+    canvasScale=scale;
+ }
+ glViewport(0, -(surfaceHeight - 400) / 2*scale, 640*scale, surfaceHeight*scale);
  constexpr int margin=0;
 #else
  int fbW=640,fbH=480;th04_desktop::GetDrawableSize(&fbW,&fbH);
@@ -401,6 +438,12 @@ void Present(){
  constexpr int margin=(surfaceHeight-400)/2;
 #endif
  Disable(GL_BLEND);Disable(GL_SCISSOR_TEST);Disable(GL_DEPTH_TEST);Disable(GL_POLYGON_STIPPLE);Enable(GL_TEXTURE_2D);BindTexture(GL_TEXTURE_2D,gameTexture);TexEnv(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE);PolygonMode(GL_FRONT_AND_BACK,GL_FILL);ColorMask(1,1,1,1);MatrixMode(GL_PROJECTION);Identity();Ortho(0,640,margin,surfaceHeight-margin,-1,1);MatrixMode(GL_MODELVIEW);Identity();Color(1,1,1,1);Begin(GL_QUADS);TexCoord(0,0);Vertex(0,0);TexCoord(1,0);Vertex(640,0);TexCoord(1,1);Vertex(640,480);TexCoord(0,1);Vertex(0,480);End();Flush();projection=oldProjection;model=oldModel;matrixMode=oldMode;PopAttrib();
+ if(foreground==nativeOnly) return;
+#ifdef __EMSCRIPTEN__
+ PresentForeground(0,0,640*scale,400*scale);
+#else
+ PresentForeground(vp.left,fbH-vp.top-vp.height,vp.width,vp.height);
+#endif
 }
 void PelletShadow(const float* rgb){
  Flush();
@@ -509,9 +552,52 @@ void Flush(){
  glBindBuffer(GL_ARRAY_BUFFER,target);
  if(animated)glBufferData(GL_ARRAY_BUFFER,count*sizeof(AnimatedVertex),animatedBatch.data(),GL_STREAM_DRAW);
  else glBufferData(GL_ARRAY_BUFFER,count*sizeof(VertexData),batch.data(),GL_STREAM_DRAW);
- Submit(batchState,batchMode,count,animated);
+ // A stipple uses native gl_FragCoord and a depth test needs the original
+ // depth buffer. Resolve all deferred draws (including this one) in order.
+ if(foreground!=nativeOnly && recording && (batchState.stipple || batchState.depth)) ResolveNative();
+ else if(!recording || foreground==nativeOnly) Submit(batchState,batchMode,count,animated);
  animatedBatch.clear();
  batch.clear();
+}
+// Reuse the already uploaded geometry. Never call a game object's Draw twice.
+static void DrawRecorded(size_t i) {
+ const auto& d=draws[i];
+ glBindBuffer(GL_ARRAY_BUFFER,d.vbo);
+ Submit(d.state,d.mode,d.count,true);
+}
+static void ResolveNative() {
+ if(foreground==nativeOnly) return;
+ glBindFramebuffer(GL_FRAMEBUFFER,gameFramebuffer);
+ glViewport(0,0,640,surfaceHeight);
+ for(size_t i=foreground;i<recorded;++i) DrawRecorded(i);
+ foreground=nativeOnly;
+}
+static void PresentForeground(int x,int y,int width,int height) {
+ if(width<=0 || height<=0) return;
+ glViewport(x,y,width,height);
+ glUseProgram(program);
+ const float sx=width/640.f, sy=height/400.f;
+ const float grid[]={sx,sy,1,0}, hud[]={0,0,1,0}, reset[]={0,0,0,0};
+ glUniform4fv(gridUniform,1,grid);
+ for(size_t i=foreground;i<recorded;++i) {
+    if(i==projectileEnd) glUniform4fv(gridUniform,1,hud);
+    const auto& d=draws[i];
+    State s=d.state;
+    // The viewport alone doesn't clip wide primitives at the letterbox.
+    int l=x,b=y,r=x+width,t=y+height;
+    if(s.scissor) {
+       l=std::max(l,x+int(std::lround(s.clip[0]*sx)));
+       r=std::min(r,x+int(std::lround((s.clip[0]+s.clip[2])*sx)));
+       b=std::max(b,y+int(std::lround((s.clip[1]-40)*sy)));
+       t=std::min(t,y+int(std::lround((s.clip[1]+s.clip[3]-40)*sy)));
+    }
+    if(l>=r || b>=t) continue;
+    s.scissor=true;
+    s.clip={l,b,r-l,t-b};
+    glBindBuffer(GL_ARRAY_BUFFER,d.vbo);
+    Submit(s,d.mode,d.count,true);
+ }
+ glUniform4fv(gridUniform,1,reset);
 }
 // Compose the tile ring once per tick. Only its flattened quad needs to
 // survive for subsequent refreshes, before any effects or actors are drawn.
@@ -560,10 +646,8 @@ static void ReplayMotionFrame() {
         screenPasses[pass++].draw();
         Flush();
     }
-    if(i==recorded) break;
-    const auto& d=draws[i];
-    glBindBuffer(GL_ARRAY_BUFFER,d.vbo);
-    Submit(d.state,d.mode,d.count,true);
+    if(i==recorded || i==foreground) break;
+    DrawRecorded(i);
  }
 }
 
@@ -639,6 +723,7 @@ extern "C" void th05_read_framebuffer(unsigned char* out_rgba640x480){
  using namespace th5w::web::graphics;
  if(!out_rgba640x480||!gameFramebuffer)return;
  Flush();
+ ResolveNative();
  glBindFramebuffer(GL_FRAMEBUFFER,gameFramebuffer);
  std::vector<unsigned char> tmp(640*480*4);
  glReadPixels(0,0,640,surfaceHeight,GL_RGBA,GL_UNSIGNED_BYTE,tmp.data());

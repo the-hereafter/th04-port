@@ -6,7 +6,7 @@ namespace th5w::motion_audit {
 // Only the offline desktop dump path can enable this test build.
 bool Configure();
 bool Enabled();
-bool PixelPellets();
+bool LegacyPellets();
 int ShotPattern(int pattern);
 int OrbPattern(int pattern);
 // Identity controls affect only the selected family in the offline dump.

@@ -22,6 +22,8 @@ namespace th5w::web::graphics {
 struct Offset { float x0=0, y0=0, x1=0, y1=0; };
 void BeginMotion(bool enabled);
 void EndMotion();
+void BeginProjectileLayer();
+void EndProjectileLayer();
 void ScrollingSprite(int rows,GLuint lower=0);
 void PelletShadow(const float* rgb);
 void FramebufferEffect(const std::function<void()>& draw);

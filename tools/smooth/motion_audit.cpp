@@ -74,7 +74,7 @@ bool Configure() {
 }
 
 bool Enabled() { return csv != nullptr; }
-bool PixelPellets() { return mode == Mode::PixelGrid; }
+bool LegacyPellets() { return mode != Mode::Off && mode != Mode::PixelGrid; }
 
 DrawScope::DrawScope(bool& smooth) : option(smooth), saved(smooth) {
     if (Enabled()) {
@@ -134,7 +134,7 @@ web::graphics::Offset Pellet(int slot, const void* object, float x, float y, web
         float dx = grid(shift(delta.x0, delta.x1)), dy = grid(shift(delta.y0, delta.y1));
         delta = {dx,dy,dx,dy};
     }
-    write("pellet", slot, object, -1, x, y, delta, mode != Mode::RoundGrid && mode != Mode::PixelGrid);
+    write("pellet", slot, object, -1, x, y, delta, LegacyPellets() && mode != Mode::RoundGrid);
     return delta;
 }
 }

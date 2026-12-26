@@ -954,10 +954,13 @@ void CEnemyBullet::Draw()
 	else
 	{
 		// ReC98 th04_main.asm:9803-9813 & pellet_r.asm:18-25,111-116:
-		// The smooth pass composites the native shadow inside one round silhouette.
-		bool round=m_pelletRenderCount && CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
+		// Keep the original opaque mask and separate shadow even between ticks.
+		// The radial filter is only available as an offline comparison control.
 #ifdef TH04_MOTION_AUDIT
-		if (motion_audit::PixelPellets()) round=false;
+		const bool round=motion_audit::LegacyPellets() && m_pelletRenderCount &&
+			CGame::GVar().m_options.smoothMotion && m_pStage->MotionAllowed();
+#else
+		constexpr bool round=false;
 #endif
 		auto& res=*m_pStage->m_pStageRes;
 		m_dotBulletShadowColor[0]=res.DisplayColorF(9,0);
@@ -983,6 +986,10 @@ void CEnemyBullet::Draw()
 		else for (int k=0;k<m_pelletRenderCount;k++)
 		{
 			const int i=m_pelletRenderSlots[k];
+#ifdef TH04_MOTION_AUDIT
+			motion_audit::Identity identity(i, &m_bullets[i], -1);
+			if (!identity.visible) continue;
+#endif
 			web::graphics::Motion bullet(motion(i));
 			m_pStage->m_pStageRes->DrawStageObjectImageColorScaled(m_pStage->m_pStageRes->m_pImgDotBulletShadow,SnapToPixel(m_bullets[i].curX),
 													  SnapToPixel(m_bullets[i].curY),m_dotBulletShadowColor[0],

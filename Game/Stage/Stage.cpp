@@ -1083,7 +1083,9 @@ void CStage::Draw()
 	m_pItem->Draw();
 	m_pPopupNumber->Draw();
 	TH04_STAGE_AUDIT(EnemyBullets);
+	web::graphics::BeginProjectileLayer();
 	m_pEnemyBullet->Draw();
+	web::graphics::EndProjectileLayer();
 	m_pCircle->Draw();
 	if (!BrowserDialogue() && !m_bContinueScr && !m_pSummary->m_bRunning && !m_bQuit &&
 	    (!m_pBoss || m_pBoss->GetCurPhase() != 0xff))
