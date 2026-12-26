@@ -2401,12 +2401,15 @@ struct PracticeTests {
         auto stage = std::make_unique<CStage>();
         stage->Initialize();
         auto* shot = stage->m_pCharaBullet->Allocate(192 * 16.f, 300 * 16.f, 28, 10); // Reimu ofuda
-        assert(shot != nullptr);
+        auto* needle = stage->m_pCharaBullet->Allocate(180 * 16.f, 300 * 16.f, 32, 10);
+        assert(shot && needle);
         stage->m_pCharaBullet->Step();
         web::graphics::BeginMotion(true);
         stage->m_pCharaBullet->Draw();
         const auto shotDelta = web::graphics::Follow(shot);
-        assert(std::abs(shotDelta.y0 - 12.0f) < 1e-4f && std::abs(shotDelta.y1) < 1e-4f);
+        assert(!shotDelta.x0 && !shotDelta.y0 && !shotDelta.x1 && !shotDelta.y1);
+        const auto needleDelta = web::graphics::Follow(needle);
+        assert(std::abs(needleDelta.y0 - 12.f)<1e-4f && std::abs(needleDelta.y1)<1e-4f);
         web::graphics::EndMotion();
 
         ENEMY_SHOOT_INFO info{};

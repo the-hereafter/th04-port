@@ -342,7 +342,11 @@ void CCharaBullet::DrawBullets()
 		const bool ring=shot.flag==ALIVE && shot.laserSide && m_laserTime>LASER_COOLDOWN;
 		const float x=ring ? m_laserX+shot.laserSide*OPTION_DISTANCE : shot.curX;
 		const float prevX=ring ? x : shot.lastX;
-		web::graphics::Motion projectile(web::graphics::TrackFrom(&shot,x,shot.curY,prevX,shot.lastY));
+		// Reimu's two alternating ofuda cels are discrete poses. Keep both
+		// their position and their pattern on the same native tick.
+		const bool ofuda=shot.flag==ALIVE && shot.imgIdx==REIMU;
+		web::graphics::Motion projectile(ofuda ? web::graphics::Offset{} :
+			web::graphics::TrackFrom(&shot,x,shot.curY,prevX,shot.lastY));
 #ifdef TH04_MOTION_AUDIT
 		pat=motion_audit::ShotPattern(pat);
 		motion_audit::Record("shot", i, &shot, pat, x, shot.curY);
