@@ -1,5 +1,7 @@
 # TH04 Windows 原版自动对照
 
+[连续跨关和结局对照](flow.md) 从选人开始复采整局，也可单独测试转关、续关与结局，按覆盖缺口搜索攻击超时和自机弹池边界。
+
 [运行覆盖对照](coverage.md) 从原版搜索中弹边界，复测满火力武器和慢帧请求，查看每条路线命中的源码及分支。
 
 感谢 [OpenTouhou](https://github.com/Cirno-Labs/opentouhou) 提供的录制与自动化测试参考。

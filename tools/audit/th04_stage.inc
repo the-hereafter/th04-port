@@ -85,8 +85,11 @@ static unsigned short th04_controls(const unsigned char *d, unsigned seed_key) {
     return 32u|chosen|((d[0x4669]||d[0x466a]>32)?16u:0u);
 }
 
+#include "th04_flow.inc"
+
 static void th04_end() {
-    if (th04_guide) {
+    if (th04_flow) th04_flow_finish();
+    if (th04_guide && !th04_flow) {
         FILE *keys=std::fopen("guided.bin","wb");
         th04_write(keys,plan.keys,plan.count*2u);
         std::fclose(keys);
@@ -97,6 +100,10 @@ static void th04_end() {
     const unsigned status[]={th04_count,th04_quit};
     th04_write(out,status,sizeof(status));
     std::fclose(out);
+    if (th04_flow && th04_quit>=256) {
+        std::fflush(nullptr);
+        return;
+    }
     std::_Exit(0);
 }
 static void th04_after_scanout() {
@@ -118,6 +125,7 @@ static void th04_stage_hook(unsigned ip, unsigned ds) {
             std::fread(plan.keys,2,plan.count,f)!=plan.count) std::abort();
         std::fclose(f);
         th04_ds=ds;
+        if (th04_flow && th04_flow_begin(r)) return;
         // sub_AED0 enters sub_AD03 for stage 0 or Extra only.
         r[17]=(plan.stage==6 ? 6 : 0); r[19]='0'+r[17];
         r[18]='0'+plan.player; r[25]=plan.shot; r[15]=plan.rank;
@@ -128,8 +136,10 @@ static void th04_stage_hook(unsigned ip, unsigned ds) {
     }
     if (ip==0xaf4a && !th04_started) {
         // Same stage selection boundary as demo_load, with fp_23D90 left null.
-        r[17]=d[0x5394]=plan.stage; r[19]='0'+plan.stage;
-        d[0x4664]=plan.power;
+        if (!th04_flow || !th04_cold) {
+            r[17]=d[0x5394]=plan.stage; r[19]='0'+plan.stage;
+            d[0x4664]=plan.power;
+        }
         th04_started=true;
         return;
     }
@@ -147,7 +157,9 @@ static void th04_stage_hook(unsigned ip, unsigned ds) {
         th04_write(end,r,256);
         std::fclose(end);
         th04_quit=0x100u+r[48];
+        if (th04_flow) th04_stopped=true;
         th04_end();
+        return;
     }
     if (ip==0x138a4) {
         // input_sense RETF. Pulse SHOT in blocking dialog/key-wait loops.
@@ -186,6 +198,7 @@ static void th04_stage_hook(unsigned ip, unsigned ds) {
         return;
     }
     if (ip==0xab9e && th04_state) return;
+    if (ip==0xab9e && th04_flow) th04_flow_enter(d,r);
     if (ip!=0xab9e && ip!=0xacf7) return;
     if (!th04_state) th04_state=std::fopen("oracle.bin","wb");
     if (ip==0xacf7 && th04_timing) {
@@ -196,11 +209,16 @@ static void th04_stage_hook(unsigned ip, unsigned ds) {
     }
     if (ip==0xacf7) ++th04_count;
     if (frame!=th04_count) std::abort();
+    if (th04_flow) flow_stack_boundary(ds);
     const unsigned header[]={plan.stage+1,frame,ip,th04_key,th04_shift,ds};
     th04_write(th04_state,header,sizeof(header));
     th04_write(th04_state,d,65536);
     th04_write(th04_state,r,256);
     th04_quit=d[0x5392];
+    if (th04_flow && th04_quit==2 && plan.stage<th04_last) {
+        th04_flow_next();
+        return;
+    }
     if (th04_count==plan.count || th04_quit) {
         th04_stopped=true;
         if (!th04_pending) th04_end();
