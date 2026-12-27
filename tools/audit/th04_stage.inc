@@ -9,6 +9,31 @@ static TH04Plan plan;
 static unsigned th04_ds, th04_count, th04_polls, th04_quit;
 static bool th04_started, th04_stopped;
 
+// Optional timing sidecar. Observe the actual AX operands of both comparisons
+// in the pinned MAIN, before slowdown_frame_delay resets the factor to 1.
+static const bool th04_timing=std::getenv("TH04_TIMING")!=nullptr;
+static unsigned th04_wait_row[6], th04_wait_state;
+static FILE *th04_wait_log;
+static void th04_wait_hook(unsigned ip, unsigned ds) {
+    if (!th04_started || th04_stopped || ds!=th04_ds) return;
+    const auto *d=MemBase+ds;
+    if (ip==0xac4b) { // MAIN 404-419, after mov ax,vsync_Count1
+        if (th04_wait_state || host_readw(d+0x538a)!=th04_count) std::abort();
+        th04_wait_row[0]=th04_count;
+        th04_wait_row[1]=host_readw(d+0x5390);
+        th04_wait_row[2]=reg_ax;
+        th04_wait_state=1;
+    } else if (ip==0xaaf2 && th04_wait_state==1) {
+        th04_wait_row[3]=host_readw(d+0x2ab2);
+        th04_wait_row[5]=host_readw(d+0x2ab4);
+        th04_wait_state=2;
+    } else if (ip==0xaafe && th04_wait_state==2) {
+        th04_wait_row[4]=reg_ax;
+        th04_wait_row[5]=(host_readw(d+0x2ab4)-th04_wait_row[5])&0xffffu;
+        th04_wait_state=3;
+    }
+}
+
 // Optional route discovery. These controls are frozen to a plain keyboard
 // script and replayed with the guide disabled for the independent check.
 static const bool th04_guide=std::getenv("TH04_GUIDE")!=nullptr;
@@ -163,6 +188,12 @@ static void th04_stage_hook(unsigned ip, unsigned ds) {
     if (ip==0xab9e && th04_state) return;
     if (ip!=0xab9e && ip!=0xacf7) return;
     if (!th04_state) th04_state=std::fopen("oracle.bin","wb");
+    if (ip==0xacf7 && th04_timing) {
+        if (th04_wait_state!=3 || host_readw(d+0x5390)!=1) std::abort();
+        if (!th04_wait_log) th04_wait_log=std::fopen("timing.bin","wb");
+        th04_write(th04_wait_log,th04_wait_row,sizeof(th04_wait_row));
+        th04_wait_state=0;
+    }
     if (ip==0xacf7) ++th04_count;
     if (frame!=th04_count) std::abort();
     const unsigned header[]={plan.stage+1,frame,ip,th04_key,th04_shift,ds};

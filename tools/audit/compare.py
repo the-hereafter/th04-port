@@ -218,7 +218,8 @@ def compare(a,b):
                         yield (kind+'.'+key,slot,x,y)
 
 
-def audit(path, target, demo, video=True, count=3996, *, single=False, extended=None):
+def audit(path, target, demo, video=True, count=3996, *, single=False, extended=None, timing=None):
+    wait_errors = {m['frame']: m for m in timing['mismatches']} if timing else {}
     first, mismatches, affected = {}, Counter(), Counter()
     totals, counters = Counter(), Counter()
     if video:
@@ -242,7 +243,11 @@ def audit(path, target, demo, video=True, count=3996, *, single=False, extended=
             trace.write(json.dumps(a,separators=(',',':'))+'\n')
             totals.update({pool[0]:len(a[pool[0]]) for pool in pools(single, extended)})
             seen=set()
-            for key,slot,x,y in compare(a,b):
+            differences = list(compare(a,b))
+            if index and index-1 in wait_errors:
+                diff = wait_errors[index-1]
+                differences.append(('wait_request', None, diff['original'], diff['port']))
+            for key,slot,x,y in differences:
                 label=key if index else 'init.'+key
                 issue=dict(frame=index-1,key=label,slot=slot,original=x,port=y)
                 first.setdefault(label,issue)
