@@ -45,6 +45,7 @@ def prepare():
         replace_once(cpu, start, b'#include "th04_capture.inc"\n' + start)
     replace_once(cpu, start, b'#include "th04_stage.inc"\n' + start)
     shutil.copy2(HERE / 'th04_detail.inc', cpu.parent)
+    shutil.copy2(HERE / 'th04_flow.inc', cpu.parent)
     stage_hook = cpu.parent / 'th04_stage.inc'
     with stage_hook.open('ab') as stream:
         stream.write(b'\n#include "th04_detail.inc"\n')
@@ -58,6 +59,7 @@ def prepare():
     right=raw_cpu.index(marker,left)
     cpu.write_bytes(raw_cpu[:left] + b'''const unsigned th04_rel=unsigned(core.cseip)-unsigned(SegBase(ds))+0x21340u;
         if (th04_single) {
+            if (th04_flow) th04_flow_hook(unsigned(core.cseip),unsigned(SegBase(ds)));
             if (th04_detail_on) th04_observe(th04_rel);
             if (th04_timing && (th04_rel==0xac4b || th04_rel==0xaaf2 || th04_rel==0xaafe))
                 th04_wait_hook(th04_rel,unsigned(SegBase(ds)));

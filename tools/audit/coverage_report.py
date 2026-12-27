@@ -208,6 +208,7 @@ def main():
     parser.add_argument('--gcov', default='gcov')
     parser.add_argument('--also', type=Path, action='append', default=[],
                         help='Add another suite from the same build and draw mode')
+    parser.add_argument('--baseline-cases', type=int, help='Compare later cases to the first N verified cases in suite order')
     args = parser.parse_args()
     build, suite = args.build.resolve(), args.suite.resolve()
     manifest, rows, errors = validate(build, suite)
@@ -223,6 +224,10 @@ def main():
         suites.update(dict.fromkeys(other['cases'], extra))
         rows.extend(additional)
         errors.update(failed)
+    if args.baseline_cases is not None:
+        if errors or not 1 <= args.baseline_cases <= len(rows):
+            parser.error('Explicit baseline needs complete suites and a valid case count')
+        baseline = args.baseline_cases
     stats = aggregate(build, suites, manifest, rows, args.gcov)
     files = files_report(stats)
     fields = dict(scalars=FIELDS + STAGE_FIELDS, objects={name: columns for name, _, _, columns in pools(True, True)},

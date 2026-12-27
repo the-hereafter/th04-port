@@ -127,6 +127,15 @@ def validate(args, case, manifest, meta):
                 or receipt['repeat']['sha256']['timing.bin'] != meta['timing_sha256']):
             raise ValueError('Unverified wait profile')
         row['timing'] = waits
+    if (src / 'search.json').is_file():
+        from search_routes import observe, retail_rows
+        goal = read(src / 'search.json')
+        with (target / 'demo.jsonl').open('rb') as f:
+            proof = observe(map(json.loads, f), goal['target'])
+        if (not proof or goal['candidate'] != row['input'] or proof != goal['proof']
+                or observe(retail_rows(src, stage), goal['target']) != proof):
+            raise ValueError('Search target not reproduced')
+        row['search'] = goal
     if (src / 'goal.json').is_file():
         from boundary_routes import evidence
         goal = read(src / 'goal.json')
