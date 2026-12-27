@@ -307,6 +307,7 @@ void CStage::Initialize()
 	if (carry.valid) {
 		m_pCharaBullet->m_originalHitCounter = static_cast<unsigned char>(carry.shotHitCounter);
 		m_pCharaBullet->m_tailUsed = carry.ShotTailUsed();
+		m_pCharaBullet->m_burstIndex = carry.burstIndex;
 		// MAIN.EXE keeps word_2598C and _score_delta_frame between stages.
 		m_pChara->m_originalLastDirection = carry.LastDirection();
 		m_drawScoreDelta = carry.scoreStep;
@@ -356,7 +357,8 @@ void CStage::Initialize()
  CGame::GVar().OnStageEnter();
  TickBossBar();
  // Native bomb_frame starts at zero and persists after the bomb ends.
- m_pChara->m_bombTimer=0;
+ // MAIN resets bomb_frame on activation, not on stage entry.
+ m_pChara->m_bombTimer=carry.valid ? carry.bombFrame : 0;
  if(!original::TraceReplayActive())DumpTrace(true);
 }
 
@@ -622,6 +624,8 @@ int CStage::StepFrame(unsigned short liveInput)
 	if (m_bContinueScr)
 	{
 		StepContinue(liveInput);
+		// An interactive continue resumes the suspended body only on acceptance.
+		if (!m_bContinueScr && !m_bQuit) original::CompleteFrame();
 		return 0;
 	}
 
@@ -680,6 +684,14 @@ bool CStage::BeginStageTick()
 	return true;
 }
 
+bool CStage::ExitsToMaine() const
+{
+	const auto& g = CGame::GVar();
+	return m_quitCode == STAGE_END_ALL_MISSED ||
+	       (m_quitCode == STAGE_END_CLEAR &&
+	        (g.m_playStage >= 5 || (g.m_playStage == 4 && (g.m_playDifficulty == 0 || m_nContinueUsed > 0))));
+}
+
 int CStage::StepQuit()
 {
 	if (m_quitFadeActive)
@@ -713,12 +725,7 @@ int CStage::StepQuit()
 	// ReC98 th04_main.asm:3720-3747 (GameExecl -> sub_E7DE):
 	// Transitions into MAINE.EXE copy the already-rolled _score (m_drawScore)
 	// to resident->score_last without committing unrolled _score_delta remainder.
-	const bool toMaine =
-	    (m_quitCode == STAGE_END_ALL_MISSED) ||
-	    (m_quitCode == STAGE_END_CLEAR &&
-	     (CGame::GVar().m_playStage >= 5 ||
-	      (CGame::GVar().m_playStage == 4 && (CGame::GVar().m_playDifficulty == 0 || m_nContinueUsed > 0))));
-	if (toMaine) m_curScore = m_drawScore;
+	if (ExitsToMaine()) m_curScore = m_drawScore;
 	UploadVarToGlobal();
 	original::EndStage(CGame::GVar().m_playStage, m_curScore, m_quitCode == STAGE_END_CLEAR,
 	                   m_quitCode == STAGE_END_ALL_MISSED);
@@ -764,8 +771,11 @@ void CStage::PrepareNextStage()
 	c.sparkRingOffset = m_pSparkEffect ? static_cast<unsigned short>(m_pSparkEffect->m_nativeRingOffset & ~15) : 0;
 	c.misses = original::Stats().misses;
 	c.bombs = original::Stats().bombs;
-	c.itemMissRankProgress = static_cast<unsigned short>(game.m_itemMissRankProgress);
-	c.extendsGained = static_cast<unsigned short>(game.m_extendsGained);
+	// MAIN: byte_256A2 survives stage loads. Reimu A level 8 never resets it.
+	c.bombFrame = static_cast<unsigned char>(m_pChara->m_bombTimer);
+	c.burstIndex = static_cast<unsigned char>(m_pCharaBullet->m_burstIndex);
+	c.itemMissRankProgress = static_cast<unsigned char>(game.m_itemMissRankProgress);
+	c.extendsGained = static_cast<unsigned char>(game.m_extendsGained);
 	c.homingX = m_homingEnemyX;
 	c.homingY = m_homingEnemyY;
 	const bool optionValid = m_pChara && m_pChara->HasValidOptionPos();
@@ -990,6 +1000,9 @@ int CStage::FinishFrame()
 	// the next draw, even though the frame-end clear timer is already 20.
 	m_pEnemyBullet->m_drawPelletsAsSprites =
 		m_pEnemyBullet->m_noEnemyBullet || m_pEnemyBullet->GetClearBulletTimeLeft()!=0;
+	// MAIN:418 is after player_update and boss_update. GameExecl exits
+	// inside one of them, after std_frames but before total_frames.
+	if (!m_bContinueScr && !(m_bQuit && ExitsToMaine())) original::CompleteFrame();
 	m_pLaser->FinishFrame();
 	m_pTextOverlay->Step();
 	m_pFloatingText->Step();

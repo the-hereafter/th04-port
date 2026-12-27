@@ -67,7 +67,7 @@ public:
 		bool Valid(unsigned first, size_t inputs) const;
 	};
  vector<TouchSample> m_touchMotion[7];
- // RPY-03: versioned deterministic cross-stage carryover state (chunk "TCR4" v1/v2).
+ // RPY-03: versioned deterministic cross-stage carryover state (chunk "TCR4" v1/v2/v3).
  struct StageCarryState {
   unsigned char valid=0;
   unsigned char bulletTemplateAngle=0;
@@ -85,22 +85,27 @@ public:
   void SetLastDirection(unsigned short keys) {
    movement=static_cast<unsigned char>((keys&15)|((keys>>4)&240));
   }
-  bool ValidCounters() const { return ShotTailUsed()<=10 && scoreStep<=6111; }
+  bool ValidCounters() const { return ShotTailUsed()<=10 && scoreStep<=6111 && bombFrame<=227; }
   // The high bytes of the old 32-bit spark offset were always zero.
   unsigned short sparkRingOffset=0;
   unsigned char misses=0, bombs=0;
   // TCR4 v2 stores the unpaid score in the zero high words of
   // two counters. The stage header still stores the full earned score.
-  unsigned short itemMissRankProgress=0, pendingLow=0;
-  unsigned short extendsGained=0, pendingHigh=0;
+  // V3 uses the spare high byte of each byte-sized counter. Still 40 bytes per stage.
+  unsigned char itemMissRankProgress=0, burstIndex=0;
+  unsigned short pendingLow=0;
+  unsigned char extendsGained=0, bombFrame=0;
+  unsigned short pendingHigh=0;
   unsigned int PendingScore() const { return pendingLow | (unsigned(pendingHigh)<<16); }
   void SetPendingScore(unsigned int delta) {
    pendingLow=static_cast<unsigned short>(delta);
    pendingHigh=static_cast<unsigned short>(delta>>16);
   }
   bool NeedsV2() const { return PendingScore() || misses || bombs; }
+  bool NeedsV3() const { return burstIndex || bombFrame; }
   bool ValidScore(unsigned version,int earned) const {
-   if (NeedsV2() && (version!=2 || !valid)) return false;
+   if (NeedsV2() && (version<2 || !valid)) return false;
+   if (NeedsV3() && (version<3 || !valid)) return false;
    const auto pending=PendingScore();
    return !pending || (earned>=0 && pending<=unsigned(earned));
   }

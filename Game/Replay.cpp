@@ -124,8 +124,8 @@ bool TransferCarry(State& c, Transfer transfer)
 	       transfer(c.midbossExplodeAngle) && transfer(c.flags) && transfer(c.liveSeed) &&
 	       transfer(c.shotHitCounter) && transfer(c.movement) && transfer(c.scoreStep) &&
 	       transfer(c.sparkRingOffset) && transfer(c.misses) && transfer(c.bombs) &&
-	       transfer(c.itemMissRankProgress) && transfer(c.pendingLow) &&
-	       transfer(c.extendsGained) && transfer(c.pendingHigh) &&
+	       transfer(c.itemMissRankProgress) && transfer(c.burstIndex) && transfer(c.pendingLow) &&
+	       transfer(c.extendsGained) && transfer(c.bombFrame) && transfer(c.pendingHigh) &&
 	       transfer(c.homingX) && transfer(c.homingY) && transfer(c.optionX) && transfer(c.optionY);
 }
 
@@ -140,7 +140,7 @@ bool ReadChunks(FILE* fp, CReplay& replay)
 		unsigned int version;
 		if (fread(tag + 1, 1, 3, fp) != 3 || fread(&version, 4, 1, fp) != 1) return false;
 		const Chunk chunk = ChunkType(tag);
-		if (chunk <= previous || (chunk != Chunk::Combat && version != 1 && !(chunk == Chunk::Carry && version == 2))) return false;
+		if (chunk <= previous || (chunk != Chunk::Combat && version != 1 && !(chunk == Chunk::Carry && (version == 2 || version == 3)))) return false;
 		previous = chunk;
 		switch (chunk)
 		{
@@ -325,6 +325,7 @@ bool CReplay::SaveFile(const char *fileName)
  if(hasCarry){
   unsigned int version=1;
   for (const auto& carry:m_stageCarry) if (carry.NeedsV2()) version=2;
+  for (const auto& carry:m_stageCarry) if (carry.NeedsV3()) version=3;
   FAIL_CLOSE_RETURN(fwrite("TCR4",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
   for(int i=0;i<7;i++){

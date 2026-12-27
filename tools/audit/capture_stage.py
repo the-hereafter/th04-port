@@ -52,7 +52,7 @@ def replay(path, stage):
         elif tag in (b'TST4',b'TSP5') and version==1:
             result['shot' if tag==b'TST4' else 'turbo'],=struct.unpack_from('<I',b,pos)
             pos+=4
-        elif tag==b'TCR4' and version in (1,2):
+        elif tag==b'TCR4' and version in (1,2,3):
             pos+=7*40
         else:
             raise ValueError(f'Unsupported RPY extension {tag!r}/{version}')
@@ -142,7 +142,7 @@ def run(source, out, plan, fast=True, *, guide=False, exe=None, detail=False, tr
     raw=struct.unpack_from('<11I',plan)
     settings=dict(zip(PLAN_FIELDS+['count','video'],raw))
     meta=dict(version=1,complete=False,revision=REVISION,settings=settings,fast=fast,
-              sha256={p.name:digest(p) for p in (exe,HERE/'th04_stage.inc',HERE/'th04_capture.inc',
+              sha256={p.name:digest(p) for p in (exe,HERE/'th04_stage.inc',HERE/'th04_flow.inc',HERE/'th04_capture.inc',
                       source/'MAIN.EXE',source/'東方幻想.郷',source/'MIKO.CFG',out/'stage.bin') if p.exists()})
     if detail:
         meta['detail']=1
