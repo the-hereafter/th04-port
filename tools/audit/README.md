@@ -2,7 +2,7 @@
 
 [运行覆盖对照](coverage.md) 从原版搜索中弹边界，复测满火力武器和慢帧请求，查看每条路线命中的源码及分支。
 
-[OpenTouhou 工作流研究](opentouhou-workflow.md) 梳理原版采集、路线搜索和回归测试，附 37 条历史路线的覆盖情况与六面比较器验证。
+感谢 [OpenTouhou](https://github.com/Cirno-Labs/opentouhou) 提供的录制与自动化测试参考。
 
 [第一阶段交叉审计](cross-audit-shots.md) 记录了 Extra 自机弹越过 68 个槽位的复现方法、影响和转关修正。
 
