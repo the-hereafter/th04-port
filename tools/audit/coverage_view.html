@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TH04 · 原版对照覆盖报告</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#203331;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1480px;margin:auto;padding:24px 3%}h1,h2,p{margin:0 0 8px}h1{font-size:24px}h2{font-size:17px}header{background:#122e2c;color:white}header p{color:#c5d6d4}
+small,.note{color:#526967;font-size:13px}input,button,select{color:inherit;background:white;font:inherit;border:1px solid #c5d2cd;border-radius:6px;padding:6px 10px;max-width:100%}button,select,summary{cursor:pointer}button:hover,button:focus-visible{background:#e6f1eb}summary{font-weight:600}details{background:white;padding:12px;margin:14px 0;border:1px solid #dee5e0;border-radius:8px;overflow-wrap:anywhere}details p{margin:8px 0 2px}.flex,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.flex{justify-content:space-between}.filters{margin:14px 0}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat{background:white;padding:14px;border-radius:8px;border:1px solid #dee5e0}.stat strong{display:block;font:600 23px/1.5 Consolas,monospace}
+meter{width:100%;display:block;height:10px;accent-color:#007461}#layout{display:grid;grid-template-columns:minmax(255px,27%) minmax(0,1fr);border:1px solid #cedad4;border-radius:8px;overflow:hidden;background:white}#list{max-height:690px;overflow:auto;border-right:1px solid #dee5e0}#list button{width:100%;text-align:left;border:0;border-bottom:1px solid #e0e7e4;border-radius:0;padding:11px;white-space:normal;overflow-wrap:anywhere}#list button.chosen{background:#d7ece4;box-shadow:inset 4px 0 #057c67}button small{display:block}.content{min-width:0;padding:14px}#path{overflow-wrap:anywhere}#rows{max-height:485px;overflow:auto}table{border-collapse:collapse;width:100%;font:13px/1.6 Consolas,"Microsoft YaHei",monospace}td,th{padding:6px;text-align:left;border-bottom:1px solid #e0e7e4;vertical-align:top}th{position:sticky;top:0;background:#eaf0ed;z-index:1}td:last-child{min-width:124px;font:12px/1.65 "Segoe UI",sans-serif}td:nth-child(2){overflow-wrap:anywhere;white-space:pre-wrap;min-width:210px;tab-size:4}tr.miss{background:#fff4ea;color:#873713}tr.partial{background:#fffadc}td.hit{color:#08725f}#evidence{max-height:340px;overflow:auto}code{overflow-wrap:anywhere}#failure{color:#942e0a;background:#fff0dc;padding:8px}#failure:empty{display:none}a{color:#126454}
+@media(max-width:820px){#layout{display:block}#list{max-height:215px}.metrics{gap:5px}.stat{padding:6px}.stat strong{font-size:15px}main{padding:14px 2%}}
+</style>
+<header><main><div class="flex"><h1>TH04　原版对照覆盖报告</h1><span id="build"></span></div>
+<p id="summary"></p><p>覆盖率表示这批路线执行过哪些代码。结果是否与原版一致，取决于实际核对的字段和采样时点。</p></main></header>
+<main>
+<div id="failure"></div>
+<div class="filters"><label>范围 <select id="scope"><option value="Game/Stage/">关卡</option><option value="Game/Stage/Boss/">关底 Boss</option><option value="Game/Stage/MidBoss/">中 Boss</option><option value="Game/">Game</option><option value="portable/">portable</option><option value="gameLib/">gameLib</option><option value="">全部已插桩源码</option></select></label>
+<label>路线 <select id="route"><option value="-1">全部通过的路线</option></select></label>
+<label>查找 <input id="query" placeholder="文件路径或函数名"></label><button id="reset">重置</button></div>
+<div id="metrics" class="metrics"></div>
+<details id="delta" hidden><summary id="deltaTitle"></summary><div id="added"></div></details>
+<details><summary id="evidenceTitle">这批路线实际验证了什么</summary><div id="evidence"></div></details>
+<div class="filters"><strong id="found"></strong><span class="note">选择文件查看代码。浅橙为未命中，浅黄为部分命中。行号对应构建时的 staged 源码。</span></div>
+<div id="layout"><div id="list"></div><div class="content">
+<h2 id="path"></h2><div class="filters"><select id="kind" aria-label="查看"><option value="functions">函数</option><option value="branches">分支边</option><option value="lines">源码行</option><option value="exception">异常相关边</option></select>
+<select id="filter" aria-label="筛选"><option value="all">全部</option><option value="miss">未命中</option><option value="hit">已命中</option><option value="partial">部分分支命中</option></select><small id="shown"></small></div>
+<div id="observed" class="note"></div>
+<div id="rows"></div></div></div>
+<details><summary>统计口径与排除项</summary><div id="limits"></div></details>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const el=id=>document.getElementById(id),d=JSON.parse(el('data').textContent),routes=d.cases;
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const num=n=>n.toLocaleString('en-US'), ratio=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—';
+const flags=routes.map((_,i)=>1n<<BigInt(i)),names=m=>routes.filter((_,i)=>m&flags[i]).map(r=>r.name);
+const namesOf={functions:'函数',lines:'可执行行',branches:'普通分支边'};
+let mask=-1n,current='',query='',selected=[],files=[];
+for(const f of Object.values(d.files))for(const group of Object.values(f))for(const r of group)r[r.length-1]=BigInt(r.at(-1));
+const has=r=>Boolean(r.at(-1)&mask),counts=rows=>[rows.filter(has).length,rows.length];
+const title=r=>r.name+' · '+['一','二','三','四','五','六','Ex'][r.stage-1]+'面 · '+['Easy','Normal','Hard','Lunatic','Extra'][r.settings.rank]+' '+['灵梦','魔理沙'][r.settings.player]+' '+['A','B'][r.settings.shot]+' · P '+r.settings.power+' · Turbo '+r.settings.turbo;
+routes.forEach((r,i)=>el('route').add(new Option(title(r),i)));
+el('build').textContent='Windows · '+(d.draw?'执行绘制':'跳过绘制')+' · '+d.exe.slice(0,12);
+const unique=[...new Map(routes.map(r=>[r.trace,r])).values()];
+const inputs=[...new Map(routes.map(r=>[r.scenario,r])).values()];
+const sameLogs=unique.map(u=>routes.filter(r=>r.trace===u.trace)).filter(group=>group.length>1);
+el('summary').textContent=routes.length+' 次原版双采对照通过 · '+num(routes.reduce((n,r)=>n+r.frames,0))+' 帧　'+inputs.length+' 组初态与输入 · '+unique.length+' 份不同的 Windows 日志　'+Object.keys(d.errors).length+' 次未通过';
+if(Object.keys(d.errors).length)el('failure').textContent='以下路线未纳入统计　'+JSON.stringify(d.errors);
+el('limits').innerHTML='<p>按 gcov 输出合并同名源码行和函数符号。分支统计编译器的控制流边，同一组含 throw 的边单列，包括正常后继。分支边和源码条件不一一对应。只覆盖 Game、gameLib、portable 中本次插桩并链接的单元及其项目头文件。分支方向用块编号和边序号区分。</p><p>没有链接　'+esc(d.excluded.join('、')||'无')+'</p><p>未产生记录　'+esc(d.no_lines.join('、')||'无')+'</p><p>普通程序 SHA-256　'+esc(d.control)+'</p><p>插桩程序 SHA-256　'+esc(d.exe)+'</p>';
+if(d.baseline>0&&d.baseline<routes.length){
+ const base=(1n<<BigInt(d.baseline))-1n,changes=[];
+ const totals={functions:0,lines:0,branches:0};
+ for(const [path,info] of Object.entries(d.files)){
+  for(const [k,label] of Object.entries(namesOf)){
+   const added=info[k].filter(r=>r.at(-1)&&!(r.at(-1)&base));
+   totals[k]+=added.length;
+   for(const r of added){
+    const code=k==='functions'?r[2]:d.source[path][r[0]-1].trim();
+    const edge=k==='branches'?' · '+r[2]+' → '+r[3]:'';
+    changes.push('<tr><td>'+esc(path)+' L'+r[0]+'<br><small>'+label+edge+'</small></td><td>'+esc(code)+'</td><td>'+esc(names(r.at(-1)).join(' · '))+'</td></tr>');
+   }
+  }
+ }
+ el('delta').hidden=false;
+ el('deltaTitle').textContent='全项目 · 后 '+(routes.length-d.baseline)+' 条路线相对前 '+d.baseline+' 条新增命中　'+totals.functions+' 个函数 · '+totals.lines+' 行 · '+totals.branches+' 条分支边';
+ el('added').innerHTML='<p>比较首组与全部追加组。按源码位置统计，不随上方筛选变化。同一行可能包含多条边。</p><table><tr><th>位置</th><th>函数或源码</th><th>命中路线</th></tr>'+changes.join('')+'</table>';
+}
+function evidence(){
+ const fields=d.fields, entries=Object.entries(fields.objects);
+ let s='<p>通过路线已核对原版双采、输入、已映射逻辑字段和 Windows 插桩前后日志。不能证明未观测结果、画面或跨关继承一致。启动与退出代码也可能命中。</p>';
+ const groups=sameLogs.filter(g=>g.some(r=>selected.includes(r)));
+ if(groups.length)s+='<p>以下组内的 Windows 日志逐字节相同。初态和按键按实际消费帧数去重，录像及采集选项不计入。不同武器在低火力时可能产生相同结果。</p><p>'+groups.map(g=>esc(g.map(r=>r.name).join(' = '))).join('　')+'</p>';
+ const timed=selected.filter(r=>r.timing);
+ s+='<p>累计慢帧 slow_frames 不在默认判等范围。等待前 slowdown 仅核对了 '+timed.length+' 条路线。</p>';
+ for(const r of timed)s+='<p>'+esc(title(r))+'　等待请求（倍数 × 帧数）　'+Object.entries(r.timing.requests).map(([k,n])=>esc(k)+' × '+num(n)).join(' · ')+'</p>';
+ s+='<p>每帧标量　'+esc(fields.scalars.join(' · '))+'</p>';
+ s+='<p>非空对象样本　'+entries.map(([p,fs])=>'<span title="'+esc(fs.join(', '))+'">'+esc(p)+' '+num(selected.reduce((a,r)=>a+(r.pools[p]||0),0))+'</span>').join(' · ')+'</p>';
+ s+='<p>出现过的 Boss 私有字段　'+esc([...new Set(selected.flatMap(r=>Object.keys(r.private)))].join(' · ')||'无')+'</p>';
+ s+='<table><tr><th>路线</th><th>目标事件或出口</th><th>帧数</th></tr>'+selected.map(r=>'<tr><td>'+esc(title(r))+'</td><td>'+esc(r.goal?JSON.stringify(r.goal.events):r.end)+'</td><td>'+num(r.frames)+'</td></tr>').join('')+'</table>';
+ el('evidence').innerHTML=s;
+}
+function observed(){
+ const areas={CharaBullet:['shots','shot_laser'],EnemyBullet:['bullets'],Laser:['enemy_lasers','shot_laser'],Item:['items'],Enemy:['enemies'],Circle:['circles'],SparkEffect:['sparks'],Boss:['boss_state'],MidBoss:['midboss']};
+ const part=current.split('/')[2];
+ const stage=current.match(/BossStage([1-6]|Ex)\./);
+ const relevant=selected.filter(r=>!stage||r.stage===(stage[1]==='Ex'?7:Number(stage[1])));
+ let keys=areas[part]||[];
+ if(stage?.[1]==='6')keys=[...keys,'chase_crosses','safety_circle'];
+ const checks=keys.map(k=>esc(k)+' '+num(relevant.reduce((n,r)=>n+(r.pools[k]||0),0))+' 条记录　'+esc(d.fields.objects[k].join(' ')));
+ if(part==='Chara')checks.push('自机位置、残机、Bomb、miss_time、invinc、respawn、power、shot_level 等标量');
+ if(part==='Boss'){
+  const priv=[...new Set(relevant.flatMap(r=>Object.keys(r.private)))];
+  if(priv.length)checks.push('采到的 Boss 私有字段　'+esc(priv.join(' · ')));
+ }
+ el('observed').innerHTML=checks.length?'<details><summary>本模块的关联观测项 · '+relevant.length+' 条相关路线</summary>'+checks.map(c=>'<p>'+c+'</p>').join('')+'<p>对象记录按槽位和帧累计。命中代码不代表验证了函数的全部结果，逻辑对照不检查像素。</p></details>':'<p>未单独映射本文件的输出。请按上方字段清单判断。绘制、音频、存档等结果需另测。</p>';
+}
+function details(){
+ el('path').textContent=current||'没有匹配的源码';el('shown').textContent='';el('rows').replaceChildren();
+ el('observed').replaceChildren();
+ if(!current)return;
+ observed();
+ const k=el('kind').value,f=el('filter').value,info=d.files[current],src=d.source[current],grouped=new Map();
+ for(const b of info.branches){const key=[b[0],b[1],b[2]].join('|');const a=grouped.get(key)||[0,0];a[0]+=Number(has(b));a[1]++;grouped.set(key,a)}
+ const rows=info[k],out=[];
+ for(const r of rows){
+  const n=r[0],hit=has(r),g=grouped.get([n,r[1],r[2]].join('|')),partial=k==='branches'&&g&&g[0]>0&&g[0]<g[1];
+  if((f==='miss'&&hit)||(f==='hit'&&!hit)||(f==='partial'&&!partial))continue;
+  if(k==='functions'&&query&&!current.toLowerCase().includes(query)&&!r[2].toLowerCase().includes(query))continue;
+  const text=k==='functions'?r[2]:((src[n-1]||'').trim()||'（空行）');
+  const sub=k==='branches'||k==='exception'?'<br><small>块 '+r[2]+' → '+r[3]+' · 边 '+(r[4]+1)+'</small>':'';
+  const ids=names(r.at(-1)),included=names(r.at(-1)&mask);
+  out.push('<tr class="'+(partial?'partial':hit?'':'miss')+'"><td>'+n+'</td><td>'+esc(text)+sub+'</td><td class="'+(hit?'hit':'')+'">'+(hit?esc(included.slice(0,4).join(' · ')):'未命中')+(ids.length>4||ids.length!==included.length?'<details><summary>全部 '+ids.length+' 条</summary>'+esc(ids.join(' · '))+'</details>':'')+'</td></tr>');
+ }
+ el('shown').textContent=out.length+' / '+rows.length;
+ el('rows').innerHTML=out.length?'<table><tr><th>行</th><th>函数或源码</th><th>命中路线</th></tr>'+out.join('')+'</table>':'<p class="note">当前筛选条件下没有记录。</p>';el('rows').scrollTop=0;
+}
+function choose(p){current=p;[...el('list').children].forEach((b,i)=>b.classList.toggle('chosen',files[i]===p));details()}
+function render(){
+ mask=el('route').value==='-1'?-1n:flags[Number(el('route').value)];
+ selected=routes.filter((_,i)=>mask&flags[i]);query=el('query').value.trim().toLowerCase();
+ files=Object.keys(d.files).filter(p=>p.startsWith(el('scope').value)&&(p.toLowerCase().includes(query)||d.files[p].functions.some(f=>f[2].toLowerCase().includes(query))));
+ el('metrics').innerHTML=Object.entries(namesOf).map(([k,label])=>{
+ const [a,b]=counts(files.flatMap(p=>d.files[p][k]));
+ return '<div class="stat">'+label+'<strong>'+ratio(a,b)+'</strong><meter value="'+a+'" max="'+(b||1)+'"></meter><small>'+num(a)+' / '+num(b)+'　未命中 '+num(b-a)+'</small></div>'}).join('');
+ el('found').textContent=files.length+' 个文件 · '+selected.length+' 条路线'+(query?' · 统计匹配文件的全部代码':'');
+ el('list').replaceChildren(...files.map(p=>{const b=document.createElement('button'),[a,n]=counts(d.files[p].functions),[x,y]=counts(d.files[p].branches);
+ b.innerHTML=esc(p.split('/').pop())+'<small>函数 '+a+'/'+n+'　分支 '+x+'/'+y+'</small>';b.title=p;b.onclick=()=>choose(p);return b}));
+ evidence();choose(files.includes(current)?current:files[0]||'');
+}
+el('filter').onchange=()=>{if(el('filter').value==='partial')el('kind').value='branches';details()};
+el('kind').onchange=()=>{if(el('filter').value==='partial')el('filter').value='all';details()};
+el('query').oninput=render;el('scope').onchange=el('route').onchange=render;
+el('reset').onclick=()=>{for(const id of ['route','scope','kind','filter'])el(id).selectedIndex=0;el('query').value='';current='';render()};
+render()
+</script>
+</html>

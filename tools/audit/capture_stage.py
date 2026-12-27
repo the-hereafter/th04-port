@@ -83,6 +83,10 @@ def verify_repeat(first, second):
     files=['stage.bin','oracle.bin','complete.bin']
     if a['settings']['video']:
         files.append('oracle.t4fr')
+    if a.get('timing') != b.get('timing'):
+        raise ValueError('Different timing observation modes')
+    if a.get('timing'):
+        files.append('timing.bin')
     if a.get('detail')!=b.get('detail'):
         raise ValueError('Different observation modes')
     if a.get('detail'):
@@ -129,7 +133,7 @@ def unpack_plan(plan, stage):
     return settings,keys
 
 
-def run(source, out, plan, fast=True, *, guide=False, exe=None, detail=False, tram=False, graph_frames=()):
+def run(source, out, plan, fast=True, *, guide=False, exe=None, detail=False, tram=False, graph_frames=(), timing=False):
     if digest(source/'MAIN.EXE')!=rec.RETAIL_MAIN_SHA256:
         raise ValueError('Unrecognized retail MAIN.EXE')
     exe=exe or DB/'bin/x64/Release/dosbox-x.exe'
@@ -163,6 +167,10 @@ def run(source, out, plan, fast=True, *, guide=False, exe=None, detail=False, tr
         rec.write_conf(cwd/'oracle.conf',cwd/'GENSO',True,maximize=False,output='openglnb')
         meta['sha256']['oracle.conf']=digest(cwd/'oracle.conf')
         env=dict(os.environ,TH04_STAGE='1',TH04_AUDIT='1')
+        env.pop('TH04_TIMING', None)
+        if timing:
+            meta['timing'] = 1
+            env['TH04_TIMING'] = '1'
         env.pop('TH04_GRAPH_FRAMES',None)
         if graph_frames:
             env['TH04_GRAPH_FRAMES']=','.join(map(str,meta['graph_frames']))
@@ -199,7 +207,7 @@ def run(source, out, plan, fast=True, *, guide=False, exe=None, detail=False, tr
                 if proc.poll() is None:
                     proc.terminate()
                 proc.wait()
-                for file in ['oracle.bin','oracle.t4fr','complete.bin','terminal.bin','detail.bin','tram.bin','graphics.bin']:
+                for file in ['oracle.bin','oracle.t4fr','complete.bin','terminal.bin','detail.bin','tram.bin','graphics.bin','timing.bin']:
                     if (cwd/file).exists():
                         (cwd/file).replace(out/file)
             if proc.returncode:
@@ -215,6 +223,10 @@ def run(source, out, plan, fast=True, *, guide=False, exe=None, detail=False, tr
     count,quit_code=struct.unpack('<II',(out/'complete.bin').read_bytes())
     if not 0<count<=raw[9] or (not quit_code and count!=raw[9]) or (out/'oracle.bin').stat().st_size!=(count+1)*SIZE:
         raise ValueError('Invalid stage termination')
+    if timing:
+        from wait_audit import validate_retail
+        validate_retail(out, count)
+        meta['timing_sha256'] = digest(out / 'timing.bin')
     if detail:
         if not (out/'detail.bin').is_file():
             raise ValueError('Rebuild the audit DOSBox-X with th04_detail.inc')
@@ -274,6 +286,7 @@ if __name__=='__main__':
     p.add_argument('--graph-frames',nargs='+',type=int,default=[],help='Record selected flip planes and raster addresses, implies --tram')
     p.add_argument('--tram',action='store_true',help='Record TRAM at CPU and scanline boundaries')
     p.add_argument('--detail',action='store_true',help='Record palette checkpoints and draw calls')
+    p.add_argument('--timing',action='store_true',help='Observe the retail wait request before reset')
     p.add_argument('--guide',action='store_true',help='Discover a route from retail actors, freeze it before verification')
     for field in 'rank player shot lives bombs power turbo seed'.split():
         p.add_argument('--'+field,type=int)
@@ -317,10 +330,10 @@ if __name__=='__main__':
     second=out.with_name(out.name+'-repeat')
     if args.repeat and second.exists():
         p.error(f'Repeat path already exists: {second}')
-    run(args.genso.resolve(),out,plan,not args.realtime,guide=args.guide,detail=args.detail,tram=args.tram,graph_frames=args.graph_frames)
+    run(args.genso.resolve(),out,plan,not args.realtime,guide=args.guide,detail=args.detail,tram=args.tram,graph_frames=args.graph_frames,timing=args.timing)
     plan=(out/'stage.bin').read_bytes()
     if args.repeat:
-        run(args.genso.resolve(),second,plan,not args.realtime,detail=args.detail,tram=args.tram,graph_frames=args.graph_frames)
+        run(args.genso.resolve(),second,plan,not args.realtime,detail=args.detail,tram=args.tram,graph_frames=args.graph_frames,timing=args.timing)
         report=verify_repeat(out,second)
         (out/'repeat.json').write_text(json.dumps(report,indent=2))
         print('Byte-identical repeat verified')

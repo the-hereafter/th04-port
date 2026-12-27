@@ -59,6 +59,8 @@ def prepare():
     cpu.write_bytes(raw_cpu[:left] + b'''const unsigned th04_rel=unsigned(core.cseip)-unsigned(SegBase(ds))+0x21340u;
         if (th04_single) {
             if (th04_detail_on) th04_observe(th04_rel);
+            if (th04_timing && (th04_rel==0xac4b || th04_rel==0xaaf2 || th04_rel==0xaafe))
+                th04_wait_hook(th04_rel,unsigned(SegBase(ds)));
             if (th04_rel==0xe7fd || th04_rel==0xab25 || th04_rel==0xaf4a || th04_rel==0x138a4 || th04_rel==0xabbe ||
                 th04_rel==0xab9e || th04_rel==0xaba7 || th04_rel==0xac8b || th04_rel==0xacf7)
                 th04_stage_hook(th04_rel,unsigned(SegBase(ds)));

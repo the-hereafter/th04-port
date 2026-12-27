@@ -131,7 +131,14 @@ def run(src, root, exe, assets, video=True, previous=None, *, tram_clock=False, 
     if digest(exe)!=provenance['exe_sha256']:
         raise RuntimeError('Windows executable changed during replay')
     result.check_returncode()
-    logic=audit(src,root,n,video,count,single=True,extended=True)
+    timing = None
+    if meta.get('timing'):
+        from wait_audit import compare_waits
+        if digest(src / 'timing.bin') != meta['timing_sha256']:
+            raise ValueError('Timing data has changed')
+        timing = compare_waits(src, root, count)
+        print('Frame delay requests:', timing['requests'], 'differences:', len(timing['mismatches']))
+    logic=audit(src,root,n,video,count,single=True,extended=True,timing=timing)
     if meta['quit']>=256:
         env.pop('TH04_TRAM_CLOCK',None)  # Extra partial body has no scanout.
         verify_terminal(src,root,exe,assets,env,render=not skip_render)

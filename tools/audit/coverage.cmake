@@ -1,0 +1,21 @@
+# Load only in a dedicated audit build via CMAKE_PROJECT_th04_port_INCLUDE.
+# Keeps the release targets and the game under test independent of this tool.
+function(th04_enable_coverage)
+    if(NOT MINGW OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR NOT CMAKE_GENERATOR STREQUAL "Ninja")
+        message(FATAL_ERROR "Use MinGW GCC and Ninja for the Windows coverage audit")
+    endif()
+    get_target_property(sources th04_engine SOURCES)
+    set(inventory "")
+    foreach(src IN LISTS sources)
+        file(RELATIVE_PATH rel "${STAGED_DIR}" "${src}")
+        if(rel MATCHES "^(Game|gameLib|portable)/.*\\.cpp$")
+            set_property(SOURCE "${src}" APPEND PROPERTY COMPILE_OPTIONS
+                -O0 --coverage -fprofile-abs-path)
+            string(APPEND inventory "${rel}\n")
+        endif()
+    endforeach()
+    target_link_options(th04_engine INTERFACE --coverage)
+    target_link_options(th04-port PRIVATE "-Wl,-Map,th04-coverage.map")
+    file(WRITE "${CMAKE_BINARY_DIR}/th04-coverage.sources" "${inventory}")
+endfunction()
+cmake_language(DEFER CALL th04_enable_coverage)
