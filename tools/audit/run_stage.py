@@ -47,7 +47,7 @@ def verify_terminal(src, root, exe, assets, env, *, render=True):
     # MAIN:E7FD runs before ACF7. A loss exits inside player_update, a
     # clear inside boss_update. Do not treat either as a whole extra frame.
     clear = code in (255,253) or (n,code)==(5,254)
-    expected={k:state[k] for k in 'frame stage rank px py lives bombs power continues bombs_used score'.split()}
+    expected={k:state[k] for k in 'frame stage rank px py lives bombs power continues bombs_used score total_frames std_frames'.split()}
     expected.update(misses=state['miss_count'],stage_exit=1 if clear else 3,next_stage=int(clear),input_key_det=HEADER.unpack_from(raw)[3],
                     input_shift=HEADER.unpack_from(raw)[4])
     phase,tick=struct.unpack_from('<BH',dg,0x53d9)

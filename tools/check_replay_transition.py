@@ -46,7 +46,8 @@ def check(exe, assets):
 
         # A larger stage bonus can leave points rolling after the fade.
         carry = len(data) - 280 + 40
-        assert struct.unpack_from('<I', data, len(data) - 284)[0] == 2
+        assert struct.unpack_from('<I', data, len(data) - 284)[0] == 3
+        assert data[carry + 21] == second[0]['bomb_frame'] == last['bomb_frame'] == 227
         pending = bytearray(data)
         debt = min(70001, second[0]['score'] // 10)
         assert debt > 0
@@ -58,14 +59,23 @@ def check(exe, assets):
         assert body['score'] == init['score'] + body['score_delta_frame'] * 10
         print('PASS unpaid score on direct stage entry')
 
-        # V1 has zero high bytes. Sequential playback must preserve live totals.
+        # Old replays reset the inactive Bomb timer on stage entry.
         old = bytearray(data)
+        struct.pack_into('<I', old, len(data) - 284, 2)
+        old[carry + 17] = old[carry + 21] = 0
+        (work / 'carry2.rpy').write_bytes(old)
+        legacy_rows = play('carry2')
+        assert next(r for r in legacy_rows if r['stage'] == 1)['bomb_frame'] == 0
+        assert [dict(r, bomb_frame=0) for r in legacy_rows] == [dict(r, bomb_frame=0) for r in live]
+        print('PASS TCR4 v2 continuous playback')
+
+        # V1 has zero high bytes. Sequential playback must preserve live totals.
         struct.pack_into('<I', old, len(data) - 284, 1)
         for i in range(7):
             for offset in (14, 18, 22):
                 struct.pack_into('<H', old, len(old) - 280 + 40*i + offset, 0)
         (work / 'carry1.rpy').write_bytes(old)
-        assert play('carry1') == live
+        assert play('carry1') == legacy_rows
         print('PASS TCR4 v1 continuous playback')
 
         # First stage-2 input holds left and right. MAIN retries without

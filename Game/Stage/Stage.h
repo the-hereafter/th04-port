@@ -96,6 +96,7 @@ friend struct PracticeTests;
 	void Audit(AuditPoint point) const;
 	int StepFrame(unsigned short liveInput);
 	bool BeginStageTick();
+	bool ExitsToMaine() const;
 	int StepQuit();
 	bool StepIntro(unsigned short liveInput);
 	bool ReadFrameInput(unsigned short liveInput);
