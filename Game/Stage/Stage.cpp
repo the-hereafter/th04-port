@@ -319,8 +319,9 @@ void CStage::Initialize()
 		m_pCharaBullet->m_originalHitCounter = static_cast<unsigned char>(g.m_pendingCarry.shotHitCounter);
 		m_pCharaBullet->m_tailUsed = g.m_pendingCarry.ShotTailUsed();
 	}
-	g.m_pendingStage = -1;
 	m_pEnemyBullet = new CEnemyBullet(this);
+	if (g.m_pendingStage == g.m_playStage) m_pEnemyBullet->SetSpecialTurnsMax(g.m_pendingBulletSpecial);
+	g.m_pendingStage = -1;
 	if (carry.valid) m_pEnemyBullet->SetTemplateAngle(carry.bulletTemplateAngle);
 	m_pGatherEffect = new CGatherEffect(this);
 	m_pSparkEffect = new CSparkEffect(this);
@@ -751,13 +752,16 @@ void CStage::PrepareNextStage()
 
 	const int next = game.m_playStage + 1;
 	auto& c = game.m_pendingCarry;
+	// MAIN clears the bullet pool on stage load, but retains DS:BCB7.
+	game.m_pendingBulletSpecial = m_pEnemyBullet->SpecialTurnsMax();
 	if (game.m_bReplayMode) {
-		if (game.m_replay.HasStage(next) && !game.m_replay.m_stageCarry[next].valid) {
+		if (!game.m_replay.HasStage(next)) return;
+		game.m_pendingStage = next;
+		if (!game.m_replay.m_stageCarry[next].valid) {
 			// Pre-TCR4: the counter controls spark creation and randring consumption.
 			c = {};
 			c.shotHitCounter = m_pCharaBullet->m_originalHitCounter;
 			c.SetShotTailUsed(m_pCharaBullet->m_tailUsed);
-			game.m_pendingStage = next;
 		}
 		return;
 	}

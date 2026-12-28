@@ -107,6 +107,7 @@ public:
 	// Consumed on the next stage entry only. Never serialized separately.
 	int m_pendingStage = -1;
 	CReplay::StageCarryState m_pendingCarry{};
+	unsigned char m_pendingBulletSpecial = 0;
 //or this set
 	bool m_bPracticeMode;
  practice::Config m_practiceConfig;
