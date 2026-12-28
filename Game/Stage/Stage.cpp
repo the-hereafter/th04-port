@@ -55,6 +55,7 @@ namespace {
 int shotHitCounterNextStage = -1;
 unsigned char carriedShotHitCounter = 0;
 unsigned char carriedBurstIndex = 0;
+unsigned char carriedBulletSpecial = 0;
 unsigned char carriedBombFrame = 0;
 unsigned char carriedShotTailUsed = 0;
 unsigned short carriedDirection = 0, carriedScoreStep = 0;
@@ -385,8 +386,10 @@ void CStage::Initialize()
 		m_pCharaBullet->m_originalHitCounter = carriedShotHitCounter;
 		m_pCharaBullet->m_tailUsed = carriedShotTailUsed;
 	}
-	shotHitCounterNextStage = -1;
 	m_pEnemyBullet=new CEnemyBullet(this);
+	if (shotHitCounterNextStage == curStage && (carryingOver || g.m_bReplayMode))
+		m_pEnemyBullet->SetSpecialTurnsMax(carriedBulletSpecial);
+	shotHitCounterNextStage = -1;
 	if (carryingOver) m_pEnemyBullet->SetTemplateAngle(original::Demo().bulletTemplateAngle);
 	else if (replayCarried) m_pEnemyBullet->SetTemplateAngle(CGame::GVar().m_replay.m_stageCarry[curStage].bulletTemplateAngle);
 	m_pGatherEffect=new CGatherEffect(this);
@@ -916,10 +919,13 @@ int CStage::StepQuit()
 		// Pre-TCR4 replays still carry MAIN:7177's hit counter, but use
 		// the recorded stage seed to refill the random ring.
 		const int next = game.m_playStage + 1;
-		if (game.m_replay.m_stageFlag[next] && !game.m_replay.m_stageCarry[next].valid) {
-			carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
-			carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
+		if (game.m_replay.m_stageFlag[next]) {
+			carriedBulletSpecial = m_pEnemyBullet->SpecialTurnsMax();
 			shotHitCounterNextStage = next;
+			if (!game.m_replay.m_stageCarry[next].valid) {
+				carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
+				carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
+			}
 		}
 	}
 	if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_playStage < 5 &&
@@ -929,6 +935,8 @@ int CStage::StepQuit()
 		// MAIN: byte_256A2 survives stage loads. Reimu A level 8 never resets it.
 		carriedBombFrame = static_cast<unsigned char>(m_pChara->m_bombTimer);
 		carriedBurstIndex = static_cast<unsigned char>(m_pCharaBullet->m_burstIndex);
+		// MAIN clears the bullet pool on stage load, but retains DS:BCB7.
+		carriedBulletSpecial = m_pEnemyBullet->SpecialTurnsMax();
 		carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
 		carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
 		carriedDirection = m_pChara->m_originalLastDirection;
