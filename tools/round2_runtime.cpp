@@ -549,6 +549,24 @@ struct PracticeTests {
         assert(active==orbs[d]);
         setup(yuuka5,2,1,1);
         assert(yuuka5.m_laserRadius==radius5[d]);
+        // MAIN 1B694 and 1B710. Both clone phases start a new sequence.
+        // A first draw equal to the previous phase's last mode must be accepted.
+        for (int phase : {7,11}) {
+            setup(yuuka6,phase,0,0);
+            yuuka6.m_lastTwinMode=1;
+            yuuka6.Step();
+            assert(yuuka6.m_curPhase==phase+1 && yuuka6.m_curMode==-1);
+            auto& rng=original::Demo();
+            const auto cursor=rng.ringIndex;
+            const auto a=rng.ring[1], b=rng.ring[2], c=rng.ring[3];
+            rng.ringIndex=0;
+            rng.ring[1]=1; rng.ring[2]=0; rng.ring[3]=2;
+            yuuka6.m_curPhaseFrame=128;
+            yuuka6.Step();
+            assert(yuuka6.m_curMode==1 && rng.ringIndex==2);
+            rng.ring[1]=a; rng.ring[2]=b; rng.ring[3]=c;
+            rng.ringIndex=cursor;
+        }
         setup(yuuka6,14,48,0);
         assert(yuuka6.m_laserRadius==radius6[d] && yuuka6.m_spinRing==spins[d]);
         yuuka6.m_pose=CBossStage6::Shield;
@@ -901,6 +919,7 @@ struct PracticeTests {
     assert(mask.size()==32 && mask[0]==2 && mask[1]==0 && out[3]==0 && out[7]==255);
     puts("CD2 clear and OR masks verified");
     original::Frame(true,0);
+    original::CompleteFrame();
     original::RenderTiming(true);
     assert(original::Stats().slowFrames==1);
     original::RenderTiming(true);

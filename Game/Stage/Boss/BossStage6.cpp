@@ -665,7 +665,8 @@ void CBossStage6::Step()
 			m_curMode = (m_curPhase == 14 ? 0 : -1);
 			m_pose = BackClosed;
 			m_clone = 1;
-			if (m_curPhase == 8) m_lastTwinMode = -1;
+			// MAIN 1B694 resets the previous pattern on both clone entries.
+			if (m_curPhase == 8 || m_curPhase == 12) m_lastTwinMode = -1;
 		}
 		break;
 	case 8: case 12: {
