@@ -1315,6 +1315,19 @@ struct PracticeTests {
         assert(spawned.curX==(rng.ring[0]+256*rng.ring[1])%(384*16));
         assert(spawned.curY==(rng.ring[1]+256*rng.ring[2])%(368*16));
         assert(spawned.shootInfo.pelletPatnum==76);
+        // Stage 4 stops automatic animation while the script sets each sprite.
+        unsigned char anim[]={0x85,0,0,0x06,0,0x85,3,4,0x06,0};
+        auto& actor=enemies.m_enemy[0];
+        actor.pScript=actor.pScriptBase=anim;
+        actor.flag=1;
+        actor.animCurCel=1;
+        actor.lastY=actor.curY=64*16;
+        enemies.StepEnemyScript(&actor);
+        enemies.PrepareRender();
+        assert(!actor.nImage && !actor.imgChangeInterval && actor.animCurCel==1);
+        enemies.StepEnemyScript(&actor);
+        enemies.PrepareRender();
+        assert(actor.nImage==3 && actor.imgChangeInterval==4 && actor.animCurCel==2);
         original::Demo()=savedDemo;
 
         CCircle circles(&real);
