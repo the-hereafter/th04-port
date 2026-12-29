@@ -2197,10 +2197,11 @@ struct PracticeTests {
         g.m_curSchemeID=4;
         const bool details=practice::InGameInfoOpen();
         th05_key(VK_TAB,1); th05_key(VK_TAB,0);
+        th05_key(192,1); th05_key(192,0); // backquote
         assert(practice::InGameInfoOpen()==details);
-        th05_key(VK_OEM_3,1); th05_key(VK_OEM_3,1); th05_key(VK_OEM_3,0);
+        th05_key('I',1); th05_key('I',1); th05_key('I',0);
         assert(practice::InGameInfoOpen()!=details);
-        th05_key(VK_OEM_3,1); th05_key(VK_OEM_3,0);
+        th05_key('I',1); th05_key('I',0);
         g.m_curSchemeID=scene;
         const auto previous=practice::Options();
         practice::Options()=practice::AdvancedOptions{};
@@ -2230,7 +2231,7 @@ struct PracticeTests {
         assert(practice::AdvancedOpen()); // closes only the license
         practice::Options()=previous;
         practice::SetAdvancedOpen(false);
-        puts("Backquote, keyboard page navigation, native boss info and license scrolling verified");
+        puts("I key, keyboard page navigation, native boss info and license scrolling verified");
     }
     {
         // Practice Setup numeric keyboard input: top-row 0-9, numpad, Backspace/Delete, direct typing and ESC cancel.

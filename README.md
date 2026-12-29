@@ -57,7 +57,7 @@ The About screen has a keyboard shortcut hinted at by the Stage 3 theme. It unlo
 
 1. Choose **Practice**. Use up/down to select a stage and left/right to change difficulty. Extra has a fixed difficulty; switching back restores your selection.
 2. Start at the beginning of a stage or jump to a midboss or boss phase. Stages 5 and 6 have no midboss, so the shortcuts jump to the first ripple waves and the first armored fairy respectively. Adjust lives, bombs, power and Dream before starting. Dream ranges from 0 to 7 and defaults to 0.
-3. In **F12 → UI Style**, set the health bar, original bar info and countdown units. Use Up or Down to select the page heading, then Left or Right to switch pages. Press the backquote key (<kbd>&#96;</kbd>) for inputs, timing and HP details, including individual bars for Marisa’s orbs in stage 4 and Yuuka’s crosses in stage 6.
+3. In **F12 → UI Style**, set the health bar, original bar info and countdown units. Use Up or Down to select the page heading, then Left or Right to switch pages. Press `I` for inputs, timing and HP details, including individual bars for Marisa’s orbs in stage 4 and Yuuka’s crosses in stage 6.
 
 In Practice, **MISS counts hits**, even if a deathbomb saves the life. A successful deathbomb does not trigger automatic retry. Kurumi’s pre-dialogue shot follows the original difficulty and timing rules.
 
@@ -122,7 +122,7 @@ FM26 and FM86 work without additional recordings. The repository does not includ
 | Title menu: `Practice` / `Replay` | Choose with the arrows and confirm with `Z` or `Enter`. `P` opens Practice and `R` opens Replay. |
 | `Tab` in Option | Switch between Main, Display and Sound |
 | `F11` | Toggle fullscreen on Windows |
-| Backquote (<kbd>&#96;</kbd>) during play | Toggle detailed stats and input display |
+| `I` during play | Toggle detailed stats and input display |
 | `Backspace` / `F12` | Toggle the upper-left assist panel / open advanced settings |
 | `F2` / `F4` / `F6` / `F7` with save states enabled on Windows | Save, load, previous slot, next slot |
 | `F1` to `F7` (hold `Ctrl` when save states are on), then `U` during play | Toggle invincibility, infinite lives, Dream lock, bomb lock, power lock, timer lock, auto-bomb and enemy invincibility, respectively |

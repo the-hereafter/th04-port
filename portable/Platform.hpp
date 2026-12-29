@@ -39,7 +39,6 @@ struct LARGE_INTEGER { int64_t QuadPart; };
 #define WM_KILLFOCUS 8
 #define VK_BACK 8
 #define VK_TAB 9
-#define VK_OEM_3 192
 #define VK_RETURN 13
 #define VK_SHIFT 16
 #define VK_CONTROL 17
