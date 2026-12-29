@@ -11,7 +11,10 @@
 #include <cstring>
 
 namespace th5w {
-COriginalEnd::COriginalEnd(Mode mode):m_mode(mode),m_stats(original::Stats()),m_verdict(original::Evaluate(m_stats)){}
+COriginalEnd::COriginalEnd(Mode mode):m_mode(mode),m_stats(original::Stats()){
+ // TH04 MAINE only seeds and draws the verdict RNG on the evaluation screen.
+ if(mode==VerdictOnly)m_verdict=original::Evaluate(m_stats);
+}
 COriginalEnd::~COriginalEnd(){if(m_background)m_background->Destroy();}
 bool COriginalEnd::Initialize(){
  // Keep the legacy enum ABI, but never request TH05 STF/EXED resources.

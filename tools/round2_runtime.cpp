@@ -6,6 +6,7 @@
 #include "Game/Stage/Stage.h"
 #include "gameLib/th5DatFile/CD2CDG/CD2CDGFile.h"
 #include "Game/Original/OriginalFeatures.h"
+#include "Game/Original/OriginalScenes.h"
 #include <cassert>
 #include <memory>
 #include <cstdio>
@@ -819,7 +820,8 @@ struct PracticeTests {
         stage->CommitContinueAccept();
         assert(original::Demo().seed==seed && v.m_highScore[0][1][9]==last);
         stage->m_drawScore=stage->m_curScore=last;
-        stage->m_nContinueUsed=0;
+        // Match the units digit as well, even with scores from a prior test run.
+        stage->m_nContinueUsed=v.m_highScoreContinues[0][1][9];
         stage->CommitContinueAccept();
         assert(original::Demo().seed==seed*0x015a4e35u+1u);
         assert(v.m_highScoreName[0][1][9][0]==0xac);
@@ -1589,6 +1591,22 @@ struct PracticeTests {
     assert(CSchemeSwitcher::SwitchScheme(&next,&id,11,1) && id!=12);delete next;
     original::EndStage(5,0,true,false);
     assert(CSchemeSwitcher::SwitchScheme(&next,&id,11,1) && id==12);delete next;
+    {
+        const auto savedStats=original::Stats();
+        const auto savedSeed=original::Demo().seed;
+        const auto titleSeed=v.m_titleRandSeed;
+        v.m_titleRandSeed=10;
+        original::Stats().itemsSpawned=2;
+        original::Stats().itemsCollected=1;
+        original::Demo().seed=42;
+        COriginalEnd congratulations(COriginalEnd::Congratulations);
+        assert(original::Demo().seed==42);
+        COriginalEnd evaluation(COriginalEnd::VerdictOnly);
+        assert(original::Demo().seed==10u*0x015a4e35u+1u);
+        original::Demo().seed=savedSeed;
+        original::Stats()=savedStats;
+        v.m_titleRandSeed=titleSeed;
+    }
     puts("OP RNG and ending verdict branches verified");
     real.SetQuitPaletteBlackOut(STAGE_END_ALL_MISSED,16,0);
     for(int i=1;i<=272;++i) {
