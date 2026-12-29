@@ -8,7 +8,7 @@ A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web brow
 
 This branch (`classic`) uses the TH04 disassembly and reconstructed source code from [ReC98](https://github.com/nmlgc/ReC98) as references to reproduce the gameplay and visuals of the PC-98 original as closely as possible. The port has been refactored twice and serves as a reference for further development.
 
-**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-0d79ef1/th04-port-win64-0d79ef1.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-0d79ef1/th04-port-web-0d79ef1.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-0d79ef1)
+**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-4f0ba89/th04-port-win64-4f0ba89.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-4f0ba89/th04-port-web-4f0ba89.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-4f0ba89)
 
 ## Run
 
