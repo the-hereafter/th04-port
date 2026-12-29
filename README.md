@@ -4,7 +4,7 @@ English | [简体中文](README_zh.md)
 
 A port of *東方幻想郷 〜 Lotus Land Story* (TH04) for Windows and web browsers.
 
-**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-df6f3da/th04-port-win64-df6f3da.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-df6f3da/th04-port-web-df6f3da.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-df6f3da)
+**Main** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-6e9918f/th04-port-win64-6e9918f.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-6e9918f/th04-port-web-6e9918f.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-6e9918f)
 
 [PC-98 comparison tools and adaptation guide](tools/README.md#english) · [Automated builds](https://github.com/the-hereafter/th04-port/actions/workflows/build.yml?query=branch%3Amain)
 
@@ -14,7 +14,7 @@ This guide covers `main`.
 
 The [Classic branch](https://github.com/the-hereafter/th04-port/tree/classic) uses the TH04 disassembly and reconstructed source code from [ReC98](https://github.com/nmlgc/ReC98) as references to reproduce the gameplay and visuals of the PC-98 original as closely as possible. Classic has been refactored twice and serves as a reference for further development. The Classic build does not include the language options or Windows save states described below.
 
-**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-0d79ef1/th04-port-win64-0d79ef1.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-0d79ef1/th04-port-web-0d79ef1.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-0d79ef1)
+**Classic** · [Windows x64 (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-4f0ba89/th04-port-win64-4f0ba89.zip) · [Web (ZIP)](https://github.com/the-hereafter/th04-port/releases/download/win64-4f0ba89/th04-port-web-4f0ba89.zip) · [Release notes and checksums](https://github.com/the-hereafter/th04-port/releases/tag/win64-4f0ba89)
 
 ## Run
 
