@@ -7,6 +7,8 @@ import struct
 import subprocess
 import tempfile
 
+from PIL import Image
+
 
 def check(exe, assets):
     with tempfile.TemporaryDirectory() as scratch:
@@ -119,17 +121,18 @@ def check(exe, assets):
         print('PASS restored after continue')
 
         # Load from the title in a fresh process, decline Continue, then finish
-        # name entry. The clean run should take first place without any stars.
+        # name entry. Loading must preserve any stars imported from GENSOU.SCR.
         run(2702, '--stage', '0', '--seed', '1234', '--key', '155-2800:90',
             '--key', '2700-2701:113')
         finish = ('--key', '20-23:90', '--key', '395-396:115',
                   '--key', '2010-2014:90', '--key', '2025-2029:27', '--key', '2420-2423:27')
-        run(2450, *finish)
         scores = root / 'th04_score.dat'
+        previous_flags = scores.read_bytes()[-10:]
+        run(2450, *finish)
         data = scores.read_bytes()
         assert struct.unpack_from('<i', data, 10*15+10)[0]*10 == 106650
         assert struct.unpack_from('<i', data, 11*15+10)[0]*10 == 100000
-        assert data[-10:] == bytes(10)
+        assert data[-10:] == previous_flags
         # Reset first place in this scratch profile so the same score would qualify.
         # Even a brief use of invincibility before the save must still count.
         data = bytearray(data)
@@ -154,10 +157,17 @@ def check(exe, assets):
                      '--key', '3-6:163', '--key', '4-5:112', '--key', '16-272:90', '--key', '187-202:39',
                      '--key', '283-285:88', '--key', '330-331:113')
             slot0.unlink(missing_ok=True)
-            first = run(450, *start)
+            # Capture only the last frame so host render timings cannot affect
+            # the trace. Compare all game pixels except the slot notice and FPS.
+            live, restored = root / 'live.png', root / 'restored.png'
+            first = run(450, *start, '--capture', f'449:{live}')
             assert slot0.exists(), stage
-            second = run(122, *other, '--key', '1-2:115')
+            second = run(122, *other, '--key', '1-2:115', '--capture', f'121:{restored}')
             same(first[-120:], second)
+            with Image.open(live) as a, Image.open(restored) as b:
+                assert a.size == b.size == (640, 480)
+                rect = (0, 56, 640, 456)
+                assert a.crop(rect).tobytes() == b.crop(rect).tobytes(), ('restored image', stage)
             print('PASS practice stage', stage+1, 'frames', len(second))
 
 

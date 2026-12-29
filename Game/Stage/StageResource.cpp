@@ -2,6 +2,7 @@
 #include "DetailAudit.h"
 #endif
 #include "StageResource.h"
+#include "../Practice/QuickState.h"
 #include "../Game.h"
 #include "../Practice/Practice.h"
 #include "Stage.h"
@@ -1360,6 +1361,8 @@ void CStageResource::ClearPlayArea(float colorR,float colorG,float colorB)
 
 #ifdef __EMSCRIPTEN__
 void th5w::CStageResource::RefreshSpriteAtlas(){
+ // Initial palette refresh builds the final atlas on the first visible frame.
+ if(QuickState::Restoring())return;
  if(m_spriteAtlas){glDeleteTextures(1,&m_spriteAtlas);m_spriteAtlas=0;}
  std::vector<GLuint> sprites;
  for(auto* images:{&m_patternArray,&m_spriteArray})for(int i=0;i<images->NImage();i++)if(auto* image=images->GetImagePtr(i))sprites.push_back(image->GetTexID());

@@ -288,7 +288,7 @@ struct QuickState::RestoreSession {
             if(s.m_bContinueScr) {
                 if(credit>=h.credits || history.continues[credit].input!=input) return false;
                 s.CommitContinueAccept();
-                // A ranked continue may have consumed two irand calls for GENSOU.SCR.
+                // Use the recorded seed even for snapshots from earlier score writers.
                 original::Demo().seed=history.continues[credit++].seed;
                 s.m_curScrFade=100;
                 s.FinishContinue();
@@ -405,8 +405,6 @@ bool QuickState::BeforeStep(CGame& game) {
 void QuickState::Draw() {
     const auto& game=*CGame::s_pCurGame;
     const auto* stage=game.m_curSchemeID==4 ? static_cast<const CStage*>(game.m_pCurScheme) : nullptr;
-    if(stage && game.m_globalVar.m_loadedState)
-        locale::Print("STATE",548,424,1,.85f,.4f);
     std::string line;
     if(!game.m_globalVar.m_options.quickStates) return;
     if(messageTicks>0) {

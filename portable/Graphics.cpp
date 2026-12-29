@@ -9,6 +9,7 @@
 #else
 #include <GL/glext.h>
 #include "../desktop/desktop_host.hpp"
+#include "../Game/Practice/QuickState.h"
 #include "../desktop/display_viewport.hpp"
 #include <string>
 #include <type_traits>
@@ -146,7 +147,15 @@ Matrix Unit(){Matrix m{};m[0]=m[5]=m[10]=m[15]=1;return m;}
 Matrix Multiply(const Matrix& a,const Matrix& b){Matrix r{};for(int c=0;c<4;c++)for(int row=0;row<4;row++)for(int k=0;k<4;k++)r[c*4+row]+=a[k*4+row]*b[c*4+k];return r;}
 struct VertexData { float x,y,z,w,u,v,r,g,b,a; };
 struct AnimatedVertex : VertexData { Offset motion; };
-struct Texture{int width=0,height=0;std::vector<unsigned char> rgba;GLuint atlas=0;int x=0,y=0;bool page=false;};
+struct Texture{int width=0,height=0;std::vector<unsigned char> rgba;GLuint atlas=0;int x=0,y=0;bool page=false, pendingUpload=false;};
+#if defined(_WIN32)
+static void UploadPending(GLuint id,Texture& image){
+ if(!image.pendingUpload)return;
+ glBindTexture(GL_TEXTURE_2D,id);
+ glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,image.width,image.height,0,GL_RGBA,GL_UNSIGNED_BYTE,image.rgba.data());
+ image.pendingUpload=false;
+}
+#endif
 static bool spriteAtlases=true;
 #ifdef TH04_MOTION_AUDIT
 static GLint auditUniform;
@@ -510,7 +519,23 @@ void End(){
        point.v+=pad/h;
     }
  }
- if(spriteAtlases&&state.textured){auto found=textures.find(state.texture);if(found!=textures.end()&&found->second.atlas&&std::all_of(triangles.begin(),triangles.end(),[](const VertexData& p){return p.u>=0&&p.u<=1&&p.v>=0&&p.v<=1;})){region=&found->second;drawState.texture=region->atlas;atlasSize=textures.at(region->atlas).width;}}
+ if(state.textured){
+    auto found=textures.find(state.texture);
+    if(spriteAtlases&&found!=textures.end()&&found->second.atlas&&
+        std::all_of(triangles.begin(),triangles.end(),[](const VertexData& p){return p.u>=0&&p.u<=1&&p.v>=0&&p.v<=1;})){
+       region=&found->second;
+       drawState.texture=region->atlas;
+       atlasSize=textures.at(region->atlas).width;
+    }
+#if defined(_WIN32)
+    // Standalone and scrolling sprites need their own textures before sampling.
+    if(!region&&found!=textures.end()) UploadPending(state.texture,found->second);
+    if(state.lower){
+       auto lower=textures.find(state.lower);
+       if(lower!=textures.end()) UploadPending(state.lower,lower->second);
+    }
+#endif
+ }
  const auto texture=[](const State& value){return value.textured&&value.texture?value.texture:white;};
  const bool matches=drawState.spinning==batchState.spinning&&texture(drawState)==texture(batchState)&&drawState.stipple==batchState.stipple&&drawState.blend==batchState.blend&&drawState.depth==batchState.depth&&drawState.scissor==batchState.scissor&&drawState.src==batchState.src&&drawState.dst==batchState.dst&&drawState.env==batchState.env&&drawState.textured==batchState.textured&&drawState.mask==batchState.mask&&(!drawState.scissor||drawState.clip==batchState.clip)&&mode==batchMode;
  const bool animated=recording || std::any_of(triangles.begin(),triangles.end(),[](const AnimatedVertex& v){
@@ -719,9 +744,16 @@ static void InvalidateTexture(GLuint id) {
 void TexImage(GLenum target,GLint level,GLint,GLsizei w,GLsizei h,GLint border,GLenum format,GLenum type,const void* data){
  Flush();InvalidateTexture(state.texture);glBindTexture(target,state.texture);Texture& t=textures[state.texture];t.atlas=0;t.width=w;t.height=h;t.rgba.assign(w*h*4,0);const auto* p=static_cast<const unsigned char*>(data);if(data&&type!=GL_UNSIGNED_BYTE)throw std::runtime_error("Unsupported texture pixel type");
  if(p)for(int i=0;i<w*h;i++){auto* d=t.rgba.data()+i*4;if(format==GL_RGBA)memcpy(d,p+i*4,4);else if(format==GL_RGB){memcpy(d,p+i*3,3);d[3]=255;}else if(format==GL_LUMINANCE_ALPHA){d[0]=d[1]=d[2]=p[i*2];d[3]=p[i*2+1];}else if(format==GL_ALPHA){d[0]=d[1]=d[2]=255;d[3]=p[i];}else d[0]=d[1]=d[2]=d[3]=p[i];}
+#if defined(_WIN32)
+ // The restore pass needs the CPU pixels for palette updates and atlas packing.
+ // Most individual sprites and tiles will only ever be sampled via their atlas.
+ t.pendingUpload=QuickState::Restoring();
+ if(t.pendingUpload)return;
+#endif
  glTexImage2D(target,level,GL_RGBA,w,h,border,GL_RGBA,GL_UNSIGNED_BYTE,t.rgba.data());
 }
-void TexSubImage(GLenum target,GLint level,GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,const void* data){Flush();InvalidateTexture(state.texture);glBindTexture(target,state.texture);auto& t=textures[state.texture];t.atlas=0;if(format!=GL_RGBA||type!=GL_UNSIGNED_BYTE)throw std::runtime_error("Unsupported texture update");if(x<0||y<0||x+w>t.width||y+h>t.height)throw std::runtime_error("Texture update bounds");for(int row=0;row<h;row++)memcpy(t.rgba.data()+((y+row)*t.width+x)*4,static_cast<const unsigned char*>(data)+row*w*4,w*4);glTexSubImage2D(target,level,x,y,w,h,format,type,data);}
+void TexSubImage(GLenum target,GLint level,GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,const void* data){Flush();InvalidateTexture(state.texture);glBindTexture(target,state.texture);auto& t=textures[state.texture];t.atlas=0;if(format!=GL_RGBA||type!=GL_UNSIGNED_BYTE)throw std::runtime_error("Unsupported texture update");if(x<0||y<0||x+w>t.width||y+h>t.height)throw std::runtime_error("Texture update bounds");for(int row=0;row<h;row++)memcpy(t.rgba.data()+((y+row)*t.width+x)*4,static_cast<const unsigned char*>(data)+row*w*4,w*4);
+ if(!t.pendingUpload)glTexSubImage2D(target,level,x,y,w,h,format,type,data);}
 void TexParameter(GLenum t,GLenum p,GLint v){Flush();auto found=textures.find(state.texture);if(found!=textures.end())found->second.atlas=0;glBindTexture(t,state.texture);glTexParameteri(t,p,v==GL_CLAMP?GL_CLAMP_TO_EDGE:v);}
 void TexLevel(GLenum,GLint,GLenum p,GLint* out){const auto& t=textures[state.texture];*out=p==GL_TEXTURE_WIDTH?t.width:t.height;}
 void GetTexImage(GLenum,GLint,GLenum format,GLenum type,void* out){if(format!=GL_RGBA||type!=GL_UNSIGNED_BYTE)throw std::runtime_error("Unsupported texture read");const auto& t=textures[state.texture];memcpy(out,t.rgba.data(),t.rgba.size());}
