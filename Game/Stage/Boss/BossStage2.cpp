@@ -286,6 +286,8 @@ void CBossStage2::BeginDefeat(bool success)
 
 void CBossStage2::Step()
 {
+	// MAIN:19698 still publishes the target on entry to the big explosion.
+	const bool publishTarget = m_curPhase < 0xfe;
 	SnapshotBackground();
 	const int f = m_curPhaseFrame;
 	m_lastX = m_curX;
@@ -378,8 +380,6 @@ void CBossStage2::Step()
 			if (m_bSuccessDefeat) {
 				AddDefeatScoreAndPopupNumbers(20);
 			}
-			// ReC98 th04_main.asm:19691-19701: write final HUD HP bar on the transition frame into 0xfe.
-			StepHPGauge(m_curHP, HP);
 		}
 		break;
 	case 0xfe: {
@@ -400,7 +400,7 @@ void CBossStage2::Step()
 		DeathSequence(20);
 		break;
 	}
-	if (m_curPhase < 0xfe) {
+	if (publishTarget) {
 		StepHPGauge(m_curHP, HP);
 		m_pStage->m_bHomingEnemyExist = true;
 		m_pStage->m_homingEnemyX = m_curX;

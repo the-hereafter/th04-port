@@ -527,10 +527,14 @@ struct PracticeTests {
             // MAIN writes the phase result even when it is zero. Seed a
             // nonzero zap frame to distinguish overwriting from doing nothing.
             zap=7;
+            stage->m_bHomingEnemyExist=false;
             const int score=stage->m_curScore;
             boss.Step();
             assert(boss.m_curPhase==0xfe && boss.m_curPhaseFrame==0);
             assert(zap==int(success));
+            // The next player update still aims at the boss on entry to 0xfe.
+            assert(stage->m_bHomingEnemyExist);
+            assert(stage->m_homingEnemyX==boss.m_curX && stage->m_homingEnemyY==boss.m_curY);
             assert(stage->m_curScore-score==(success ? (units*1280)&65535 : 0));
         }
     };
