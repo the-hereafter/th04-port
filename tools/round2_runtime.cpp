@@ -1058,9 +1058,9 @@ struct PracticeTests {
         // Match the units digit as well, even with scores from a prior test run.
         stage->m_nContinueUsed=v.m_highScoreContinues[0][1][9];
         stage->CommitContinueAccept();
-        assert(original::Demo().seed==(seed*0x015a4e35u+1u)*0x015a4e35u+1u);
+        assert(original::Demo().seed==seed*0x015a4e35u+1u);
         assert(v.m_highScoreName[0][1][9][0]==0xac);
-        puts("continue uses rolled score, awards ties and consumes two encoding keys");
+        puts("continue uses rolled score, awards ties and draws both score keys in one PRNG call");
     }
     {
         // _continues_used aliases _score[0]. MAINE ranks all eight digits.
