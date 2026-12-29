@@ -1431,9 +1431,8 @@ void CStage::CommitContinueAccept()
 			g.m_highScoreContinues[ch][rk][place]=static_cast<unsigned char>(m_nContinueUsed);
 			g.m_highScoreFlag[ch][rk][place]=static_cast<unsigned char>(
 				g.m_playStage!=6 ? (0xA1+g.m_playStage) : 0xA1);
-			// ReC98 th04/main/hiscore.cpp:50-100 & scoredat/encode.cpp:7-23:
-			// Writing CONTINUE draws 2 encoding keys via irand() without modifying current stage's ring.
-			original::IRandom();
+			// Retail MAIN C407-C40C stores AX as both score keys after one
+			// irand() call. The stage ring stays intact until the next refill.
 			original::IRandom();
 			g.SaveHighScore();
 		}

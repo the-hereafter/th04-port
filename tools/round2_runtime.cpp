@@ -817,9 +817,9 @@ struct PracticeTests {
         stage->m_drawScore=stage->m_curScore=last;
         stage->m_nContinueUsed=0;
         stage->CommitContinueAccept();
-        assert(original::Demo().seed==(seed*0x015a4e35u+1u)*0x015a4e35u+1u);
+        assert(original::Demo().seed==seed*0x015a4e35u+1u);
         assert(v.m_highScoreName[0][1][9][0]==0xac);
-        puts("continue uses rolled score, awards ties and consumes two encoding keys");
+        puts("continue uses rolled score, awards ties and draws both score keys in one PRNG call");
     }
     {
         // _continues_used aliases _score[0]. MAINE ranks all eight digits.
