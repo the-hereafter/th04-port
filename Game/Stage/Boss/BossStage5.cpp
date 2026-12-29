@@ -355,6 +355,8 @@ void CBossStage5::Defeat()
 
 void CBossStage5::Step()
 {
+	// MAIN:14705 still publishes the target on entry to the big explosion.
+	const bool publishTarget = m_curPhase < 0xfe;
 	SnapshotBackground();
 	m_lastX = m_curX;
 	m_lastY = m_curY;
@@ -445,7 +447,7 @@ void CBossStage5::Step()
 		break;
 	}
 	StepHPGauge(m_curHP, HP);
-	m_pStage->m_bHomingEnemyExist = m_curPhase < 0xfe;
+	m_pStage->m_bHomingEnemyExist = publishTarget;
 	m_pStage->m_homingEnemyX = m_curX;
 	m_pStage->m_homingEnemyY = m_curY;
 }

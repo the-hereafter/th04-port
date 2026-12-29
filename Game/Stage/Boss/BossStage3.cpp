@@ -406,6 +406,8 @@ void CBossStage3::StepBattle()
 
 void CBossStage3::Step()
 {
+	// MAIN:24523 still publishes the target on entry to the big explosion.
+	const bool publishTarget = m_curPhase < 0xfe;
 	SnapshotBackground();
 	m_lastX = m_curX;
 	m_lastY = m_curY;
@@ -463,7 +465,7 @@ void CBossStage3::Step()
 		DeathSequence(40);
 		break;
 	}
-	if (m_curPhase < 0xfe) {
+	if (publishTarget) {
 		StepHPGauge(m_curHP, HP);
 		m_pStage->m_bHomingEnemyExist = true;
 		m_pStage->m_homingEnemyX = m_curX;
