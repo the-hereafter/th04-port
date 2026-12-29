@@ -14,7 +14,11 @@ bool AtomicWriteBytes(const char* path, const unsigned char* data, size_t size);
 struct ExtraOptions {
 	enum Language { Japanese, English, SimplifiedChinese, TraditionalChinese, LanguageCount };
 	int language = Japanese;
-	bool playerPoint = false;
+	enum PointStyle { PointOff, PointRed, PointGreen };
+	int playerPoint = PointOff;
+	const char* PointLabel() const {
+		return playerPoint == PointGreen ? u8"绿色" : playerPoint == PointRed ? u8"红色" : u8"关闭";
+	}
 	enum HitboxMode { HitboxesOff, HitboxesSelf, HitboxesAll };
 	int hitboxes = HitboxesOff;
 	bool smoothMotion = false;
@@ -22,7 +26,7 @@ struct ExtraOptions {
 	int musicVolume = 100;
 	int effectVolume = 100;
 	int aspect = 0;
-	bool bossInfo = false;
+	bool legacyBossInfo = false; // Imported by F12 on first run with the old config.
 	bool stageIntro = true;
 	bool shortPress = true;
 #if defined(_WIN32)

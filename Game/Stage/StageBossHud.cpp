@@ -145,7 +145,7 @@ void CStage::DrawBossBar(){
    int digits=1;for(int n=timer.value;n>=10;n/=10)++digits;
    CPC98Font::DrawString("~",1,numberRight-16*(digits+1),y,1,tint,tint,alpha);
   }
-  if(frames)CPC98Font::DrawString("F",1,right-16,y,1,tint,tint,alpha);
+  if(frames)CTh5ExtFont::DrawExtChar(0xaf,right-16,y,1,tint,tint,alpha);
   if(turns)CTh5ExtFont::DrawExtChar(0xbd,right-16,y,1,tint,tint,alpha);
  }
 }

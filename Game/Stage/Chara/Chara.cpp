@@ -507,14 +507,19 @@ void CChara::DrawCollisionArea()
 			"   ###   ", " ##+++## ", " #+rrr+# ", "#+r...r+#", "#+r.W.r+#",
 			"#+r...r+#", " #+rrr+# ", " ##+++## ", "   ###   "
 		};
+		// Keep the original mask and intensity steps for both outlines.
+		const bool green = display.playerPoint == ExtraOptions::PointGreen;
+		const auto tint = [green](int r, int g, int b) {
+			glColor4f((green ? g : r)/255.f, (green ? r : g)/255.f, b/255.f, 1);
+		};
 		for (int row = 0; row < 9; ++row) {
 			for (int col = 0; col < 9; ++col) {
 				switch (shape[row][col]) {
-				case '#': glColor4f(40/255.f, 16/255.f, 32/255.f, 1); break;
-				case '+': glColor4f(183/255.f, 21/255.f, 61/255.f, 1); break;
-				case 'r': glColor4f(1, 105/255.f, 125/255.f, 1); break;
-				case '.': glColor4f(1, 217/255.f, 220/255.f, 1); break;
-				case 'W': glColor4f(1, 1, 1, 1); break;
+				case '#': tint(40, 16, 32); break;
+				case '+': tint(183, 21, 61); break;
+				case 'r': tint(255, 105, 125); break;
+				case '.': tint(255, 217, 220); break;
+				case 'W': tint(255, 255, 255); break;
 				default: continue;
 				}
 				rect(x + col - 4, y + row - 4, x + col - 3, y + row - 3);

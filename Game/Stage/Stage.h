@@ -128,7 +128,6 @@ friend struct PracticeTests;
  int m_lockTimer,m_lockPhase,m_lockKind,m_fastRetryCountdown;
 	void UpdatePracticeInfo();
 	bool DrawPracticeOverlays();
-	void DrawPhaseTimeout();
  mutable const void* m_timeoutOwner=nullptr;
  mutable int m_timeoutPhase=-1,m_timeoutKind=0;
  mutable unsigned int m_timeoutRevision=0;

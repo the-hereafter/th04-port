@@ -251,7 +251,9 @@ void CTextOverlay::Draw()
 	if (m_pStage->BrowserDialogue()) return;
 	switch (m_curMode) {
 	case TEXT_OVERLAY_STAGE_FADE_IN: DrawStageFadeIn(); break;
-	case TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME: DrawStageNameBGMName(); break;
+	case TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME:
+		if (m_pStage->GetPauseOwner()==CStage::PauseOwnerNone) DrawStageNameBGMName();
+		break;
 	case TEXT_OVERLAY_STAGE_FADE_OUT: DrawStageFadeOut(); break;
 	}
 }

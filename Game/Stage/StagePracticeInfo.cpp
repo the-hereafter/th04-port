@@ -79,32 +79,6 @@ practice::PhaseTimeout CStage::GetPhaseTimeout(bool nativeUnits) const
 	return project(m_timeoutSnapshot);
 }
 
-void CStage::DrawPhaseTimeout()
-{
-	const practice::PhaseTimeout timer = GetPhaseTimeout();
-	if (timer.unit != practice::PhaseTimeout::None)
-	{
-		const int right = m_playAreaUpperLeftX + 384 - 8;
-		const int y = m_playAreaUpperLeftY + 8;
-		const bool turns = timer.unit == practice::PhaseTimeout::Turns;
-		const bool frames = timer.unit == practice::PhaseTimeout::Ticks;
-		const int suffix = turns ? 80 : frames ? 16 : 0;
-		const int digits = frames ? 5 : 3;
-		const bool warning = timer.value <= (turns ? 5 : frames ? 560 : 10);
-		const float tint = warning ? .65f : 1.f;
-		m_pStageRes->DrawNumber(right - suffix - digits * 16, y, timer.value, digits, false, true, 1, tint,
-		                        tint);
-		if (timer.estimated)
-			CPC98Font::DrawString("~", 1, right - suffix - (digits + 1) * 16, y, 1, tint, tint);
-		if (frames) CPC98Font::DrawString("F", 1, right - 16, y, 1, tint, tint);
-		if (turns)
-		{
-			const unsigned char turn[] = {0xbd, 0xbe, 0xbb, 0xb7, 0};
-			CTh5ExtFont::DrawExtString(turn, 4, right - 64, y, 1, tint, tint);
-		}
-	}
-}
-
 // The detailed practice panel replaces the right-hand HUD. Timers and
 // input display still draw over the playfield when the panel is hidden.
 bool CStage::DrawPracticeOverlays()
@@ -112,8 +86,6 @@ bool CStage::DrawPracticeOverlays()
 	const auto& options = practice::Options();
 	if (options.eosdBar || options.ringBar)
 		DrawBossBar();
-	else if (options.phaseTimeout)
-		DrawPhaseTimeout();
 	const bool details = mobile::Show(mobile::Information, practice::InGameInfoOpen());
 	if (!original::DemoActive() && !practice::AdvancedOpen() && (details || options.showKeys))
 		practice::DrawKeys(m_curGameKeyState);
@@ -141,7 +113,7 @@ void Right(int x,int y,const std::string& text,Ink color=white,bool small=true) 
     const int advance=small?6:8;
     x-=locale::Pixels(text)/8*advance;
     // Reuse glyph textures as HP, score and frame counters change every tick.
-    if(text.find_first_not_of("0123456789~:/") == std::string::npos) {
+    if(text.find_first_not_of("0123456789~:/FT") == std::string::npos) {
         for(char c:text) {
             Print(x,y,std::string(1,c),color,small);
             x+=advance;
@@ -169,14 +141,16 @@ void Native(int x,int y,int first,int count) {
 // Return the height occupied by independent targets below the boss readout.
 int CStage::DrawEnemyInfo(const practice::BossBarData& bar,bool detailed) {
     if(!detailed && !bar.present && !m_pMidBoss) return 0;
-    const auto timer=GetPhaseTimeout(true);
+    const auto timer=GetPhaseTimeout(detailed);
     const bool timed=timer.unit!=practice::PhaseTimeout::None;
     const std::string prefix=timer.estimated?"~":"";
-    const auto seconds=timed?prefix+to_string(timer.value):"--";
-    const Ink timeColor=timed&&timer.value<=10?red:white;
+    const bool frames=timer.unit==practice::PhaseTimeout::Ticks;
+    const bool turns=timer.unit==practice::PhaseTimeout::Turns;
+    const auto countdown=timed?prefix+to_string(timer.value)+(frames?"F":turns?"T":""):"--";
+    const Ink timeColor=timed&&timer.value<=(frames?560:turns?5:10)?red:white;
     if(!bar.present) {
         if(!detailed) {
-            if(timed && m_pMidBoss) Right(576,168,seconds,timeColor);
+            if(timed && m_pMidBoss) Right(576,168,countdown,timeColor);
             return 0;
         }
         const int stage=CGame::GVar().m_playStage;
@@ -184,7 +158,7 @@ int CStage::DrawEnemyInfo(const practice::BossBarData& bar,bool detailed) {
         Row(186,Text(u8"\u5173\u5361\u5e27"),to_string(m_curFrame));
         Row(210,Text(u8"\u65f6\u95f4"),to_string(m_curFrame/56/60)+":"+
             (m_curFrame/56%60<10?"0":"")+to_string(m_curFrame/56%60));
-        if(timed) Row(234,Text(u8"\u5269\u4f59\u65f6\u95f4"),seconds+"s",timeColor);
+        if(timed) Row(234,Text(u8"\u5269\u4f59\u65f6\u95f4"),countdown+"s",timeColor);
         return 0;
     }
     if(!detailed && !bar.drawn) return 0;
@@ -194,7 +168,8 @@ int CStage::DrawEnemyInfo(const practice::BossBarData& bar,bool detailed) {
     const int fill=detailed?std::clamp(bar.hp*width/bar.Full(),0,width):bar.drawn;
     if(detailed) Native(488,y,0xea,3);
     Print(x,y,to_string(bar.index+1)+"/"+to_string(bar.count),cyan);
-    Right(x+width,y,seconds,timeColor,false);
+    // Keep long estimates and five-digit frame counts clear of the Enemy label.
+    Right(x+width,y,countdown,timeColor,!detailed&&countdown.size()>=5);
 
     // Native gauges use the animated 128-cell fill. The detailed view tracks actual HP.
     const auto mark=[&](int hp){return x+hp*width/bar.Full();};

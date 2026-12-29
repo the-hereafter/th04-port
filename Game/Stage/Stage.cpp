@@ -1635,7 +1635,7 @@ void CStage::DrawStatistics()
 		m_pMidBoss->DrawStatistics();
 	if (m_pBoss)
 		m_pBoss->DrawStatistics();
-	if (CGame::GVar().m_options.bossInfo && !practice::Options().eosdBar && !practice::Options().ringBar && !original::DemoActive())
+	if (practice::Options().nativeBossInfo && !practice::Options().eosdBar && !practice::Options().ringBar && !original::DemoActive())
 		DrawEnemyInfo(GetBossBarData(),false);
 
 	//draw fps

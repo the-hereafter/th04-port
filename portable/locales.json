@@ -1520,10 +1520,10 @@
     "原速幀數"
   ],
   [
-    "秒数按原速 56 帧每秒换算。轮数模式下，固定计时的阶段显示秒数。锁时冻结剩余量和时间触发的狂暴，血量仍可触发狂暴。估算值带 ~。",
-    "Seconds use the original 56 fps. In rounds mode, timed phases display seconds. Timer lock freezes the countdown and timed rage triggers. HP triggers stay active. Estimates carry a ~.",
-    "秒数は原速 56 fps で換算。ラウンド表示でも時間制の段階は秒数を表示。タイマー固定で残り時間と時間による発狂を固定し、HP による発狂は有効。推定値には ~ を表示。",
-    "秒數按原速 56 幀每秒換算。輪數模式下，固定計時的階段顯示秒數。鎖時凍結剩餘量和時間觸發的狂暴，血量仍可觸發狂暴。估算值帶 ~。"
+    "按每秒 56 帧换算。无轮次时显示秒数。~ 表示估算值。",
+    "56 frames per second. Timed phases show seconds. ~ marks estimates.",
+    "毎秒56フレームで換算。回数がない場合は秒数を表示。~ は推定値。",
+    "按每秒 56 幀換算。無輪次時顯示秒數。~ 表示估算值。"
   ],
   [
     "选择关卡",
@@ -1892,10 +1892,28 @@
     "遊戲資訊"
   ],
   [
-    "按键显示",
-    "Inputs",
-    "入力表示",
-    "按鍵顯示"
+    "UI 样式",
+    "UI Style",
+    "UI スタイル",
+    "UI 樣式"
+  ],
+  [
+    "红色",
+    "Red",
+    "赤",
+    "紅色"
+  ],
+  [
+    "绿色",
+    "Green",
+    "緑",
+    "綠色"
+  ],
+  [
+    "原版血条 Boss 信息",
+    "Boss info (original bar)",
+    "ボス情報（原作ゲージ）",
+    "原版血條 Boss 資訊"
   ],
   [
     "语言",

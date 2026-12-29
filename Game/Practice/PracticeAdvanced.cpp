@@ -22,17 +22,17 @@ struct OptionsMenu {
  bool dragging=false,license=false;
  void Page(int n){
   page=(n+5)%5;
-  focus=scroll=0;
+  focus=-1;
+  scroll=0;
   dragging=license=false;
   Reaction().Reset();
  }
 } settings;
 const char* settingsFile=TH05_SAVE("thprac-th04.ini");
-const char* const CountdownLabel=th5w::locale::Text(u8"\u9636\u6bb5\u5269\u4f59\u65f6\u95f4/\u6b21\u6570\u663e\u793a");
 const char* const CountdownUnitsLabel=th5w::locale::Text(u8"\u8ba1\u65f6\u5355\u4f4d");
 const char* const NativeSecondsLabel=th5w::locale::Text(u8"\u539f\u901f\u79d2\u6570");
 const char* const NativeFramesLabel=th5w::locale::Text(u8"\u539f\u901f\u5e27\u6570");
-const char* const CountdownHelp=th5w::locale::Text(u8"\u79d2\u6570\u6309\u539f\u901f 56 \u5e27\u6bcf\u79d2\u6362\u7b97\u3002\u8f6e\u6570\u6a21\u5f0f\u4e0b\uff0c\u56fa\u5b9a\u8ba1\u65f6\u7684\u9636\u6bb5\u663e\u793a\u79d2\u6570\u3002\u9501\u65f6\u51bb\u7ed3\u5269\u4f59\u91cf\u548c\u65f6\u95f4\u89e6\u53d1\u7684\u72c2\u66b4\uff0c\u8840\u91cf\u4ecd\u53ef\u89e6\u53d1\u72c2\u66b4\u3002\u4f30\u7b97\u503c\u5e26 ~\u3002");
+const char* const CountdownHelp=th5w::locale::Text(u8"按每秒 56 帧换算。无轮次时显示秒数。~ 表示估算值。");
 double ClockMs(){LARGE_INTEGER now,freq;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);return double(now.QuadPart)*1000.0/double(freq.QuadPart);}
 double WaitMs(){static std::mt19937 random(GetTickCount());return std::uniform_int_distribution<int>(1200,3500)(random);}
 bool Shift(){const auto& io=ImGui::GetIO();return io.KeysDown[VK_SHIFT]||io.KeysDown[VK_LSHIFT]||io.KeysDown[VK_RSHIFT];}
@@ -62,6 +62,16 @@ bool ConsumeLife(int life){return !Enabled(InfiniteLives)||(options.noContinue&&
 bool TakeFastRetryRequest(){const bool value=retryRequest;retryRequest=false;return value;}
 bool TakeQuickIntro(){const bool value=quickIntro;quickIntro=false;return value;}
 void SetQuickIntro(){quickIntro=true;}
+void DisableAlwaysHitbox(){
+ if(!options.alwaysHitbox)return;
+ options.alwaysHitbox=false;
+ SaveAdvancedOptions();
+}
+static void NormalizeBars(){
+ if(options.ringBar)options.eosdBar=false;
+ if(options.ringBar||options.eosdBar)options.hpPhaseMarkers=false;
+ if(!options.eosdBar)options.phaseStars=false;
+}
 void LoadAdvancedOptions(){
  options=AdvancedOptions();options.phaseTimeoutAsTime=GetPrivateProfileIntA("Advanced","phaseTimeoutAsTime",0,settingsFile)!=0;options.fps=Config::Bound(GetPrivateProfileIntA("Advanced","FPS",56,settingsFile),1,6000);
  options.eosdBar=GetPrivateProfileIntA("Advanced","eosdBar",0,settingsFile)!=0;
@@ -69,7 +79,16 @@ void LoadAdvancedOptions(){
  options.ringBar=GetPrivateProfileIntA("Advanced","ringBar",0,settingsFile)!=0;
  options.hpPhaseMarkers=GetPrivateProfileIntA("Advanced","hpPhaseMarkers",0,settingsFile)!=0;
  options.phaseTimeoutAsFrames=GetPrivateProfileIntA("Advanced","phaseTimeoutAsFrames",0,settingsFile)!=0;
- options.phaseTimeout=GetPrivateProfileIntA("Advanced","phaseTimeout",0,settingsFile)!=0;
+ // The old F12 timeout flag was forced on for custom bars. Only import it
+ // for a native gauge. An explicit new setting overrides either legacy switch.
+ const bool legacyTimer=!options.eosdBar&&!options.ringBar&&GetPrivateProfileIntA("Advanced","phaseTimeout",0,settingsFile);
+ const bool legacyInfo=CGame::GVar().m_options.legacyBossInfo;
+ const int nativeInfo=GetPrivateProfileIntA("Advanced","nativeBossInfo",-1,settingsFile);
+ options.nativeBossInfo=nativeInfo<0 ? legacyInfo||legacyTimer : nativeInfo!=0;
+ if(nativeInfo<0&&legacyInfo&&!legacyTimer&&!options.eosdBar&&!options.ringBar){
+  options.phaseTimeoutAsTime=true;
+  options.phaseTimeoutAsFrames=false;
+ }
  options.numericDream=GetPrivateProfileIntA("Advanced","numericDream",0,settingsFile)!=0;
  options.numericPower=GetPrivateProfileIntA("Advanced","numericPower",0,settingsFile)!=0;
  options.freeFPS=GetPrivateProfileIntA("Advanced","freeFPS",0,settingsFile)!=0;
@@ -82,14 +101,12 @@ void LoadAdvancedOptions(){
  options.lockTimer=GetPrivateProfileIntA("Advanced","lockTimer",0,settingsFile)!=0;
  options.fastRetry=GetPrivateProfileIntA("Advanced","fastRetry",0,settingsFile)!=0;
  options.alwaysHitbox=GetPrivateProfileIntA("Advanced","alwaysHitbox",0,settingsFile)!=0;fpsDraft=options.fps;
- if(options.ringBar){options.eosdBar=false;options.hpPhaseMarkers=false;options.phaseStars=false;options.phaseTimeout=true;}
- else if(options.eosdBar){options.hpPhaseMarkers=false;options.phaseTimeout=true;}
- else options.phaseStars=false;
+ auto& point=CGame::GVar().m_options.playerPoint;
+ if(options.alwaysHitbox&&!point)point=ExtraOptions::PointRed;
+ NormalizeBars();
 }
 void SaveAdvancedOptions(){
- if(options.ringBar){options.eosdBar=false;options.hpPhaseMarkers=false;options.phaseStars=false;options.phaseTimeout=true;}
- else if(options.eosdBar){options.hpPhaseMarkers=false;options.phaseTimeout=true;}
- else options.phaseStars=false;
+ NormalizeBars();
  WritePrivateProfileStringA("Advanced","eosdBar",options.eosdBar?"1":"0",settingsFile);
  WritePrivateProfileStringA("Advanced","phaseStars",options.phaseStars?"1":"0",settingsFile);
  WritePrivateProfileStringA("Advanced","ringBar",options.ringBar?"1":"0",settingsFile);
@@ -97,7 +114,7 @@ void SaveAdvancedOptions(){
  WritePrivateProfileStringA("Advanced","numericPower",options.numericPower?"1":"0",settingsFile);
  WritePrivateProfileStringA("Advanced","phaseTimeoutAsTime",options.phaseTimeoutAsTime?"1":"0",settingsFile);
  WritePrivateProfileStringA("Advanced","phaseTimeoutAsFrames",options.phaseTimeoutAsFrames?"1":"0",settingsFile);
- WritePrivateProfileStringA("Advanced","phaseTimeout",options.phaseTimeout?"1":"0",settingsFile);
+ WritePrivateProfileStringA("Advanced","nativeBossInfo",options.nativeBossInfo?"1":"0",settingsFile);
  WritePrivateProfileStringA("Advanced","hpPhaseMarkers",options.hpPhaseMarkers?"1":"0",settingsFile);
  char number[24];sprintf_s(number,"%d",Config::Bound(options.fps,1,6000));WritePrivateProfileStringA("Advanced","FPS",number,settingsFile);
  WritePrivateProfileStringA("Advanced","freeFPS",options.freeFPS?"1":"0",settingsFile);
@@ -199,9 +216,10 @@ struct OptionsPage {
   box.Text(290,y,std::to_string(value).c_str(),focused?cyan:active,true);
  }
  void Finish(){
-  if(row){
-   settings.focus=Config::Bound(settings.focus,0,row-1);
-   if(!settings.dragging)settings.focus=Navigate(settings.focus,row);
+  if(row&&!settings.license){
+   settings.focus=Config::Bound(settings.focus,-1,row-1);
+   // The page heading is the row immediately above the first setting.
+   if(!settings.dragging)settings.focus=Navigate(settings.focus+1,row+1)-1;
   }
   if(changed)SaveAdvancedOptions();
  }
@@ -217,18 +235,31 @@ void Gameplay(OptionsPage& ui){
  ui.Switch(Text(u8"\u663e\u793a Power \u6570\u503c"),options.numericPower);
  ui.Switch(Text(u8"\u542f\u7528\u9501\u65f6\u8ba1\u65f6"),options.lockTimer);
  ui.Switch(Text(u8"\u7ec3\u4e60\u65f6\u81ea\u52a8\u91cd\u8bd5"),options.fastRetry,true,Text(u8"\u7ec3\u4e60\u65f6 Miss \u540e\u81ea\u52a8\u91cd\u8bd5\uff0c\u4e5f\u53ef\u6309 Shift+F \u624b\u52a8\u91cd\u8bd5\u3002"));
- if(ui.Switch(Text(u8"\u4f4e\u901f\u65f6\u663e\u793a"),CGame::GVar().m_options.playerPoint)) CGame::GVar().SaveConfig();
- ui.Switch(Text(u8"\u5e38\u9a7b\u5224\u5b9a\u70b9"),options.alwaysHitbox);
+ auto& display=CGame::GVar().m_options;
+ const bool next=ui.Item(Text(u8"判定点"),Text(display.PointLabel()));
+ const int direction=next?1:settings.focus==ui.row-1?Direction():0;
+ if(direction){
+  display.playerPoint=(display.playerPoint+direction+3)%3;
+  if(!display.playerPoint)options.alwaysHitbox=false;
+  ui.changed=true;
+  CGame::GVar().SaveConfig();
+ }
+ if(ui.Switch(Text(u8"常驻判定点"),options.alwaysHitbox)&&options.alwaysHitbox&&!display.playerPoint){
+  display.playerPoint=ExtraOptions::PointRed;
+  CGame::GVar().SaveConfig();
+ }
 }
 
 void Indicators(OptionsPage& ui){
- ui.Switch(CountdownLabel,options.phaseTimeout,!options.eosdBar&&!options.ringBar,CountdownHelp);
- if(options.phaseTimeout){
+ const bool customBar=options.eosdBar||options.ringBar;
+ ui.Switch(Text(u8"原版血条 Boss 信息"),options.nativeBossInfo,!customBar);
+ const bool countdown=customBar||options.nativeBossInfo;
+ {
   int unit=options.phaseTimeoutAsFrames?2:options.phaseTimeoutAsTime?1:0;
   const char* units[]={Text(u8"\u8f6e\u6570"),NativeSecondsLabel,NativeFramesLabel};
-  const bool next=ui.Item(CountdownUnitsLabel,units[unit]);
+  const bool next=ui.Item(CountdownUnitsLabel,units[unit],countdown,CountdownHelp);
   const int direction=next?1:settings.focus==ui.row-1?Direction():0;
-  if(direction){
+  if(countdown&&direction){
    unit=(unit+direction+3)%3;
    options.phaseTimeoutAsTime=unit==1;
    options.phaseTimeoutAsFrames=unit==2;
@@ -238,10 +269,10 @@ void Indicators(OptionsPage& ui){
  if(ui.Switch(Text(u8"\u6807\u8bb0\u8840\u6761\u9636\u6bb5"),options.hpPhaseMarkers)&&options.hpPhaseMarkers)
   options.eosdBar=options.ringBar=false;
  if(ui.Switch(Text(u8"\u7ea2\u9b54\u4e61\u5f0f\u8840\u6761"),options.eosdBar)&&options.eosdBar){
-  options.ringBar=options.hpPhaseMarkers=false;options.phaseTimeout=true;
+  options.ringBar=options.hpPhaseMarkers=false;
  }
  if(ui.Switch(Text(u8"\u73af\u5f62\u8840\u6761"),options.ringBar)&&options.ringBar){
-  options.eosdBar=options.hpPhaseMarkers=false;options.phaseTimeout=true;
+  options.eosdBar=options.hpPhaseMarkers=false;
  }
  if(!options.eosdBar)options.phaseStars=false;
  ui.Switch(Text(u8"\u7528\u661f\u6807\u663e\u793a\u9636\u6bb5\u6570"),options.phaseStars,options.eosdBar);
@@ -296,24 +327,47 @@ void ReactionPage(OptionsPage& ui){
   t.Start(ClockMs(),WaitMs(),t.state==ReactionTest::Idle||int(t.results.size())>=t.trials);
 }
 
-void Paragraph(const Panel& box,const char* text,int y,int bottom,int scroll=0){
- const char* p=text;
- while(*p&&y<bottom){
-  const char* end=ImGui::GetFont()->CalcWordWrapPositionA(1.f,p,p+std::strlen(p),272);
-  if(scroll>0)--scroll;
-  else{
-   box.draw->AddText(box.At(16,y),dim,p,end);
-   y+=21;
-  }
-  p=end;
-  while(*p==' '||*p=='\n')++p;
+// ImGui's wrap helper measures across embedded newlines. Split hard breaks
+// first so each AddText call consumes exactly one row of the scroll range.
+int Paragraph(const Panel& box,const char* text,int y,int bottom,int scroll=0){
+ const auto* font=ImGui::GetFont();
+ const float scale=ImGui::GetFontSize()/font->FontSize;
+ const int pitch=std::max(21,int(std::ceil(ImGui::GetFontSize()))+2);
+ const int visible=(bottom-y)/pitch;
+ std::vector<std::pair<const char*,const char*>> lines;
+ for(const char* p=text;*p;){
+  const char* end=std::strchr(p,'\n');
+  if(!end)end=p+std::strlen(p);
+  do{
+   const char* next=font->CalcWordWrapPositionA(scale,p,end,272);
+   if(next==p&&p<end){
+    ++next;
+    while(next<end&&(*next&0xc0)==0x80)++next;
+   }
+   lines.emplace_back(p,next);
+   p=next;
+   while(p<end&&*p==' ')++p;
+  }while(p<end);
+  if(*p)++p;
  }
+ const int limit=std::max(0,int(lines.size())-visible);
+ scroll=Config::Bound(scroll,0,limit);
+ for(int i=0;i<visible&&scroll+i<int(lines.size());++i){
+  auto [begin,end]=lines[scroll+i];
+  if(begin!=end)box.draw->AddText(box.At(16,y+i*pitch),dim,begin,end);
+ }
+ if(limit){
+  const int height=(bottom-y)*visible/int(lines.size());
+  box.Rect(301,y,2,bottom-y,shadow);
+  box.Rect(301,y+(bottom-y-height)*scroll/limit,2,height,cyan);
+ }
+ return scroll;
 }
 }
 void DrawTools(panel::Panel&,bool);
 void DrawAdvanced(){
  if(!Available()||!mobile::Show(mobile::Advanced,open))return;
- const char* pages[]={Text(u8"\u6e38\u620f\u8fdb\u884c"),Text(u8"\u6309\u952e\u663e\u793a"),Text(u8"\u6e38\u620f\u901f\u5ea6"),Text(u8"\u53cd\u5e94\u529b\u6d4b\u8bd5"),Text(u8"\u5173\u4e8e thprac")};
+ const char* pages[]={Text(u8"\u6e38\u620f\u8fdb\u884c"),Text(u8"UI 样式"),Text(u8"\u6e38\u620f\u901f\u5ea6"),Text(u8"\u53cd\u5e94\u529b\u6d4b\u8bd5"),Text(u8"\u5173\u4e8e thprac")};
  Panel tools(Surface::Score,8,12,296,270);
  DrawTools(tools,false);
  Panel language(Surface::Score,8,292,296,176);
@@ -333,7 +387,11 @@ void DrawAdvanced(){
  box.Heading(Text(u8"\u9ad8\u7ea7\u9009\u9879"));
  const auto wheel=ImGui::GetIO().MouseWheel;
  int dir=int(ImGui::IsKeyPressed(VK_NEXT)||box.Click(210,38,100,32))-int(ImGui::IsKeyPressed(VK_PRIOR)||box.Click(0,38,100,32));
- if(!settings.license)dir+=int(wheel<0)-int(wheel>0);
+ if(!settings.license){
+  if(box.Hover(6,38,296,32)&&PointerMoved()&&!settings.dragging)settings.focus=-1;
+  if(settings.focus==-1)dir+=Direction()+int(Confirm());
+  dir+=int(wheel<0)-int(wheel>0);
+ }
  if(dir)settings.Page(settings.page+dir);
  if(Cancel()){
   if(settings.license)settings.license=false;
@@ -343,7 +401,8 @@ void DrawAdvanced(){
  if(!ImGui::IsMouseDown(0))settings.dragging=false;
  box.Text(16,46,"<",cyan);
  box.Text(298,46,">",cyan,true);
- box.Text(42,46,pages[settings.page],gold);
+ if(settings.focus==-1)box.Rect(42,66,228,1,cyan);
+ box.Text(42,46,pages[settings.page],settings.focus==-1?cyan:gold);
  char number[12];sprintf_s(number,"%d/5",settings.page+1);
  box.Text(268,46,number,dim,true);
  OptionsPage ui{box};
@@ -360,12 +419,13 @@ void DrawAdvanced(){
  case 3: ReactionPage(ui);break;
  case 4:
   if(ui.Item(settings.license?Text(u8"\u9690\u85cf\u8bb8\u53ef\u4fe1\u606f"):Text(u8"\u663e\u793a\u8bb8\u53ef\u4fe1\u606f"))){
+   settings.focus=0;
    settings.license=!settings.license;
    settings.scroll=0;
   }
   if(settings.license){
-   settings.scroll=Config::Bound(settings.scroll+int(wheel<0)*4-int(wheel>0)*4+int(ImGui::IsKeyPressed(VK_DOWN))-int(ImGui::IsKeyPressed(VK_UP)),0,37);
-   Paragraph(box,"The MIT License (MIT)\n\nCopyright (c) 2014-2021 Omar Cornut\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",112,434,settings.scroll);
+   settings.scroll+=int(wheel<0)*4-int(wheel>0)*4+int(ImGui::IsKeyPressed(VK_DOWN))-int(ImGui::IsKeyPressed(VK_UP));
+   settings.scroll=Paragraph(box,"The MIT License (MIT)\n\nCopyright (c) 2014-2021 Omar Cornut\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n",112,434,settings.scroll);
   }else{
    Paragraph(box,th5w::locale::Text(u8"\u754c\u9762\u4e0e\u884c\u4e3a\u53c2\u8003\uff1aAck \u7684\u7d2b\u7248 thprac\uff0c\u57fa\u4e8e touhouworldcup/thprac\u3002\u539f\u751f\u6e38\u620f\uff1ath04-port\uff1b\u539f\u7248\u6d41\u7a0b\u53c2\u8003\uff1aReC98\u3002"),112,320);
    box.Text(16,350,"https://github.com/RUEEE/thprac",active);
@@ -373,7 +433,7 @@ void DrawAdvanced(){
   }
   break;
  }
- if(ui.help)Paragraph(box,ui.help,350,435);
+ if(ui.help)Paragraph(box,ui.help,settings.page==1&&options.showKeys?365:350,450);
  ui.Finish();
 }
 void DrawRuntimeHUD(){
@@ -386,7 +446,7 @@ void DrawRuntimeHUD(){
 const char* AdvancedGlyphs(){
  static std::string glyphs;
  glyphs=th5w::locale::Text(u8"\u73af\u5f62\u8840\u6761\u6309\u661f\u661f\u663e\u793a\u9636\u6bb5\u6570\u653b\u51fb\u5faa\u73af\u663e\u793a\u8f6e\u6570\u65f6\u95f4\u9884\u8ba1\u968f\u673a\u79fb\u52a8\u6362\u7b97\u6807\u8bb0\u7ea2\u9b54\u4e61\u5f0f\u8840\u6761\u8840\u6761\u63d0\u793a\u9636\u6bb5\u2191\u2190\u2193\u2192\u0394\u03a3\u5f00\u59cb\u8bb0\u5f55APS\u505c\u6b62\u8bb0\u5f55APS\u5bfc\u51fa\u5230\u6e38\u620f\u6587\u4ef6\u5939\u9636\u6bb5\u5269\u4f59\u65f6\u95f4/\u6b21\u6570\u663e\u793a\u5269\u4f59\u79d2\u6570\u6309\u539f\u901f 56 \u5e27\u6bcf\u79d2\u6362\u7b97\u3002\u5faa\u73af\u653b\u51fb\u4e5f\u53ef\u663e\u793a\u8f6e\u6570\u3002\u53d7\u968f\u673a\u79fb\u52a8\u6216\u8df3\u5e27\u5f71\u54cd\u7684\u4f30\u7b97\u65f6\u95f4\u4ee5 ~ \u6807\u8bb0\u3002\u68a6\u69fd\u72b6\u6001\u4ee5\u6570\u5b57\u663e\u793a\u706b\u529b\u72b6\u6001\u4ee5\u6570\u5b57\u663e\u793a\u4f5c\u5f0a\u4f4e\u901f\u65f6\u663e\u793a\u5e38\u9a7b\u5224\u5b9a\u70b9\u5e94\u7528\u6309\u4e0b\u53cd\u5e94\u6d4b\u8bd5\uff08\u7b49\u5f85\u53d8\u8272\u540e\u6309\u65b9\u5411\u952e\uff09\u5f39\u8d77\u53cd\u5e94\u6d4b\u8bd5\uff08\u6309\u4f4f\u65b9\u5411\u952e\uff0c\u53d8\u8272\u540e\u677e\u5f00\uff09\u663e\u793a\u7b49\u5f85\u65f6\u95f4\u8fdb\u5ea6\u6761\u6d4b\u8bd5\u6b21\u6570\u6309\u592a\u5feb\u4e86\u7ed3\u679c\u7ed3\u679c\uff08\u5e73\u5747\u503c\uff09\u5f00\u59cb\u6d4b\u8bd5\uff08\u5feb\u6377\u952e Z / Shift\uff09\u518d\u6d4b\u4e00\u6b21\uff08\u5feb\u6377\u952e Z / Shift\uff09\u7b49\u5f85\u7ea2\u8272\u53d8\u7eff\u65f6\u6309\u4e0b\u6216\u677e\u5f00\u65b9\u5411\u952e\u9ad8\u7ea7\u9009\u9879\u6e38\u620f\u901f\u5ea6\u5e27\u7387\u8c03\u6574\u81ea\u7531\u8c03\u6574\u6062\u590d\u539f\u901fTH04 \u539f\u901f\u4e3a 56 fps\uff1b\u6b64\u9879\u8c03\u6574\u6e38\u620f\u8fd0\u884c\u901f\u5ea6\uff0c\u97f3\u4e50\u4fdd\u6301\u539f\u901f\u3002\u6e38\u620f\u8fdb\u884c\u5c06\u9501\u6b8b\u4fee\u6539\u4e3a\u4e0d\u75ae\u9501\u6b8b\u5f00\u542f\u65f6\u6b63\u5e38\u6263\u6b8b\u673a\uff0c\u6700\u540e\u4e00\u547d\u540e\u4e0d\u518d\u8fdb\u5165 Game Over\u3002\u7981\u7528\u952e\u4f4d\u7981\u7528 X \u952e\u7981\u7528 Shift \u952e\u7981\u7528 Z \u952e\u5feb\u6377\u952e\uff1aShift+D / Shift+A / Shift+S\uff1b\u672c\u4f5c\u6ca1\u6709\u7ed1\u5b9a C \u952e\u3002\u5f3a\u5236\u6309\u4f4f Shift \u952e\u5f3a\u5236\u4f4e\u901f\u4f18\u5148\u4e8e\u7981\u7528\u4f4e\u901f\u3002\u53ea\u5f71\u54cd\u6e38\u620f\u64cd\u4f5c\uff0c\u4e0d\u5f71\u54cd\u83dc\u5355\u6216\u5f55\u50cf\u56de\u653e\u3002\u5e38\u663e\u6309\u952e\u542f\u7528\u9501\u65f6\u8ba1\u65f6\u7ec3\u4e60\u6a21\u5f0f\u5feb\u901fre\u7ec3\u4e60\u4e2d Miss \u540e\u81ea\u52a8\u91cd\u8bd5\uff1bShift+F \u53ef\u624b\u52a8\u89e6\u53d1\u3002\u663e\u793a\u5224\u5b9a\u70b9\u59cb\u7ec8\u663e\u793a\u81ea\u673a\u5224\u5b9a\u70b9\uff1b\u539f\u6709\u7684\u4f4e\u901f\u663e\u793a\u4fdd\u7559\u3002\u53cd\u5e94\u529b\u6d4b\u8bd5\u5173\u4e8ethprac\u754c\u9762\u4e0e\u884c\u4e3a\u53c2\u8003\uff1aAck \u7684\u7d2b\u7248 thprac\uff0c\u57fa\u4e8e touhouworldcup/thprac\u3002\u539f\u751f\u6e38\u620f\uff1ath04-port\uff1b\u539f\u7248\u6d41\u7a0b\u53c2\u8003\uff1aReC98\u3002\u9690\u85cf\u8bb8\u53ef\u4fe1\u606f\u663e\u793a\u8bb8\u53ef\u4fe1\u606f\u6309\u952e\u663e\u793a###TH04 Key Monitor");
- for(const auto* label:{CountdownLabel,CountdownUnitsLabel,NativeSecondsLabel,NativeFramesLabel,CountdownHelp})
+ for(const auto* label:{CountdownUnitsLabel,NativeSecondsLabel,NativeFramesLabel,CountdownHelp})
   glyphs+=label;
  return glyphs.c_str();
 }

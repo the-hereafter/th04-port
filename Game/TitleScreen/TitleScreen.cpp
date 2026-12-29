@@ -12,7 +12,7 @@ enum OptionRow { PageTitle, Rank, Lives, Bombs, BGM, SE, Speed, Language, ShortP
                  SaveStates,
 #endif
                  PlayerPoint,
-                 Hitboxes, Smooth, Effects, Aspect, StageIntro, BossInfo, MusicVolume, EffectVolume, Reset, LeaveOptions };
+                 Hitboxes, Smooth, Effects, Aspect, StageIntro, MusicVolume, EffectVolume, Reset, LeaveOptions };
 struct OptionPage {
     const char* name;
     std::vector<OptionRow> rows;
@@ -27,7 +27,7 @@ const OptionPage Pages[] = {
 #if defined(__EMSCRIPTEN__) || defined(TH04_PORTABLE)
                  Aspect,
 #endif
-                 StageIntro, BossInfo, Reset, LeaveOptions}},
+                 StageIntro, Reset, LeaveOptions}},
     {u8"\u58f0\u97f3", {PageTitle, BGM, SE, MusicVolume, EffectVolume, Reset, LeaveOptions}},
 };
 int OptionY(int row, const OptionPage& page)
@@ -432,10 +432,12 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
 #if defined(_WIN32)
     case SaveStates: o.quickStates = !o.quickStates; break;
 #endif
-    case PlayerPoint: o.playerPoint = !o.playerPoint; break;
+    case PlayerPoint:
+        Cycle(o.playerPoint, delta, ExtraOptions::PointOff, ExtraOptions::PointGreen);
+        if (!o.playerPoint) practice::DisableAlwaysHitbox();
+        break;
     case Hitboxes: Cycle(o.hitboxes, delta, ExtraOptions::HitboxesOff, ExtraOptions::HitboxesAll); break;
     case StageIntro: o.stageIntro = !o.stageIntro; break;
-    case BossInfo: o.bossInfo = !o.bossInfo; break;
     case Smooth: o.smoothMotion = !o.smoothMotion; break;
     case Aspect: Cycle(o.aspect, delta, 0, 3); o.ApplyAspect(); break;
     case Effects: o.reduceFlashes = !o.reduceFlashes; break;
@@ -460,7 +462,9 @@ void CTitleScreen::ChangeOption(int delta, bool confirm)
             locale::Select(o.language);
             break;
         case 1:
-            o.playerPoint = o.smoothMotion = o.reduceFlashes = o.bossInfo = false;
+            o.playerPoint = ExtraOptions::PointOff;
+            practice::DisableAlwaysHitbox();
+            o.smoothMotion = o.reduceFlashes = false;
             o.stageIntro = true;
             o.hitboxes = ExtraOptions::HitboxesOff;
             o.aspect = 0;
@@ -554,7 +558,7 @@ void CTitleScreen::DrawOptionMenu()
             }
             break;
 #endif
-        case PlayerPoint: setting(Text(u8"\u5224\u5b9a\u70b9"),toggle(o.playerPoint)); break;
+        case PlayerPoint: setting(Text(u8"\u5224\u5b9a\u70b9"),Text(o.PointLabel())); break;
         case Hitboxes: {
             const char* mode = o.hitboxes == ExtraOptions::HitboxesAll ? u8"\u5168\u90e8" :
                                o.hitboxes == ExtraOptions::HitboxesSelf ? u8"\u4ec5\u81ea\u673a" : u8"\u5173\u95ed";
@@ -562,7 +566,6 @@ void CTitleScreen::DrawOptionMenu()
             break;
         }
         case StageIntro: setting(Text(u8"\u5173\u5361\u5f00\u573a"),toggle(o.stageIntro)); break;
-        case BossInfo: setting(Text(u8"Boss \u4fe1\u606f"),toggle(o.bossInfo)); break;
         case Smooth: setting(Text(u8"\u5e73\u6ed1"),toggle(o.smoothMotion)); break;
         case Effects: setting(Text(u8"\u95ea\u70c1"),Text(o.reduceFlashes ? u8"\u51cf\u5f31" : u8"\u6b63\u5e38")); break;
         case Aspect: {

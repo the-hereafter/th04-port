@@ -160,9 +160,9 @@ void WindowMessage(HWND window,UINT message,WPARAM key,LPARAM data) {
 #endif
  AdvancedKeyEvent(message,key,data);
  SetupKeyEvent(message,key,data);
- if(message==WM_KEYDOWN&&key==VK_TAB&&CGame::s_pCurGame&&CGame::s_pCurGame->m_curSchemeID==4&&!AdvancedOpen()&&!ImGui::IsAnyItemActive()){
+ if(message==WM_KEYDOWN&&key==VK_OEM_3&&CGame::s_pCurGame&&CGame::s_pCurGame->m_curSchemeID==4&&!AdvancedOpen()&&!ImGui::IsAnyItemActive()){
   if(!(data&(1L<<30)))infoOpen=!infoOpen;
-  ImGui::GetIO().KeysDown[VK_TAB]=false;
+  ImGui::GetIO().KeysDown[VK_OEM_3]=false;
  }
  if (message==WM_KEYDOWN && !(data & (1L<<30))) {
   if(CGame::s_pCurGame && CGame::s_pCurGame->m_curSchemeID==8 && (key==VK_F4 || key==VK_F5))return;
@@ -236,7 +236,7 @@ void DrawTools(panel::Panel& box,bool compact){
  }else box.Heading(locale::Text(u8"\u7ec3\u4e60\u5de5\u5177"));
  for(int i=0;i<=ToolCount;++i){
   const bool info=i==ToolCount;
-  const char* shortcut=info?"Tab":keys[i];
+  const char* shortcut=info?"`~":keys[i];
 #if defined(_WIN32)
   static constexpr const char* modified[]={"Ctrl+F1","Ctrl+F2","Ctrl+F3","Ctrl+F4","Ctrl+F5","Ctrl+F6","Ctrl+F7"};
   if(CGame::GVar().m_options.quickStates && i<EnemyInvincible) shortcut=modified[i];

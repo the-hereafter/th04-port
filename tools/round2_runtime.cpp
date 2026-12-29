@@ -2193,6 +2193,44 @@ struct PracticeTests {
         assert(web::ConsumeShortPress(0) == 0);
         th05_key('X', 0);
         puts("F12 advanced settings ESC return and held cancel-key suppression verified");
+        const int scene=g.m_curSchemeID;
+        g.m_curSchemeID=4;
+        const bool details=practice::InGameInfoOpen();
+        th05_key(VK_TAB,1); th05_key(VK_TAB,0);
+        assert(practice::InGameInfoOpen()==details);
+        th05_key(VK_OEM_3,1); th05_key(VK_OEM_3,1); th05_key(VK_OEM_3,0);
+        assert(practice::InGameInfoOpen()!=details);
+        th05_key(VK_OEM_3,1); th05_key(VK_OEM_3,0);
+        g.m_curSchemeID=scene;
+        const auto previous=practice::Options();
+        practice::Options()=practice::AdvancedOptions{};
+        practice::SetAdvancedOpen(true);
+        const auto tapPage=[](int key){
+            for(int down : {1,0}){
+                th05_key(key,down);
+                web::graphics::BeginFrame();
+                practice::BeginFrame();
+                practice::DrawAdvanced();
+                practice::EndFrame(false);
+            }
+        };
+        tapPage(VK_UP); // first row -> page title
+        tapPage(VK_RIGHT);
+        tapPage(VK_DOWN);
+        tapPage('Z');
+        assert(practice::Options().nativeBossInfo);
+        assert(!practice::Options().noContinue);
+        tapPage(VK_UP);
+        tapPage(VK_LEFT); // back to gameplay
+        tapPage(VK_LEFT); // wrap to About
+        tapPage(VK_DOWN);
+        tapPage('Z');
+        tapPage(VK_DOWN);
+        tapPage(VK_ESCAPE);
+        assert(practice::AdvancedOpen()); // closes only the license
+        practice::Options()=previous;
+        practice::SetAdvancedOpen(false);
+        puts("Backquote, keyboard page navigation, native boss info and license scrolling verified");
     }
     {
         // Practice Setup numeric keyboard input: top-row 0-9, numpad, Backspace/Delete, direct typing and ESC cancel.

@@ -57,7 +57,7 @@ The About screen has a keyboard shortcut hinted at by the Stage 3 theme. It unlo
 
 1. Choose **Practice**. Use up/down to select a stage and left/right to change difficulty. Extra has a fixed difficulty; switching back restores your selection.
 2. Start at the beginning of a stage or jump to a midboss or boss phase. Stages 5 and 6 have no midboss, so the shortcuts jump to the first ripple waves and the first armored fairy respectively. Adjust lives, bombs, power and Dream before starting. Dream ranges from 0 to 7 and defaults to 0.
-3. The boss gauge shows phase boundaries and a countdown. Press `Tab` for inputs, timing and HP details, including individual bars for Marisa’s orbs in stage 4 and Yuuka’s crosses in stage 6.
+3. In **F12 → UI Style**, set the health bar, original bar info and countdown units. Use Up or Down to select the page heading, then Left or Right to switch pages. Press the backquote key (<kbd>&#96;</kbd>) for inputs, timing and HP details, including individual bars for Marisa’s orbs in stage 4 and Yuuka’s crosses in stage 6.
 
 In Practice, **MISS counts hits**, even if a deathbomb saves the life. A successful deathbomb does not trigger automatic retry. Kurumi’s pre-dialogue shot follows the original difficulty and timing rules.
 
@@ -75,7 +75,7 @@ Save before a difficult pattern, then reload to try another route and compare sc
 
 There are ten slots (0–9). The game starts with slot 0 selected. Windows stores `th04_slot0.state` through `th04_slot9.state` alongside the configuration.
 
-You can load at any score. Loading displays `STATE` and restores your score and live assists. **Story and Extra runs can still enter the high score table after loading.** At the end of a run, a positive score that ties or beats tenth place for that character and difficulty qualifies. Story mode requires Turbo. Extra works at either speed. Practice runs and runs with live assists do not qualify.
+You can load at any score. Loading restores your score and live assists. **Story and Extra runs can still enter the high score table after loading.** At the end of a run, a positive score that ties or beats tenth place for that character and difficulty qualifies. Story mode requires Turbo. Extra works at either speed. Practice runs and runs with live assists do not qualify.
 
 Saving alone does not affect eligibility. After loading, the run cannot register clears, unlock stages or save a replay. Disable assists and start a new run to record again.
 
@@ -85,7 +85,7 @@ The game reconstructs progress from the stage's starting conditions and recorded
 
 Press `Esc` during a story run to resume, restart, save a replay and quit, or quit without saving. Open **Replay** from the title screen or press `R`. Use left/right to switch columns and up/down to pick a recording. Confirm with `Z` or `Enter`, then choose a recorded stage.
 
-**Continuing or enabling a live assist disables replay saving and export for the rest of the run.** Turn off assists and start a new run to record again. Viewing the `Tab` readout or opening the assist panel alone does not affect recording. Story replays reset Dream at each stage, like live play. Practice replays retain their preset.
+**Continuing or enabling a live assist disables replay saving and export for the rest of the run.** Turn off assists and start a new run to record again. Viewing the detailed stats or opening the assist panel alone does not affect recording. Story replays reset Dream at each stage, like live play. Practice replays retain their preset.
 
 **Option → Main → Short taps** is on by default. A keyboard tap between two gameplay ticks counts for one tick. This covers arrows, diagonal keypad keys, Shift, Z/Space and X. Multiple taps of the same key within a tick count once. Replays use the recorded input regardless of this setting.
 
@@ -95,12 +95,11 @@ Press `Tab` in **Option** to switch pages. Menus, dialogue, endings and Music Ro
 
 | Display option | Default | Behavior |
 |---|---|---|
-| Focus point | Off | Shows the player’s center while holding `Shift` |
+| Focus point | Off | Choose Off, Red or Green. Hold `Shift` to show it or enable Always show hitbox in F12 |
 | Hitboxes | Off | Show just the player’s hitbox or all collision overlays |
 | Smoothing | Off | Interpolates movement and background scrolling between ticks while keeping sprite edges sharp |
 | Flashes | Normal | Reduced mode blends white flashes and scattered sparks at 50% opacity. Bomb portraits, shot impacts and invincibility cues retain their original appearance |
 | Stage Intro | On | Turn off to skip stage title transitions and start the stage music immediately |
-| Boss Info | Off | Adds phase and timer details to the original health display |
 | Aspect ratio | 16:10 | Windows and Web show the full 640×400 game area with the 40-row margins removed. Also supports 4:3, 16:9 and stretch to fill |
 
 Adjust music and effects independently on the Sound page. Selecting FM or Beep plays a short preview. Turning effects off preserves the volume setting. The Music Room shares the same music source and has clickable `F4` and `F5` controls at the bottom.
@@ -123,7 +122,7 @@ FM26 and FM86 work without additional recordings. The repository does not includ
 | Title menu: `Practice` / `Replay` | Choose with the arrows and confirm with `Z` or `Enter`. `P` opens Practice and `R` opens Replay. |
 | `Tab` in Option | Switch between Main, Display and Sound |
 | `F11` | Toggle fullscreen on Windows |
-| `Tab` during play | Toggle detailed stats and input display |
+| Backquote (<kbd>&#96;</kbd>) during play | Toggle detailed stats and input display |
 | `Backspace` / `F12` | Toggle the upper-left assist panel / open advanced settings |
 | `F2` / `F4` / `F6` / `F7` with save states enabled on Windows | Save, load, previous slot, next slot |
 | `F1` to `F7` (hold `Ctrl` when save states are on), then `U` during play | Toggle invincibility, infinite lives, Dream lock, bomb lock, power lock, timer lock, auto-bomb and enemy invincibility, respectively |
