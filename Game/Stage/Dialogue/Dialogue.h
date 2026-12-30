@@ -18,7 +18,6 @@ class CDialogue
 	};
 	CStage* m_pStage;
 	unsigned char* m_pScript=nullptr;
-	unsigned char* m_scriptBegin=nullptr;
 	unsigned char* m_scriptEnd=nullptr;
 	bool m_bRunning=false,m_inBox=false,m_waiting=false,m_exitAfterWait=false;
 	bool m_confirmHeld=false,m_waitReleased=false;
@@ -26,7 +25,6 @@ class CDialogue
 	int m_x=0,m_y=0,m_charDelay=0,m_refreshFrames=0,m_scene=0;
 	int m_fadeTarget=-1,m_fadeInterval=1,m_fadeClock=0,m_shakeFrames=0;
 	bool m_fadeAligned=false;
-	C2DImage* m_boxImages[3]{};
 	std::vector<Glyph> m_words[2];
     std::string m_scriptKey,m_boxKey[2];
     int m_boxIndex=0;
@@ -56,7 +54,6 @@ public:
 	void DrawText();
 	int ShakeOffsetY() const;
 	void Run();
-	void SetDialogueScript(unsigned char* pScript);
 	__forceinline bool IsRunning() {return m_bRunning;}
 
 	CDialogue(CStage* pStage);

@@ -11,7 +11,6 @@ namespace th5w{
 #define CHARA_BULLET_TYPE_MISSILE_LEFT 2
 #define CHARA_BULLET_TYPE_MISSILE_RIGHT 3
 #define CHARA_BULLET_TYPE_MISSILE_STRAIGHT 4
-#define ADD_CHARA_BULLET_IGNORE_MOVEANGLE 10000.0f
 
 typedef struct strCHARA_BULLET{
 	unsigned char flag;
@@ -69,9 +68,6 @@ protected:
 public:
 	void Initialize();
 public:
-	void AddBullet(float bulletX, float bulletY, unsigned char imgIdx,unsigned char bulletType,
-				   float velX, float velY, float moveAngle,unsigned char damage);
-	bool UsesOriginalShots() const;
 	void ShootOriginal(int character,int level,int timer,float x,float y);
 	void ClampLaserOnMiss();
 	void Step();

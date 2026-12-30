@@ -83,14 +83,12 @@ protected:
 	int m_getPointItemPerformance;
 
 protected:
-	C2DImage* GetStageSprite(int spriteIdx);
 	C2DImage* GetStagePattern(int patternIdx);
 	CCharaBullet* GetCharaBullet();
 
 protected:
 	void MoveChara(unsigned short keyState);
 	void DropBomb();
-	void DecreaseDreamInBomb();
 	void OnMissDropItem();
 
 	bool m_bDraw;
@@ -120,8 +118,6 @@ public:
 	void CaughtItem(float itemX,float itemY,unsigned char itemType);
 protected:
 	virtual void ShootBullet();
-	void ShootPowerLevel0Common();
-	void ShootPowerLevel1Common();
 
 protected:
 	CChara(void);

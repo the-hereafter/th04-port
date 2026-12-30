@@ -17,11 +17,6 @@ CSTDFile::~CSTDFile(void)
 
 void CSTDFile::Parse()
 {
-	static char kEmptyString[]="";
-	m_stageName=kEmptyString;
-	m_stageBGMName=kEmptyString;
-	m_stageBossBGMName=kEmptyString;
-
 	if (!m_content || m_contentLen < 4)
 	{
 		m_nBGBlockIdx=0;

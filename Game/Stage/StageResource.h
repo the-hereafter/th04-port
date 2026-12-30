@@ -52,10 +52,6 @@ public:
 	CBBFile *m_pStageBB;
 	C2DImage *m_pImgLogo;
 
-	char m_translatedStageName[7][1000];
-	char m_translatedStageBGMName[7][1000];
-	char m_translatedStageBossBGMName[7][1000];
-	char m_stage4BossPart2BGMNames[2][1000];
 	char m_crossRow[1000];
 
 public:
@@ -84,7 +80,7 @@ public:
 
 public:
 	void Initialize();
-	void InitTranslation();
+	void InitCrossRow();
 	void AppendStagePatterns(const char* name);
 	void RefreshPatternColors();
 	void ClearStagePatterns();
@@ -154,7 +150,6 @@ public:
 	void DrawEnemyHitAt(C2DImage *image,float left,float top,bool pureWhite=false);
 	void DrawEnemyHit(C2DImage *image,float gameCoordX,float gameCoordY);
 	void DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
-	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawDialogueFace(C2DImage* image,int x,int y);
 	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask,
 		const unsigned char* backdropIndices=nullptr, unsigned flashSlot=0);

@@ -597,7 +597,8 @@ void CStage::CheckBoss(int stageFrame)
 					m_pBoss->m_pStage=this;
 					m_pBoss->Initialize();
 				}
-				m_pTextOverlay->SetMode(TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME,NULL,m_pStageRes->m_pStageStd->m_stageBossBGMName);
+				m_pTextOverlay->SetMode(TEXT_OVERLAY_DRAW_STAGE_NAME_BGM_NAME, nullptr,
+					CTextOverlay::MusicTitle(CGame::GVar().m_playStage, CGame::GVar().m_playChara == 1, true));
 			}
 	}
 }
@@ -952,7 +953,6 @@ void CStage::StepActors()
 		m_pChara->m_invulnerableTimeLeft = 255;
 	m_pChara->Step();
 	m_pCharaBullet->Step();
-	m_pLaser->Step();
 	m_pEnemyBullet->Step();
 	m_pEnemy->Step();
 	GetPhaseTimeout(); // Capture a newly enabled F6 before the native attack advances.
@@ -1007,7 +1007,6 @@ int CStage::FinishFrame()
 	// MAIN:418 is after player_update and boss_update. GameExecl exits
 	// inside one of them, after std_frames but before total_frames.
 	if (!m_bContinueScr && !(m_bQuit && ExitsToMaine())) original::CompleteFrame();
-	m_pLaser->FinishFrame();
 	m_pTextOverlay->Step();
 	m_pFloatingText->Step();
 	UpdatePracticeInfo();
@@ -1094,7 +1093,6 @@ void CStage::Draw()
 	if (m_pBoss)
 		m_pBoss->DrawSpecialBullet();
 	TH04_STAGE_AUDIT(Effects);
-	m_pLaser->Draw();
 	m_pGatherEffect->Draw();
 	m_pSparkEffect->Draw();
 	m_pItem->Draw();
