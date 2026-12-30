@@ -40,7 +40,7 @@ ENEMY_SHOOT_INFO Shot(float x, float y, int pat, int speed, int group = EST00_SI
 	shot.shootType = group;
 	shot.nWay = shot.nMulti = count;
 	shot.nWayUnitAngle = shot.deltaSpeed = delta;
-	shot.fromStageScript = true; // The shared emitter's native geometry path.
+	shot.fromStageScript = true; // Also copy the spread angle into the shared template.
 	return shot;
 }
 

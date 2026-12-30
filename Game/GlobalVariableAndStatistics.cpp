@@ -31,7 +31,6 @@ CGlobalVariableAndStatistics::CGlobalVariableAndStatistics(void)
 #endif
 	strcpy(m_replaySubDir,"replay");
 	memset(m_modMD5,0,sizeof(m_modMD5));
-	m_gameVersion=1;
 	m_bgmMode=2;
 	m_seMode=1;
 	m_playChara=0;
@@ -150,7 +149,7 @@ void CGlobalVariableAndStatistics::LoadConfig()
 	}
 #endif
 
-	FILE *fp=fopen(TH05_SAVE("th04_game.cfg"),"rb");
+	FILE *fp=fopen(TH04_SAVE("th04_game.cfg"),"rb");
 	if (fp==NULL)
 		return;
 	fseek(fp,0,SEEK_END);
@@ -243,7 +242,7 @@ bool CGlobalVariableAndStatistics::SaveConfig()
 	append("TH4AUD1", 8);
 	const unsigned char aud[2] = {(unsigned char)m_bgmMode, (unsigned char)m_seMode};
 	append(aud, 2);
-	return AtomicWriteBytes(TH05_SAVE("th04_game.cfg"), buf.data(), buf.size());
+	return AtomicWriteBytes(TH04_SAVE("th04_game.cfg"), buf.data(), buf.size());
 }
 
 bool CGlobalVariableAndStatistics::PracticeStageUnlocked(int stage) const
@@ -260,7 +259,7 @@ void CGlobalVariableAndStatistics::LoadPracticeProgress()
  for(int c=0;c<4;c++) for(int d=0;d<4;d++)
   if(m_bClear[c][d]) m_practiceUnlocked[c][d]=63;
  // The extension follows the unchanged 52-byte native configuration prefix.
- FILE* f=fopen(TH05_SAVE("th04_game.cfg"),"rb");
+ FILE* f=fopen(TH04_SAVE("th04_game.cfg"),"rb");
  unsigned char embedded[40];
  if(f) {
   fseek(f,52,SEEK_SET);const size_t n=fread(embedded,1,40,f);fclose(f);
@@ -270,7 +269,7 @@ void CGlobalVariableAndStatistics::LoadPracticeProgress()
   }
  }
  // Read the earlier sidecar only as an import; all new writes go to th04_game.cfg.
- f=fopen(TH05_SAVE("practice-progress.dat"),"rb"); if(!f) return;
+ f=fopen(TH04_SAVE("practice-progress.dat"),"rb"); if(!f) return;
  unsigned char data[40]; const size_t count=fread(data,1,sizeof(data),f);
  const int extra=fgetc(f); fclose(f);
  if(count!=sizeof(data)||extra!=EOF||memcmp(data,"TH4PRC1",8)||memcmp(data+8,m_modMD5,16)) return;
@@ -410,7 +409,7 @@ void CGlobalVariableAndStatistics::LoadHighScore()
 #endif
 
 	// Overlay persisted port high scores from th04_score.dat if present
-	if (FILE *fp = fopen(TH05_SAVE("th04_score.dat"), "rb"))
+	if (FILE *fp = fopen(TH04_SAVE("th04_score.dat"), "rb"))
 	{
 		unsigned char names[2][5][10][10];
 		int scores[2][5][10];
@@ -481,7 +480,7 @@ bool CGlobalVariableAndStatistics::SaveHighScore()
 			}
 	append("TH4CLR1", 8);
 	append(m_clearFlags, sizeof(m_clearFlags));
-	return AtomicWriteBytes(TH05_SAVE("th04_score.dat"), buf.data(), buf.size());
+	return AtomicWriteBytes(TH04_SAVE("th04_score.dat"), buf.data(), buf.size());
 }
 
 void CGlobalVariableAndStatistics::RestoreReplayStageStart()

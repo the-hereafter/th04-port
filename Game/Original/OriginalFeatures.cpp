@@ -117,9 +117,6 @@ Verdict Evaluate(const RunStats& s){
 }
 DemoState& Demo(){return demo;}bool DemoActive(){return demo.active;}
 int IRandom(){demo.seed=demo.seed*0x015a4e35u+1;return int((demo.seed>>16)&32767);}
-#ifdef TH05_BROWSER_TESTS
-bool auditRandom=false;
-#endif
 int Random(){
  // ReC98 th04/math/randring.inc + th02/math/randring[bss].asm:
  // word ptr _randring[bx] is read BEFORE inc byte ptr _randring_p, so at index 255

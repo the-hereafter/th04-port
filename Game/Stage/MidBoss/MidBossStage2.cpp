@@ -50,7 +50,7 @@ void CMidBossStage2::Attack()
 	ENEMY_SHOOT_INFO b{};
 	b.shootOrigX = m_curX;
 	b.shootOrigY = m_curY - 16 * P;
-	b.fromStageScript = true; // Use the original integer bullet-group arithmetic.
+	b.fromStageScript = true; // Also copy the spread angle into the shared template.
 	auto* bullets = m_pStage->m_pEnemyBullet;
 	const auto shoot = [&](int group, int angle, int speed, int count = 1,
 	                       int step = 0, int pat = 0, int cloud = 0, bool special = false) {

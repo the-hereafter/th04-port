@@ -159,8 +159,6 @@ public:
 					float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);
 	void DrawWarningColumn(int x,int top,const unsigned char* rgb);
 	void DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned char* rgb);
-	void DrawLine(float gameCoordSrcX,float gameCoordSrcY,float gameCoordTarX,float gameCoordTarY,
-				  float colorR,float colorG,float colorB,float width);
 	void DrawRectangle(float gameCoordX,float gameCoordY,float width,float height,
 					   float colorR,float colorG,float colorB,bool bSolid,float alpha=1.0f);
 	void DrawPoint(float gameCoordX,float gameCoordY,float colorR,float colorG,float colorB);

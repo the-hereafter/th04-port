@@ -31,7 +31,7 @@ Cth5DatFile* CGame::FindResource(const char* name){for(auto* pack:{&m_modDat,&m_
 void CGame::LoadModConfig(){int id=m_modDat.GetChildFileIndex("mod.ini");if(id<0)return;char line[1024];while(m_modDat.Childfgets(line,sizeof(line),id)){unsigned value;if(sscanf(line," TEXT_CODEPAGE = %u",&value)==1)GVar().m_textCodePage=value;if(sscanf(line," USE_SYSTEM_FONT = %u",&value)==1)GVar().m_bUseSystemFont=value!=0;}}
 bool CGame::Initialize(){
  m_globalVar.Initialize();
- if(!m_gameWindow.Create(false,640,480)){web::ReportError("OpenGL initialization failed");return false;}
+ if(!m_gameWindow.Create(640,480)){web::ReportError("OpenGL initialization failed");return false;}
  m_input.Initialize();
  m_modDat.SetAllowLooseFallback(false);
  const char* dat1Name="\xe5\xb9\xbb\xe6\x83\xb3\xe9\x83\xb7" "ED.DAT";
@@ -116,8 +116,8 @@ bool CGame::Initialize(){
  srand(unsigned(time(nullptr)));return true;
 }
 void CGame::Run(){s_pCurGame=this;if(!Initialize())return;practice::Initialize(nullptr);CSchemeSwitcher::GetFirstScheme(&m_pCurScheme,&m_curSchemeID);}
-void CGame::OnDeactivate(){m_gameWindow.m_bActive=false;web::ClearKeys();CPMDPlayer::OnDeactivate();}
-void CGame::OnActivate(){m_gameWindow.m_bActive=true;CPMDPlayer::OnActivate();}
+void CGame::OnDeactivate(){web::ClearKeys();CPMDPlayer::OnDeactivate();}
+void CGame::OnActivate(){CPMDPlayer::OnActivate();}
 void CGame::OnGameEnd(){delete m_pCurScheme;m_pCurScheme=nullptr;practice::Shutdown();if(!m_globalVar.m_bDebugSession){if(!m_globalVar.SaveConfig())web::ReportError("Failed to save th04_game.cfg");if(!m_globalVar.SaveHighScore())web::ReportError("Failed to save th04_score.dat");}CPC98Font::FinalizeCache();CPMDPlayer::Finalize();m_gameWindow.Destroy();}
 }
 namespace {
@@ -180,7 +180,11 @@ EMSCRIPTEN_KEEPALIVE int th05_save(){if(!game)return 0;if(game->m_globalVar.m_bD
 extern "C" {
 EMSCRIPTEN_KEEPALIVE double th05_player_x(){if(game&&game->m_curSchemeID==4){auto* p=static_cast<th5w::CStage*>(game->m_pCurScheme)->BrowserPlayer();if(p)return 32+p->GetCurX()/16;}return 224;}
 EMSCRIPTEN_KEEPALIVE double th05_player_y(){if(game&&game->m_curSchemeID==4){auto* p=static_cast<th5w::CStage*>(game->m_pCurScheme)->BrowserPlayer();if(p)return 56+p->GetCurY()/16;}return 376;}
-EMSCRIPTEN_KEEPALIVE int th05_replay_open(const char* path,int stage){if(!game||stage<0||stage>6)return 0;return Guard([&]{using namespace th5w;CReplay candidate;if(!candidate.LoadFile(path)||!candidate.m_stageFlag[stage]||candidate.m_keyState[stage].empty())throw std::runtime_error("Invalid TH04 Replay");delete game->m_pCurScheme;game->m_pCurScheme=nullptr;auto& g=CGame::GVar();g.m_replay.CloseStage();g.m_replay=std::move(candidate);g.m_bReplayMode=true;g.m_playStage=stage;g.OnBeginGame();auto* next=new CStage;game->m_pCurScheme=next;game->m_curSchemeID=4;next->Initialize();});}
+EMSCRIPTEN_KEEPALIVE int th05_replay_open(const char* path,int stage){if(!game||stage<0||stage>6)return 0;return Guard([&]{using namespace th5w;CReplay candidate;if(!candidate.LoadStage(path,stage))throw std::runtime_error("Invalid TH04 Replay");
+#ifndef __EMSCRIPTEN__
+  if(candidate.m_olderRecording)std::cerr<<"[th04-port] Older recording, playback may desync.\n";
+#endif
+  delete game->m_pCurScheme;game->m_pCurScheme=nullptr;auto& g=CGame::GVar();g.m_replay.CloseStage();g.m_replay=std::move(candidate);g.m_bReplayMode=true;g.m_playStage=stage;g.OnBeginGame();auto* next=new CStage;game->m_pCurScheme=next;game->m_curSchemeID=4;next->Initialize();});}
 EMSCRIPTEN_KEEPALIVE int th05_replay_frame(){return game?game->m_globalVar.m_replay.ReadFrame():0;}
 EMSCRIPTEN_KEEPALIVE int th05_replay_stage(){return game?game->m_globalVar.m_replay.ReadStage():-1;}
 }

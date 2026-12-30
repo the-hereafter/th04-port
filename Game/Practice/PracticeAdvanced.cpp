@@ -14,7 +14,7 @@
 namespace th5w { namespace practice {
 namespace {
 AdvancedOptions options;int fpsDraft=56;bool open=false,retryRequest=false,quickIntro=false;
-const char* settingsFile=TH05_SAVE("thprac-th04.ini");
+const char* settingsFile=TH04_SAVE("thprac-th04.ini");
 const char* const CountdownLabel=th5w::locale::Text(u8"\u9636\u6bb5\u5269\u4f59\u65f6\u95f4/\u6b21\u6570\u663e\u793a");
 const char* const CountdownUnitsLabel=th5w::locale::Text(u8"\u8ba1\u65f6\u5355\u4f4d");
 const char* const NativeSecondsLabel=th5w::locale::Text(u8"\u539f\u901f\u79d2\u6570");

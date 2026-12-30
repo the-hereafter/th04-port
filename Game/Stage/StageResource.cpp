@@ -998,61 +998,6 @@ void CStageResource::DrawGrcgLine(int x0, int y0, int x1, int y1, const unsigned
 	glPopMatrix();
 }
 
-void CStageResource::DrawLine(float gameCoordSrcX,float gameCoordSrcY,float gameCoordTarX,float gameCoordTarY,
-							  float colorR,float colorG,float colorB,float width)
-{
-	gameCoordSrcX=gameCoordSrcX/16.0f+m_pStage->m_playAreaUpperLeftX;
-	gameCoordSrcY=gameCoordSrcY/16.0f+m_pStage->m_playAreaUpperLeftY;
-	gameCoordSrcY=CGame::s_pCurGame->m_gameWindow.m_height-1-gameCoordSrcY;
-	gameCoordTarX=gameCoordTarX/16.0f+m_pStage->m_playAreaUpperLeftX;
-#ifdef TH04_DETAIL_AUDIT
-	if (detail_audit::drawing && gameCoordSrcX==gameCoordTarX)
-		detail_audit::emit(11,detail_audit::layer,std::lround(gameCoordSrcX*16),
-			std::lround((CGame::s_pCurGame->m_gameWindow.m_height-1-gameCoordSrcY)*16),
-			std::lround(gameCoordTarY+16*m_pStage->m_playAreaUpperLeftY),std::lround(width*16));
-#endif
-	gameCoordTarY=gameCoordTarY/16.0f+m_pStage->m_playAreaUpperLeftY;
-	gameCoordTarY=CGame::s_pCurGame->m_gameWindow.m_height-1-gameCoordTarY;
-	glDisable(GL_TEXTURE_2D);
-	glMatrixMode(GL_PROJECTION);
-	glPushMatrix();
-	glLoadIdentity();
-	gluOrtho2D(0,CGame::s_pCurGame->m_windowWidth,
-			   0,CGame::s_pCurGame->m_windowHeight);
-	glMatrixMode(GL_MODELVIEW);
-	glPushMatrix();
-	glLoadIdentity();
-
-	glColor4f(colorR,colorG,colorB,1);
-	glDisable(GL_DEPTH_TEST);
-	glDisable(GL_BLEND);
-#ifdef __EMSCRIPTEN__
- // WebGL implementations commonly expose only 1 px hardware lines. Submit the
- // laser body as filled geometry so its colored edge and white core keep width.
- if(width>1){
-  const float dx=gameCoordTarX-gameCoordSrcX,dy=gameCoordTarY-gameCoordSrcY;
-  const float length=sqrtf(dx*dx+dy*dy);
-  if(length>0){const float nx=-dy/length*width*.5f,ny=dx/length*width*.5f;
-   glBegin(GL_QUADS);
-   glVertex2f(gameCoordSrcX+nx,gameCoordSrcY+ny);glVertex2f(gameCoordTarX+nx,gameCoordTarY+ny);
-   glVertex2f(gameCoordTarX-nx,gameCoordTarY-ny);glVertex2f(gameCoordSrcX-nx,gameCoordSrcY-ny);
-   glEnd();
-  }
- }else
-#endif
- {
-	glLineWidth(width);
-    glBegin(GL_LINES);
-		glVertex2f(gameCoordSrcX,gameCoordSrcY);
-		glVertex2f(gameCoordTarX,gameCoordTarY);
-	glEnd();
-	glLineWidth(1);
- }
-	glPopMatrix();
-	glMatrixMode(GL_PROJECTION);
-	glPopMatrix();
-}
-
 void CStageResource::DrawPoint(float gameCoordX,float gameCoordY,float colorR,float colorG,float colorB)
 {
 	gameCoordX=gameCoordX/16.0f+m_pStage->m_playAreaUpperLeftX;
