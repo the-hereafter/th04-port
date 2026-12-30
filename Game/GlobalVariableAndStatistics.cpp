@@ -95,14 +95,6 @@ void CGlobalVariableAndStatistics::LoadProgramConfig()
 			CCommonFunctionSystem::GetFileMD5(m_modMD5,m_modFileName);
 			continue;
 		}
-		if (strcmp(variable,"CONSOLE_WINDOW")==0)
-		{
-			int console;
-			sscanf(value,"%d",&console);
-			if (console!=0)
-				CCommonFunctionSystem::CreateConsoleWindow();
-			continue;
-		}
 	}
 	fclose(fp);
 }

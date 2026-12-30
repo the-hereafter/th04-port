@@ -39,7 +39,7 @@
 #include "Boss/BossStage5.h"
 #include "Boss/BossStage6.h"
 #include "Boss/BossStageEx.h"
-#include "../../gameLib/PMDPlayer/PMDPlayer.h"
+#include "../../portable/Audio.hpp"
 #include "../../gameLib/Graphic/Th5ExtFont.h"
 #include "../../gameLib/Graphic/PC98Font.h"
 
@@ -670,7 +670,7 @@ bool CStage::BeginStageTick()
 	if (practice::AdvancedOpen()) return false;
 	const float fps = practice::GameFPS();
 	CGame::s_pCurGame->m_fpsLimit = fps;
-	CGame::s_pCurGame->SetVSYNC(fps == 56 && CGame::GVar().m_runTurboMode);
+
 	if (practice::TakeFastRetryRequest()) RequestFastRetry();
 	if (m_fastRetryCountdown > 0)
 	{
@@ -901,7 +901,7 @@ bool CStage::ReadFrameInput(unsigned short liveInput)
 	if (CGame::GVar().m_bReplayMode)
 		if (CCommonFunctionInput::LCtrlKey(m_curMenuKeyState))
 		{
-			CGame::s_pCurGame->SetVSYNC(false);
+
 			CGame::s_pCurGame->m_fpsLimit = 1000;
 		}
 	return true;

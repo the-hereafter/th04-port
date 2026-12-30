@@ -157,7 +157,6 @@ bool CPMDPlayer::LoadPMDData(unsigned char* data,int size,const char* stem){
  return th04_desktop::LoadPmdSong(data,size,album,gain,CGame::GVar().m_bgmMode==1);
 #endif
 }
-void CCommonFunctionSystem::CreateConsoleWindow(){}
 bool CCommonFunctionSystem::GetFileMD5(unsigned char* result,const char* path){
 #ifdef __EMSCRIPTEN__
  FILE* file=fopen(path,"rb");

@@ -32,11 +32,9 @@ public:
 	void Reset();
 
 	int NFile();
-	string GetChildFileName(int childFileIdx);					//return "" on fail
 	int GetChildFileLength(int childFileIdx);					//return -1 on fail
 	int Childftell(int childFileIdx);							//return -1 on fail
 	int Childfseek(int childFileIdx,int offset, int origin);	//when seeked outside boundary, clamped
-	int Childfread(void *buffer,int size,int count,int childFileIdx);
 	char* Childfgets(char *str,int count,int childFileIdx);		//read a line. unlike fgets in standard c library,
 																//'\n' is REMOVED FROM the end of returned string here.
 	int GetChildFileIndex(const char *childFileName);			//return -1 if not found

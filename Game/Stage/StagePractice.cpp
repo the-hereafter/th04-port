@@ -1,7 +1,7 @@
 #include "Stage.h"
 #include "../Game.h"
 #include "../Practice/Practice.h"
-#include "../../gameLib/PMDPlayer/PMDPlayer.h"
+#include "../../portable/Audio.hpp"
 #include "Background/Background.h"
 #include "Boss/BossHealth.h"
 #include "Boss/BossStage3.h"

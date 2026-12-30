@@ -1,10 +1,9 @@
 #pragma once
 #include "Original/OriginalFeatures.h"
-#include "../gamelib/Window/GameWindow.h"
-#include "../gameLib/Input/KeyInputDI.h"
-#include "../gamelib/th5DatFile/th5DatFile.h"
-#include "../gamelib/PMDPlayer/PMDPlayer.h"
-#include "../gameLib/se/SoundEffect.h"
+#include "../portable/Window.hpp"
+#include "../portable/Input.hpp"
+#include "../portable/Audio.hpp"
+#include "../gameLib/th5DatFile/th5DatFile.h"
 
 #include "Scheme.h"
 #include "SchemeSwitcher.h"
@@ -39,31 +38,21 @@ public:
 	CGlobalVariableAndStatistics m_globalVar;
 
 public:
-	LARGE_INTEGER m_lastFrameTime;
-	LARGE_INTEGER m_performanceFreq;
-	LARGE_INTEGER m_lastDeactivateTime;
 	float m_fpsLimit;
-	float m_thisFrameDuration;
-	float m_thisFrameLostTime;
-	LARGE_INTEGER m_fpsTimeArray[20];
-	int m_fpsTimeIdx;
 	double m_fps;
 
 protected:
-	bool Initialize(bool showWindow=true);
-	void UpdateFPS();
+	bool Initialize();
 	void LoadModConfig();
 public:
 	Cth5DatFile* FindResource(const char *fileName);
 public:
 	void Run();
-	void SetVSYNC(bool bOn);
 
 public:
 	void OnDeactivate();
 	void OnActivate();
 	void OnGameEnd();
-	void OnPaintInactivate();
 
 public:
 	CGame(void);
