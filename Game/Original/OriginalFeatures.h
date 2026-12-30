@@ -28,9 +28,6 @@ struct DemoState {
  DemoState():active(false),extraPart2(false),number(0),index(0),frames(5000),seed(318),ring{},ringIndex(0),itemDropIndex(0),bulletTemplateAngle(0){}
 };
 DemoState& Demo();bool DemoActive();bool StartDemo(bool extra=false);void StopDemo(bool resetSequence=false);bool DemoInput(unsigned short live,unsigned short& input,int stageFrame=-1);void DemoDialogueEnded();void ResetStageRng(uint32_t seed);void RefillStageRngFromLivePrng();int Random();
-#ifdef TH05_BROWSER_TESTS
-void AuditSpecialShot(int kind,int speed);
-#endif
 // Trace RNG is independent of demo playback: live traces must retain live rules.
 extern bool traceRngActive;
 struct TraceInput { unsigned short key=0; unsigned char shift=0; bool interpolated=false; };

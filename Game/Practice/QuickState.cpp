@@ -29,7 +29,7 @@ int messageTicks = 0;
 std::string message;
 
 std::string Path() {
-    return TH05_SAVE("th04_slot") + std::to_string(slot) + ".state";
+    return TH04_SAVE("th04_slot") + std::to_string(slot) + ".state";
 }
 
 // Fixed-width values only. The engine and its textures, script pointers and audio

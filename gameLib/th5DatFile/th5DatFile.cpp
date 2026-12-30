@@ -202,13 +202,6 @@ int Cth5DatFile::GetChildFileLength(int childFileIdx)
 	return m_childFileLength[childFileIdx];
 }
 
-int Cth5DatFile::Childftell(int childFileIdx)
-{
-	if (childFileIdx>=NFile()||childFileIdx<0)
-		return -1;
-	return m_childFilePointer[childFileIdx];
-}
-
 int Cth5DatFile::Childfseek(int childFileIdx,int offset, int origin)
 {
 	if (childFileIdx>=NFile()||childFileIdx<0)

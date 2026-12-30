@@ -1,8 +1,8 @@
 #pragma once
 #if defined(__EMSCRIPTEN__)
-#define TH05_SAVE(name) "/savesth04/" name
+#define TH04_SAVE(name) "/savesth04/" name
 #else
-#define TH05_SAVE(name) name
+#define TH04_SAVE(name) name
 #endif
 #include "Replay.h"
 #include <tchar.h>

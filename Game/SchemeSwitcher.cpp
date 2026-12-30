@@ -48,7 +48,7 @@ bool CSchemeSwitcher::SwitchScheme(CScheme** ppOutNextScheme,int *pOutNextScheme
  }
  if(curSchemeID==SCHEME_TITLESCREEN && curSchemeExitValue==TITLESCREEN_END_MUSIC_ROOM) {
   CMusicRoom* room=new CMusicRoom;if(!room->Initialize()){
-   delete room;MessageBoxW(CGame::s_pCurGame->m_gameWindow.m_hWnd,L"Music Room resources are missing or invalid.",L"Music Room",MB_OK|MB_ICONERROR);
+   delete room;MessageBoxW(nullptr,L"Music Room resources are missing or invalid.",L"Music Room",MB_OK|MB_ICONERROR);
    CTitleScreen* next=new CTitleScreen;next->Initialize(false,5,true);*ppOutNextScheme=next;*pOutNextSchemeID=SCHEME_TITLESCREEN;return true;
   }
   *ppOutNextScheme=room;*pOutNextSchemeID=8;return true;

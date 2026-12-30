@@ -28,7 +28,7 @@ struct OptionsMenu {
   Reaction().Reset();
  }
 } settings;
-const char* settingsFile=TH05_SAVE("thprac-th04.ini");
+const char* settingsFile=TH04_SAVE("thprac-th04.ini");
 const char* const CountdownUnitsLabel=th5w::locale::Text(u8"\u8ba1\u65f6\u5355\u4f4d");
 const char* const NativeSecondsLabel=th5w::locale::Text(u8"\u539f\u901f\u79d2\u6570");
 const char* const NativeFramesLabel=th5w::locale::Text(u8"\u539f\u901f\u5e27\u6570");

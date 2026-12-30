@@ -80,47 +80,29 @@ ShortPress pendingPress;
 bool replayViewer=false;double touchX=0,touchY=0;bool touchUnlimited=false;
 }
 namespace th5w {
-bool gl::CGLContext::Init(HWND){
+bool CGameWindow::Create(int width,int height){
+ m_height=height;
 #ifdef __EMSCRIPTEN__
- EmscriptenWebGLContextAttributes attributes;emscripten_webgl_init_context_attributes(&attributes);attributes.alpha=false;attributes.depth=true;attributes.stencil=true;attributes.antialias=false;attributes.majorVersion=1;context=emscripten_webgl_create_context("#canvas",&attributes);if(context<=0)return false;MakeCurrent();return web::graphics::Initialize();
+ EmscriptenWebGLContextAttributes attributes;
+ emscripten_webgl_init_context_attributes(&attributes);
+ attributes.alpha=false;
+ attributes.depth=true;
+ attributes.stencil=true;
+ attributes.antialias=false;
+ attributes.majorVersion=1;
+ context=emscripten_webgl_create_context("#canvas",&attributes);
+ if(context<=0)return false;
+ emscripten_webgl_make_context_current(context);
 #else
+ if(!th04_desktop::CreateWindowAndGL("Touhou 04: Lotus Land Story (th04-port)",width,height))return false;
+#endif
  return web::graphics::Initialize();
-#endif
-}
-bool gl::CGLContext::MakeCurrent(){
-#ifdef __EMSCRIPTEN__
- return emscripten_webgl_make_context_current(context)==EMSCRIPTEN_RESULT_SUCCESS;
-#else
- return true;
-#endif
-}
-bool gl::CGLContext::SwapBuffers(){
-#ifdef __EMSCRIPTEN__
- return true;
-#else
- th04_desktop::SwapWindowBuffers();return true;
-#endif
-}
-bool CGameWindow::Create(bool,int w,int h){
- m_width=w;m_height=h;
-#ifndef __EMSCRIPTEN__
- if(!th04_desktop::CreateWindowAndGL("Touhou 04: Lotus Land Story (th04-port)",w,h))return false;
-#endif
- m_pGLContext=new gl::CGLContext;return m_pGLContext->Init(nullptr);
 }
 void CGameWindow::Destroy(){
- delete m_pGLContext;m_pGLContext=nullptr;
 #ifdef __EMSCRIPTEN__
  if(context)emscripten_webgl_destroy_context(context);context=0;
 #else
  th04_desktop::DestroyWindowAndGL();
-#endif
-}
-void CGameWindow::ToggleFullScreen(){
-#ifdef __EMSCRIPTEN__
- EM_ASM({Module.canvas.requestFullscreen?.();});
-#else
- th04_desktop::ToggleFullscreen();
 #endif
 }
 bool CPMDPlayer::AkyuAvailable(){
