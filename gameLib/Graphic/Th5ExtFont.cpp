@@ -15,54 +15,6 @@ CTh5ExtFont::~CTh5ExtFont(void)
 {
 }
 
-bool CTh5ExtFont::LoadZUNCOM(const char *fileName)
-{
-	unsigned char *texImage=new unsigned char[256*256*2];
-	if (texImage==NULL)
-		return false;
-
-	FILE *fp=fopen(fileName,"rb");
-	if (fp==NULL)
-	{
-		delete[] texImage;
-		return false;
-	}
-
-	fseek(fp,0x2541,SEEK_SET);		//seek to gaiji area
-
-	for (int i=0;i<256;i++)
-	{
-		unsigned char buf[32];
-		fread(buf,1,32,fp);
-		int cx,cy;
-		cx=(i%16)*16;
-		cy=(i/16)*16;
-		for (int j=0;j<32;j++)
-		{
-			int ax,ay;
-			ax=cx+(j%2)*8;
-			ay=cy+j/2;
-			for (int k=0;k<8;k++)
-				texImage[(255-ay)*256*2+(ax+k)*2]=texImage[(255-ay)*256*2+(ax+k)*2+1]=((buf[j]&(1<<(7-k)))==0?0:255);
-		}
-	}
-	fclose(fp);
-
-	glGenTextures(1,&s_fontTex);
-	glBindTexture(GL_TEXTURE_2D,s_fontTex);
-	glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE4_ALPHA4,256,256,0,GL_LUMINANCE_ALPHA,GL_UNSIGNED_BYTE,texImage);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP);
-	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP);
-
-	delete[] texImage;
-
-	s_bFontLoaded=true;
-
-	return true;
-}
-
 bool CTh5ExtFont::LoadGameFtBft(const unsigned char *data,int size)
 {
 	if (!data || size < 32)
@@ -245,29 +197,3 @@ void CTh5ExtFont::DrawExtString(const unsigned char *extStr,int nChar,int drawX,
 	glPopMatrix();
 }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -1,16 +1,7 @@
 #pragma once
 #include <stdio.h>
 #include <vector>
-#ifdef __EMSCRIPTEN__
 #include "../../portable/Graphics.hpp"
-#else
-#include "include/glew.h"
-#endif
-#ifdef __EMSCRIPTEN__
-#include "../../portable/Graphics.hpp"
-#else
-#include <gl/GL.h>
-#endif
 
 namespace th5w{
 
@@ -40,7 +31,6 @@ public:
 						 float colorScaleB,bool coordIsUpperLeft=true);
 	void DrawWhiteMask(float drawX,float drawY,bool coordIsUpperLeft=true);
 	void DrawColorMask(float drawX,float drawY,float colorR,float colorG,float colorB,bool coordIsUpperLeft=true);
-	void DrawRedPlaneMask(float drawX,float drawY,bool coordIsUpperLeft=true);
 
 protected:
 	C2DImage(void);

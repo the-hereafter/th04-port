@@ -43,39 +43,4 @@ C2DImage* C2DImageArray::GetImagePtr(int imgIdx)
 	return m_vp2DImage[imgIdx];
 }
 
-void C2DImageArray::DrawMulti(int idxStart,int nImage,float drawX,float drawY,float fadeInScale,float drawScale,
-							  bool bUseAlpha,bool coordIsUpperLeft, bool bDepthTest,float drawDepth)
-{
-	for (int i=idxStart;i<idxStart+nImage;i++)
-	{
-		if (i>=NImage())
-			return;
-		m_vp2DImage[i]->Draw(drawX,drawY,fadeInScale,drawScale,bUseAlpha,coordIsUpperLeft,bDepthTest,drawDepth);
-		drawX+=m_vp2DImage[i]->m_width*drawScale;
-	}
 }
-
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

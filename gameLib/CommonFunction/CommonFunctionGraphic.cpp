@@ -75,34 +75,6 @@ bool CCommonFunctionGraphic::LoadCD2CDGFromDat(C2DImage** pRet,Cth5DatFile *pDat
 	return true;
 }
 
-bool CCommonFunctionGraphic::LoadBFTFromDat(C2DImage** pRet,unsigned char *outPalette,Cth5DatFile *pDatFile,
-											char *bftFileName,int patternIdx,int transparentColorIdx)
-{
-	int bftIdx=pDatFile->GetChildFileIndex(bftFileName);
-	if (bftIdx==-1)
-		return false;
-	th5w::CBFTFile bftFile(pDatFile->GetChildFileContentPointer(bftIdx),
-							 pDatFile->GetChildFileLength(bftIdx));
-	if (bftFile.m_bValidFormat==false)
-		return false;
-
-	C2DImage *p2DImage=C2DImage::Create2DImage(bftFile.GetWidth(),bftFile.GetHeight());
-	if (bftFile.ExtractImageAndPalette(p2DImage->GetDataPointer(),outPalette,patternIdx,
-									   NULL,transparentColorIdx)==false)
-	{
-		p2DImage->Destroy();
-		return false;
-	}
-	if (p2DImage->UploadToTexture()==false)
-	{
-		p2DImage->Destroy();
-		return false;
-	}
-
-	*pRet=p2DImage;
-	return true;
-}
-
 bool CCommonFunctionGraphic::LoadCD2CDGAllSpriteFromDat(C2DImageArray *pOutImgArray,Cth5DatFile *pDatFile,
 														char *cd2cdgFileName,unsigned char *inPalette)
 {
@@ -347,23 +319,3 @@ void CCommonFunctionGraphic::DrawRectangle(float XLow,float YLow,float XHigh,flo
 }
 
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

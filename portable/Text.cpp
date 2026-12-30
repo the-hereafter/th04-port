@@ -60,16 +60,12 @@ static void th05_simplify_atlas(intptr_t,intptr_t,int){}
 #endif
 namespace th5w {
 bool CPC98Font::s_bFontLoaded=false;GLuint CPC98Font::s_fontTex=0;
-bool CPC98Font::s_bCacheInited=false;int CPC98Font::s_curCacheWriteIdx=0;int CPC98Font::s_charIdxInCache[65536]{};int CPC98Font::s_cacheList[200]{};GLuint CPC98Font::s_displayListBase=0;GLuint CPC98Font::s_CommonCharTex=0;
 CPC98Font::CPC98Font(){}CPC98Font::~CPC98Font(){}
 namespace {struct TextEntry{C2DImage* image;std::list<std::string>::iterator age;};std::map<std::string,TextEntry> textCache;std::list<std::string> textAge;
 void Quad(GLuint texture,int width,int height,float x,float y,float sx,float sy,float tw,float th,float r,float g,float b,float alpha,float scale=1){
  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();gluOrtho2D(0,640,0,480);glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,texture);glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glColor4f(r,g,b,alpha);glBegin(GL_QUADS);glTexCoord2f(sx,sy);glVertex2f(x,y);glTexCoord2f(sx+tw,sy);glVertex2f(x+width*scale,y);glTexCoord2f(sx+tw,sy+th);glVertex2f(x+width*scale,y+height*scale);glTexCoord2f(sx,sy+th);glVertex2f(x,y+height*scale);glEnd();glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
 }
 }
-bool CPC98Font::CreateTextureForCommonChar(){return true;}
-void CPC98Font::DestroyTextureForCommonChar(){}
-GLuint CPC98Font::GetDisplayListForChar(int){return 0;}
 void CPC98Font::FinalizeCache(){for(auto& pair:textCache)pair.second.image->Destroy();textCache.clear();textAge.clear();}
 int CPC98Font::ConvertCharToTexXY(float* x,float* y,unsigned char* str){
  unsigned a=str[0],b=str[1];if(a<128){*x=8*a/2048.f;*y=2032/2048.f;return 1;}

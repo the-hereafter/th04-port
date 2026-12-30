@@ -7,7 +7,6 @@
 #include "../Game/HighScoreScreen/HighScoreScreen.h"
 #include "../gameLib/Graphic/PC98Font.h"
 #include "../gameLib/Graphic/Th5ExtFont.h"
-#include "../gameLib/CommonFunction/CommonFunctionSystem.h"
 #include "../third_party/imgui/imgui.h"
 #include <chrono>
 #include <memory>
@@ -25,14 +24,12 @@
 #endif
 namespace th5w {
 CGame* CGame::s_pCurGame=nullptr;
-CGame::CGame(){m_windowWidth=640;m_windowHeight=480;m_playArea={32,56,416,424};m_pCurScheme=nullptr;m_curSchemeID=0;m_fpsLimit=56;m_fps=0;m_fpsTimeIdx=0;m_thisFrameDuration=1.f/56;m_thisFrameLostTime=0;memset(m_fpsTimeArray,0,sizeof(m_fpsTimeArray));}
+CGame::CGame(){m_windowWidth=640;m_windowHeight=480;m_playArea={32,56,416,424};m_pCurScheme=nullptr;m_curSchemeID=0;m_fpsLimit=56;m_fps=0;}
 CGame::~CGame(){}
-void CGame::SetVSYNC(bool){}
 // Browser presentation owns FPS; simulation catch-up must not inflate it.
-void CGame::UpdateFPS(){}
 Cth5DatFile* CGame::FindResource(const char* name){for(auto* pack:{&m_modDat,&m_th5Dat1,&m_th5Dat2})if(pack->GetChildFileIndex(name)>=0)return pack;return nullptr;}
 void CGame::LoadModConfig(){int id=m_modDat.GetChildFileIndex("mod.ini");if(id<0)return;char line[1024];while(m_modDat.Childfgets(line,sizeof(line),id)){unsigned value;if(sscanf(line," TEXT_CODEPAGE = %u",&value)==1)GVar().m_textCodePage=value;if(sscanf(line," USE_SYSTEM_FONT = %u",&value)==1)GVar().m_bUseSystemFont=value!=0;}}
-bool CGame::Initialize(bool){
+bool CGame::Initialize(){
  m_globalVar.Initialize();
  if(!m_gameWindow.Create(false,640,480)){web::ReportError("OpenGL initialization failed");return false;}
  m_input.Initialize();
@@ -116,13 +113,12 @@ bool CGame::Initialize(bool){
  if(const char* path=std::getenv("TH04_PC98_FONT");path && *path && GVar().m_textCodePage==932)
   GVar().m_bUseSystemFont=!CPC98Font::LoadAnex86BMP(path,false);
 #endif
- QueryPerformanceFrequency(&m_performanceFreq);QueryPerformanceCounter(&m_lastFrameTime);srand(unsigned(time(nullptr)));return true;
+ srand(unsigned(time(nullptr)));return true;
 }
 void CGame::Run(){s_pCurGame=this;if(!Initialize())return;practice::Initialize(nullptr);CSchemeSwitcher::GetFirstScheme(&m_pCurScheme,&m_curSchemeID);}
 void CGame::OnDeactivate(){m_gameWindow.m_bActive=false;web::ClearKeys();CPMDPlayer::OnDeactivate();}
 void CGame::OnActivate(){m_gameWindow.m_bActive=true;CPMDPlayer::OnActivate();}
 void CGame::OnGameEnd(){delete m_pCurScheme;m_pCurScheme=nullptr;practice::Shutdown();if(!m_globalVar.m_bDebugSession){if(!m_globalVar.SaveConfig())web::ReportError("Failed to save th04_game.cfg");if(!m_globalVar.SaveHighScore())web::ReportError("Failed to save th04_score.dat");}CPC98Font::FinalizeCache();CPMDPlayer::Finalize();m_gameWindow.Destroy();}
-void CGame::OnPaintInactivate(){if(m_pCurScheme)m_pCurScheme->Draw();}
 }
 namespace {
 std::unique_ptr<th5w::CGame> game;bool failed=false;uint64_t ticks=0,renderVersion=0,presentVersion=0;double fpsStart=0;int freshFrames=0;int lastStep=0;

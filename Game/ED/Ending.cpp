@@ -6,7 +6,7 @@
 #include "../../gameLib/CommonFunction/CommonFunctionMusicSE.h"
 #include "../../gameLib/Graphic/PC98Font.h"
 #include "../../gameLib/Graphic/Th5ExtFont.h"
-#include "../../gameLib/PMDPlayer/PMDPlayer.h"
+#include "../../portable/Audio.hpp"
 #if defined(TH04_PORTABLE) || defined(__EMSCRIPTEN__)
 #include "../../portable/Graphics.hpp"
 #endif

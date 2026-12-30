@@ -161,11 +161,6 @@ void C2DImage::DrawWhiteMask(float drawX,float drawY,bool coordIsUpperLeft)
 	DrawColorMask(drawX,drawY,1.0f,1.0f,1.0f,coordIsUpperLeft);
 }
 
-void C2DImage::DrawRedPlaneMask(float drawX,float drawY,bool coordIsUpperLeft)
-{
-	DrawColorMask(drawX,drawY,1.0f,0.0f,0.0f,coordIsUpperLeft);
-}
-
 void C2DImage::DrawColorMask(float drawX,float drawY,float colorR,float colorG,float colorB,bool coordIsUpperLeft)
 {
 	if (m_texID==0)
@@ -270,31 +265,3 @@ void C2DImage::Destroy()
 }
 
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

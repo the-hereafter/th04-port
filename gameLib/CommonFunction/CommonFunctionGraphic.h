@@ -16,8 +16,6 @@ public:
 	static bool LoadCD2CDGFromDat(C2DImage** pRet,Cth5DatFile *pDatFile,char *cd2cdgFileName,int spriteIdx, unsigned char *inPalette);
 	static bool LoadCD2CDGAllSpriteFromDat(C2DImageArray *pOutImgArray,Cth5DatFile *pDatFile,
 										   char *cd2cdgFileName,unsigned char *inPalette);
-	static bool LoadBFTFromDat(C2DImage** pRet,unsigned char *outPalette,Cth5DatFile *pDatFile,
-							   char *bftFileName,int patternIdx,int transparentColorIdx);
 	static bool LoadBFTAllPatternFromDat(C2DImageArray *pOutImgArray,unsigned char *outPalette,
 										 Cth5DatFile *pDatFile,char *bftFileName,int transparentColorIdx,
 										 unsigned char *inPalette=NULL);

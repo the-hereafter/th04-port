@@ -45,7 +45,7 @@ bool COriginalEnd::Initialize(){
  return m_ready;
 }
 int COriginalEnd::Step(){
- CGame::s_pCurGame->m_fpsLimit=56;CGame::s_pCurGame->SetVSYNC(false);
+ CGame::s_pCurGame->m_fpsLimit=56;
  if(!m_ready)return 1;
  ++m_age;
  // ReC98 th04/hardware/input_w.cpp & input_s.asm: key_det excludes Shift (0x40) and Ctrl (0x80).

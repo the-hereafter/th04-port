@@ -195,13 +195,6 @@ int Cth5DatFile::NFile()
 	return (int)m_childFileContent.size();
 }
 
-string Cth5DatFile::GetChildFileName(int childFileIdx)
-{
-	if (childFileIdx>=NFile()||childFileIdx<0)
-		return "";
-	return m_childFileName[childFileIdx];
-}
-
 int Cth5DatFile::GetChildFileLength(int childFileIdx)
 {
 	if (childFileIdx>=NFile()||childFileIdx<0)
@@ -261,20 +254,6 @@ char* Cth5DatFile::Childfgets(char *str,int count,int childFileIdx)
 	return str;
 }
 
-int Cth5DatFile::Childfread(void *buffer,int size,int count,int childFileIdx)
-{
-	if (childFileIdx>=NFile()||childFileIdx<0||size==0||count==0||buffer==NULL)
-		return 0;
-	int nRead=(GetChildFileLength(childFileIdx)-Childftell(childFileIdx))/size;
-	if (nRead>count)
-		nRead=count;
-	if (nRead==0)
-		return 0;
-	memcpy(buffer,m_childFileContent[childFileIdx]+Childftell(childFileIdx),nRead*size);
-	m_childFilePointer[childFileIdx]+=nRead*size;
-	return nRead;
-}
-
 int Cth5DatFile::GetChildFileIndex(const char *childFileName)
 {
 	if (!childFileName || !childFileName[0])
@@ -330,21 +309,3 @@ unsigned char* Cth5DatFile::GetChildFileContentPointer(int childFileIdx)
 	return m_childFileContent[childFileIdx];
 }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
