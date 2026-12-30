@@ -46,8 +46,7 @@ bool CReplay::Reset()
 	m_playShotType=0;
 	m_bPracticeMode=false;
  m_turboMode=true;
- m_combatRevision=original::OriginalBombAndRage;
- m_practiceVersion=CurrentPracticeVersion;
+ m_olderRecording=false;
  m_practiceConfig=practice::Config();
 	memset(m_stageFlag,0,sizeof(m_stageFlag));
 	memset(m_nCurLife,0,sizeof(m_nCurLife));
@@ -89,6 +88,15 @@ bool CReplay::HasRecordedStage() const
 }
 
 namespace {
+// The RPY version is independent of configuration and quick-state versions.
+// Earlier files can imply different movement, bullet pool or stage carry rules.
+constexpr int OldStoryReplay = 1;
+constexpr int OldPracticeReplay = 2;
+constexpr int StoryReplay = 3;
+constexpr int PracticeReplay = 4;
+constexpr unsigned RankLayout = 4;
+constexpr unsigned CarryLayout = 3;
+
 InfoResult ReadReplayHeader(FILE* fp, int& version)
 {
 	char signature[4];
@@ -97,17 +105,19 @@ InfoResult ReadReplayHeader(FILE* fp, int& version)
 	    fread(&version, 4, 1, fp) != 1)
 		return InfoRes_InvalidReplay;
 	const auto& game = CGame::GVar();
-	if (version != game.m_gameVersion && version != game.m_gameVersion + 1)
+	if (version != OldStoryReplay && version != OldPracticeReplay &&
+	    version != StoryReplay && version != PracticeReplay)
 		return InfoRes_GameVersionMismatch;
 	if (fread(mod, 1, sizeof(mod), fp) != sizeof(mod)) return InfoRes_InvalidReplay;
 	return memcmp(mod, game.m_modMD5, sizeof(mod)) ? InfoRes_ModFileMisMatch : InfoRes_ValidReplay;
 }
 
-// Optional chunks follow the writer's order. Each kind may occur at most once.
-enum class Chunk { None, Combat, Speed, Touch, Shot, Carry };
+// Older containers may omit whole sections. Decode only the data present,
+// keeping reset defaults for missing fields. Never infer alternate physics.
+enum class Chunk { None, Rank, Speed, Touch, Shot, Carry };
 Chunk ChunkType(const char* tag)
 {
-	if (!memcmp(tag, "TSH5", 4)) return Chunk::Combat;
+	if (!memcmp(tag, "TSH5", 4)) return Chunk::Rank;
 	if (!memcmp(tag, "TSP5", 4)) return Chunk::Speed;
 	if (!memcmp(tag, "TCH5", 4)) return Chunk::Touch;
 	if (!memcmp(tag, "TST4", 4)) return Chunk::Shot;
@@ -129,31 +139,30 @@ bool TransferCarry(State& c, Transfer transfer)
 	       transfer(c.homingX) && transfer(c.homingY) && transfer(c.optionX) && transfer(c.optionY);
 }
 
-bool ReadChunks(FILE* fp, CReplay& replay)
+bool ReadChunks(FILE* fp, CReplay& replay, bool older)
 {
 	Chunk previous = Chunk::None;
 	for (;;)
 	{
 		const int first = fgetc(fp);
-		if (first == EOF) return true;
+		if (first == EOF) return !ferror(fp) && (older || previous >= Chunk::Shot);
 		char tag[4] = {char(first), 0, 0, 0};
 		unsigned int version;
 		if (fread(tag + 1, 1, 3, fp) != 3 || fread(&version, 4, 1, fp) != 1) return false;
 		const Chunk chunk = ChunkType(tag);
-		if (chunk <= previous || (chunk != Chunk::Combat && version != 1 && !(chunk == Chunk::Carry && (version == 2 || version == 3)))) return false;
+		const auto layout = chunk == Chunk::Rank ? RankLayout : chunk == Chunk::Carry ? CarryLayout : 1u;
+		if (chunk <= previous || version == 0 || version > layout) return false;
+		if (!older && version != layout) return false;
+		if (!older && previous == Chunk::None && chunk != Chunk::Rank) return false;
+		if (!older && chunk == Chunk::Carry && previous != Chunk::Shot) return false;
 		previous = chunk;
 		switch (chunk)
 		{
-		case Chunk::Combat:
-			if (version < original::OriginalPlayerShots || version > original::OriginalBombAndRage)
-				return false;
-			replay.m_combatRevision = version;
-			if (version >= original::OriginalMotion)
-			{
-				if (fread(replay.m_itemRankProgress, 1, 7, fp) != 7) return false;
-				for (auto progress : replay.m_itemRankProgress)
-					if (progress >= 32) return false;
-			}
+		case Chunk::Rank:
+			if (version < 3) break; // Early TSH5 carried only a layout number.
+			if (fread(replay.m_itemRankProgress, 1, 7, fp) != 7) return false;
+			for (auto progress : replay.m_itemRankProgress)
+				if (progress >= 32) return false;
 			break;
 		case Chunk::Speed:
 		{
@@ -194,7 +203,9 @@ bool ReadChunks(FILE* fp, CReplay& replay)
 				if (!TransferCarry(c, [fp](auto& field) {
 					return fread(&field, sizeof(field), 1, fp) == 1;
 				})) return false;
-				if (!c.ValidScore(version,replay.m_curScore[stage]) || c.valid > 1 || !c.ValidCounters() || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
+				if (version < 2 && (c.PendingScore() || c.misses || c.bombs)) return false;
+				if (version < 3 && (c.burstIndex || c.bombFrame)) return false;
+				if (!c.ValidScore(replay.m_curScore[stage]) || c.valid > 1 || !c.ValidCounters() || !std::isfinite(c.homingX) || !std::isfinite(c.homingY) ||
 				    !std::isfinite(c.optionX) || !std::isfinite(c.optionY))
 					return false;
 			}
@@ -233,7 +244,7 @@ bool CReplay::SaveFile(const char *fileName)
 {
  if(!fileName||!*fileName)return false;
  if(!CGame::GVar().CanSaveReplay() || !HasRecordedStage())return false;
- if(m_practiceConfig.mode&&(!m_bPracticeMode||!m_practiceConfig.ValidReplay(m_playDifficulty)))return false;
+ if(m_practiceConfig.mode&&(!m_bPracticeMode||!m_practiceConfig.Valid(m_playDifficulty)))return false;
 	const auto target = std::filesystem::u8path(fileName);
 	auto tmpPath = target;
 	tmpPath += ".tmp";
@@ -244,7 +255,7 @@ bool CReplay::SaveFile(const char *fileName)
 		return false;
 
 	FAIL_CLOSE_RETURN(fwrite("RPY ",1,4,fp)!=4)
-	const int replayVersion=CGame::GVar().m_gameVersion+(m_practiceConfig.mode?1:0);
+	const int replayVersion=m_practiceConfig.mode ? PracticeReplay : StoryReplay;
 	FAIL_CLOSE_RETURN(fwrite(&replayVersion,4,1,fp)!=1)
 	FAIL_CLOSE_RETURN(fwrite(CGame::GVar().m_modMD5,1,16,fp)!=16)
 
@@ -279,28 +290,17 @@ bool CReplay::SaveFile(const char *fileName)
 			FAIL_CLOSE_RETURN(fwrite(m_keyState[i].data(),2,nkey,fp)!=nkey)
 		}
  if(m_practiceConfig.mode){
-  // Only the corrected stage 6 start needs v7. Do not reinterpret older recordings.
-  const auto& p=m_practiceConfig;
-  const bool wave=p.warp==1&&practice::StageMidpoint(p.stage).wave;
-  const unsigned int required=!wave ? KurumiIntroVersion : p.stage==5 ? RedFairyVersion : MidpointWaveVersion;
-  const unsigned int version=(std::min)(m_practiceVersion,required);
+  const unsigned int version=PracticeLayout;
   const unsigned int size=sizeof(practice::Config);
   FAIL_CLOSE_RETURN(fwrite("TPC5",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
   FAIL_CLOSE_RETURN(fwrite(&size,4,1,fp)!=1)
   FAIL_CLOSE_RETURN(fwrite(&m_practiceConfig,1,size,fp)!=size)
  }
- // Record the combat rules so replay playback and seeking
- // reproduce the simulation used when the run was recorded.
- if(m_combatRevision!=original::LegacyCombat){
-  const unsigned int version=m_combatRevision;
-  FAIL_CLOSE_RETURN(fwrite("TSH5",1,4,fp)!=4)
-  FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
-  if(version>=original::OriginalMotion){
-   FAIL_CLOSE_RETURN(fwrite(m_itemRankProgress,1,7,fp)!=7)
-  }
- }
- // Legacy Turbo files remain byte-compatible; Slow stores its run timing.
+ FAIL_CLOSE_RETURN(fwrite("TSH5",1,4,fp)!=4)
+ FAIL_CLOSE_RETURN(fwrite(&RankLayout,4,1,fp)!=1)
+ FAIL_CLOSE_RETURN(fwrite(m_itemRankProgress,1,7,fp)!=7)
+ // Turbo is the default. Slow records its timing explicitly.
  if(!m_turboMode){const unsigned int version=1,mode=0;
   FAIL_CLOSE_RETURN(fwrite("TSP5",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
@@ -323,9 +323,7 @@ bool CReplay::SaveFile(const char *fileName)
  bool hasCarry=false;
  for(int i=0;i<7;i++) if(m_stageCarry[i].valid) hasCarry=true;
  if(hasCarry){
-  unsigned int version=1;
-  for (const auto& carry:m_stageCarry) if (carry.NeedsV2()) version=2;
-  for (const auto& carry:m_stageCarry) if (carry.NeedsV3()) version=3;
+  const unsigned int version=CarryLayout;
   FAIL_CLOSE_RETURN(fwrite("TCR4",1,4,fp)!=4)
   FAIL_CLOSE_RETURN(fwrite(&version,4,1,fp)!=1)
   for(int i=0;i<7;i++){
@@ -364,8 +362,7 @@ InfoResult CReplay::ReadFile(const char* fileName)
  for(int stage=0;stage<7;stage++){m_keyState[stage].clear();m_touchMotion[stage].clear();m_stageCarry[stage]=StageCarryState();}
  m_playShotType=0;
  m_turboMode=true;
- m_combatRevision=original::LegacyCombat;
- m_practiceVersion=3;
+ m_olderRecording=false;
  memset(m_itemRankProgress,0,sizeof(m_itemRankProgress));
  m_practiceConfig=practice::Config();
 #define FAIL_CLOSE_RETURN(x) if (x) return InfoRes_InvalidReplay;
@@ -376,6 +373,7 @@ InfoResult CReplay::ReadFile(const char* fileName)
 	int replayVersion;
 	const auto header = ReadReplayHeader(fp, replayVersion);
 	if (header != InfoRes_ValidReplay) return header;
+	m_olderRecording = replayVersion == OldStoryReplay || replayVersion == OldPracticeReplay;
 
 	FAIL_CLOSE_RETURN(fread(&m_playerName,1,8,fp)!=8)
 	FAIL_CLOSE_RETURN(fread(&m_saveTime,4,1,fp)!=1)
@@ -410,7 +408,7 @@ InfoResult CReplay::ReadFile(const char* fileName)
 			anyStage=true;
 			int nkey;
 			FAIL_CLOSE_RETURN(fread(&nkey,4,1,fp)!=1)
-			FAIL_CLOSE_RETURN(nkey<0||nkey>10000000)
+			FAIL_CLOSE_RETURN(nkey<=0||nkey>10000000)
             const long dataStart=ftell(fp);fseek(fp,0,SEEK_END);const long bytesLeft=ftell(fp)-dataStart;fseek(fp,dataStart,SEEK_SET);
             FAIL_CLOSE_RETURN(nkey>bytesLeft/2)
 			m_keyState[i].resize(nkey);
@@ -418,19 +416,31 @@ InfoResult CReplay::ReadFile(const char* fileName)
 		}
 	}
 	FAIL_CLOSE_RETURN(!anyStage)
- if(replayVersion!=CGame::GVar().m_gameVersion){
+ if(replayVersion==PracticeReplay || replayVersion==OldPracticeReplay){
   char sig[4];unsigned int version=0,size=0;
   FAIL_CLOSE_RETURN(fread(sig,1,4,fp)!=4||memcmp(sig,"TPC5",4)!=0)
-  FAIL_CLOSE_RETURN(fread(&version,4,1,fp)!=1||(version<1||version>CurrentPracticeVersion))
-  FAIL_CLOSE_RETURN(fread(&size,4,1,fp)!=1||size!=(version==1?14*4:version==2?18*4:sizeof(practice::Config)))
+  FAIL_CLOSE_RETURN(fread(&version,4,1,fp)!=1 || !version)
+  // The two oldest practice layouts are prefixes of today's Config.
+  FAIL_CLOSE_RETURN(m_olderRecording ? version>7 : version!=PracticeLayout)
+  const auto expected = version==1 ? 14*4 : version==2 ? 18*4 : sizeof(practice::Config);
+  FAIL_CLOSE_RETURN(fread(&size,4,1,fp)!=1 || size!=expected)
   FAIL_CLOSE_RETURN(fread(&m_practiceConfig,1,size,fp)!=size)
-  if(version>=4)m_practiceVersion=version;
-  FAIL_CLOSE_RETURN(m_playDifficulty<0||m_playDifficulty>4||m_playChara<0||m_playChara>3)
-  FAIL_CLOSE_RETURN(!m_bPracticeMode||m_practiceConfig.mode!=1||!m_practiceConfig.ValidReplay(m_playDifficulty))
+  if (m_olderRecording && m_practiceConfig.lockRank==1) {
+   auto& rank=m_practiceConfig.rank;
+   FAIL_CLOSE_RETURN(rank<0 || rank>64)
+   rank=std::clamp(rank,practice::Config::RankMin(m_playDifficulty),practice::Config::RankMax(m_playDifficulty));
+  }
+  FAIL_CLOSE_RETURN(!m_bPracticeMode||m_practiceConfig.mode!=1||!m_practiceConfig.Valid(m_playDifficulty))
   for(int stage=0;stage<7;stage++)FAIL_CLOSE_RETURN((m_stageFlag[stage]!=0)!=(stage==m_practiceConfig.stage))
   FAIL_CLOSE_RETURN((m_practiceConfig.stage==6)!=(m_playDifficulty==4))
  }
-	if (!ReadChunks(fp, *this)) return InfoRes_InvalidReplay;
+	if (!ReadChunks(fp, *this, m_olderRecording)) return InfoRes_InvalidReplay;
+ bool started = false;
+ for (int stage = 0; stage < 7; ++stage) {
+  if (!HasStage(stage)) continue;
+  if (!m_olderRecording && started && !m_stageCarry[stage].valid) return InfoRes_InvalidReplay;
+  started = true;
+ }
 	return InfoRes_ValidReplay;
 #undef FAIL_CLOSE_RETURN
 }
@@ -520,21 +530,3 @@ bool CReplay::PutNextdata(unsigned short data)
 }
 
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

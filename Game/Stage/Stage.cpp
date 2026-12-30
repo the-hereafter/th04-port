@@ -133,8 +133,7 @@ void CStage::DownloadVarFromGlobal()
 	//otherwise, replays may work incorrectly!
 	auto& g = CGame::GVar();
 	const int stage = g.m_playStage;
-	// Live runs and replays use the same snapshot. A legacy replay only
-	// inherits the shot counter, and retains the old per-stage RNG seed.
+	// Live runs and replays use the same stage-start snapshot.
 	auto& carry = g.m_replay.m_stageCarry[stage];
 	if (!g.m_bReplayMode) {
 		carry = g.m_pendingStage == stage ? g.m_pendingCarry : CReplay::StageCarryState{};
@@ -149,9 +148,7 @@ void CStage::DownloadVarFromGlobal()
 	} else {
 		original::ResetStageRng(g.m_randomSeed[stage]);
 	}
-	//printf("------------------\n");
-	//printf("%d\n",CGame::GVar().m_randomSeed[CGame::GVar().m_playStage]);
-	//printf("------------------\n");
+
 	m_nCurLife=CGame::GVar().m_nCurLife;
 	m_nCurBomb=CGame::GVar().m_nCurBomb;
 	m_powerOverflowLevel=CGame::GVar().m_powerOverflowLevel;
@@ -315,9 +312,6 @@ void CStage::Initialize()
 		m_homingEnemyX = carry.homingX;
 		m_homingEnemyY = carry.homingY;
 		m_hiscorePopupShown = (carry.flags & 4) != 0;
-	} else if (g.m_bReplayMode && g.m_pendingStage == g.m_playStage) {
-		m_pCharaBullet->m_originalHitCounter = static_cast<unsigned char>(g.m_pendingCarry.shotHitCounter);
-		m_pCharaBullet->m_tailUsed = g.m_pendingCarry.ShotTailUsed();
 	}
 	m_pEnemyBullet = new CEnemyBullet(this);
 	if (g.m_pendingStage == g.m_playStage) m_pEnemyBullet->SetSpecialTurnsMax(g.m_pendingBulletSpecial);
@@ -758,12 +752,6 @@ void CStage::PrepareNextStage()
 	if (game.m_bReplayMode) {
 		if (!game.m_replay.HasStage(next)) return;
 		game.m_pendingStage = next;
-		if (!game.m_replay.m_stageCarry[next].valid) {
-			// Pre-TCR4: the counter controls spark creation and randring consumption.
-			c = {};
-			c.shotHitCounter = m_pCharaBullet->m_originalHitCounter;
-			c.SetShotTailUsed(m_pCharaBullet->m_tailUsed);
-		}
 		return;
 	}
 

@@ -83,6 +83,8 @@ The game reconstructs progress from the stage's starting conditions and recorded
 
 ### Record and play back
 
+Older `.rpy` files play using the current game rules and may desync. If that happens, use the version that recorded them.
+
 Press `Esc` during a story run to resume, restart, save a replay and quit, or quit without saving. Open **Replay** from the title screen or press `R`. Use left/right to switch columns and up/down to pick a recording. Confirm with `Z` or `Enter`, then choose a recorded stage.
 
 **Continuing or enabling a live assist disables replay saving and export for the rest of the run.** Turn off assists and start a new run to record again. Viewing the detailed stats or opening the assist panel alone does not affect recording. Story replays reset Dream at each stage, like live play. Practice replays retain their preset.

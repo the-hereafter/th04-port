@@ -223,30 +223,18 @@ int CEnemyBullet::GetNRecordNeeded(ENEMY_SHOOT_INFO *shootInfo)
 	return 0;
 }
 
-int CEnemyBullet::FindFreeRecord(int *retIdxArray,int startIdx,int nIdx,int nNeeded,bool originalPool)
+int CEnemyBullet::FindFreeRecord(int *retIdxArray,int startIdx,int nIdx,int nNeeded)
 {
-	int nFound=0;
- if(originalPool){
-  for(int i=startIdx+nIdx-1;i>=startIdx;i--)if(!m_bullets[i].flag){retIdxArray[nFound++]=i;if(nFound==nNeeded)return nNeeded;}
-  retIdxArray[nFound]=-1;return nFound;
- }
-	for (int i=startIdx;i<startIdx+nIdx;i++)
-		if (m_bullets[i].flag==0)
-		{
-			retIdxArray[nFound++]=i;
-			if (nFound==nNeeded)
-				return nNeeded;
-		}
-
-	retIdxArray[nFound]=-1;
-
-	return nFound;
+ // TH04 allocates from the end of each pool. This order also determines collisions.
+ int found = 0;
+ for (int i = startIdx+nIdx-1; i >= startIdx && found < nNeeded; --i)
+  if (!m_bullets[i].flag) retIdxArray[found++] = i;
+ return found;
 }
 
-void CEnemyBullet::FillRecordSpeedAndAngle(int *freeRecIdx,ENEMY_SHOOT_INFO *shootInfo,bool originalPattern)
+void CEnemyBullet::FillRecordSpeedAndAngle(int *freeRecIdx,ENEMY_SHOOT_INFO *shootInfo)
 {
-	float angleToChara=m_pStage->m_pChara->AngleToChara(shootInfo->shootOrigX,shootInfo->shootOrigY,originalPattern);
- if(originalPattern){
+	float angleToChara=m_pStage->m_pChara->AngleToChara(shootInfo->shootOrigX,shootInfo->shootOrigY);
   const int type=shootInfo->shootType<=EST17_FORCESINGLE_RANDOM?shootInfo->shootType:EST14_DEFAULT_SINGLE;int way=1,stack=1;
   if((type>=2&&type<=5)||(type>=8&&type<=13)||type==EST16_RANDOM_CONSTRAINED_AIMED)way=shootInfo->nWay?shootInfo->nWay:1;
   if(type>=6&&type<=11)stack=shootInfo->nMulti?shootInfo->nMulti:1;
@@ -267,100 +255,6 @@ void CEnemyBullet::FillRecordSpeedAndAngle(int *freeRecIdx,ENEMY_SHOOT_INFO *sho
    auto& b=m_bullets[freeRecIdx[i]];b.curAngle=float((angle+int(shootInfo->shootAngle))&255);b.curSpeed=float(speed);
    if((type==6||type==7)&&int(shootInfo->bulletSpeed)>=160){for(int j=i+1;j<way*stack&&freeRecIdx[j]>=0;j++){m_bullets[freeRecIdx[j]].flag=0;}freeRecIdx[i+1]=-1;return;}
   }
-  return;
- }
-
-	bool bRandSpeed=false;
-
-	float baseAngle=0.0f;
-	float deltaAngle=0.0f;
-	int nWay=1;
-	int nMulti=1;
-
-	switch(shootInfo->shootType)
-	{
-	case EST01_SINGLE_TO_CHARA:
-	case EST15_DEFAULT_SINGLE_TO_CHARA:
-		baseAngle=angleToChara;
-	case EST00_SINGLE:
-	case EST14_DEFAULT_SINGLE:
-		break;
-	case EST03_NWAY_TO_CHARA:
-		baseAngle=angleToChara;
-	case EST02_NWAY:
-		baseAngle-=(shootInfo->nWay-1)/2.0f*shootInfo->nWayUnitAngle;
-		deltaAngle=shootInfo->nWayUnitAngle;
-		nWay=shootInfo->nWay;
-		break;
-	case EST05_NWAY_ALLAROUND_TO_CHARA:
-		baseAngle=angleToChara;
-	case EST04_NWAY_ALLAROUND:
-		deltaAngle=256.0f/shootInfo->nWay;
-		nWay=shootInfo->nWay;
-		break;
-	case EST07_MULTI_TO_CHARA:
-		baseAngle=angleToChara;
-	case EST06_MULTI:
-		nMulti=shootInfo->nMulti;
-		break;
-	case EST09_NWAY_MULTI_TO_CHARA:
-		baseAngle=angleToChara;
-	case EST08_NWAY_MULTI:
-		baseAngle-=(shootInfo->nWay-1)/2.0f*shootInfo->nWayUnitAngle;
-		deltaAngle=shootInfo->nWayUnitAngle;
-		nWay=shootInfo->nWay;
-		nMulti=shootInfo->nMulti;
-		break;
-	case EST11_NWAY_ALLAROUND_MULTI_TO_CHARA:
-		baseAngle=angleToChara;
-	case EST10_NWAY_ALLAROUND_MULTI:
-		deltaAngle=256.0f/shootInfo->nWay;
-		nWay=shootInfo->nWay;
-		nMulti=shootInfo->nMulti;
-		break;
-	case EST13_RANDOM_BASE_SPEED_32:
-		bRandSpeed=true;
-	case EST12_RANDOM:
-		for (int i=0;i<shootInfo->nWay;i++)
-		{
-			if (freeRecIdx[i]==-1)
-				return;
-			const int speedOffset=bRandSpeed?(original::Random()&31):0;
-			m_bullets[freeRecIdx[i]].curAngle=float(original::Random()&255);
-			m_bullets[freeRecIdx[i]].curSpeed=shootInfo->bulletSpeed+speedOffset;
-		}
-		return;
-	}
-
-	baseAngle+=shootInfo->shootAngle;
-	int curIdx=0;
-	// Finish each speed layer before allocating the next one.
-	for (int j=0;j<nMulti;j++)
-		for (int i=0;i<nWay;i++)
-		{
-			if (freeRecIdx[curIdx]==-1)
-				return;
-			m_bullets[freeRecIdx[curIdx]].curAngle=baseAngle+deltaAngle*i;
-			// Unstacked shots do not define deltaSpeed; even NaN * 0 is NaN.
-			m_bullets[freeRecIdx[curIdx]].curSpeed=shootInfo->bulletSpeed;
-			if (j!=0)
-				m_bullets[freeRecIdx[curIdx]].curSpeed+=shootInfo->deltaSpeed*j;
-			curIdx++;
-		}
-}
-
-unsigned char CEnemyBullet::AdjustBulletImageBasedOnAngle(unsigned char curImgIdx, float angle)
-{
-	// TH04 MIKO16.BFT: 52..62 are non-directional; 76..91 blue directional, 92..107 yellow directional.
-	unsigned char baseIdx;
-	if (curImgIdx >= 76 && curImgIdx < 92)
-		baseIdx = 76;
-	else if (curImgIdx >= 92 && curImgIdx < 108)
-		baseIdx = 92;
-	else
-		return curImgIdx;
-	int discreteAngle = ((((int)(angle + 3.0f)) % 128) + 128) % 128;
-	return (unsigned char)(baseIdx + discreteAngle / 8);
 }
 
 unsigned char CEnemyBullet::TemplateAngle() const
@@ -402,7 +296,7 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 	    shootInfo->bulletMoveType!=EBMT04_SLOW_DOWN_AND_TURN &&
 	    shootInfo->bulletMoveType!=EBMT10_STRAIGHT &&
 	    shootInfo->bulletMoveType!=0xff); // TH04 MAIN:14275, BSM_NONE leaves the shared byte intact.
-	if (setsSpecialParam && original::BossGeometryEnabled())
+	if (setsSpecialParam)
 		m_globalSpecialTurnsMax=shootInfo->specialMoveVar;
 	if (m_noEnemyBullet!=0)
 		return;
@@ -439,7 +333,6 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		m_pStage->m_pChara->m_bMiss=true;
 		return;
 	}
-	const bool originalPattern=shootInfo->fromStageScript||original::BossGeometryEnabled();
 	if (bAdjustSpeed)
 		shootInfo->bulletSpeed=m_pStage->AdjustSpeedBasedOnPlayerPerformance(shootInfo->bulletSpeed);
 
@@ -468,30 +361,9 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 				speedFadeIn=0;
 
 	int nRecordNeeded=GetNRecordNeeded(shootInfo);
-	if (nRecordNeeded==0)
-	{
-		if (!originalPattern)
-		{
-			shootInfo->bulletSpeed=bulletSpeedBackup;
-			return;
-		}
-		nRecordNeeded=1;
-	}
-	if (!originalPattern &&
-	    (shootInfo->shootType==EST06_MULTI || shootInfo->shootType==EST07_MULTI_TO_CHARA))
-	{
-		// The first shot at or above 10 pixels/frame ends a plain stack.
-		for (int i=0;i<nRecordNeeded-1;i++)
-		{
-			if (shootInfo->bulletSpeed+i*shootInfo->deltaSpeed>=160)
-			{
-				nRecordNeeded=i+1;
-				break;
-			}
-		}
-	}
-	int freeRecIdx[ENEMY_BULLET_N_RECORD];
-	const int found=FindFreeRecord(freeRecIdx,startRec,nRec,nRecordNeeded,originalPattern);
+	if (nRecordNeeded==0) nRecordNeeded=1;
+	int freeRecIdx[ENEMY_BULLET_N_RECORD + 1]; // Includes the end marker.
+	const int found=FindFreeRecord(freeRecIdx,startRec,nRec,nRecordNeeded);
 	freeRecIdx[found]=-1;
 
 	for (int i=0;i<nRecordNeeded;i++)
@@ -501,8 +373,8 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		web::graphics::Forget(&m_bullets[freeRecIdx[i]]);
 		m_bullets[freeRecIdx[i]].flag=1;
 		m_bullets[freeRecIdx[i]].bornStageAndGrazeFlag=bornStage;
-		m_bullets[freeRecIdx[i]].curX=originalPattern?float(int(shootInfo->shootOrigX)):shootInfo->shootOrigX;
-		m_bullets[freeRecIdx[i]].curY=originalPattern?float(int(shootInfo->shootOrigY)):shootInfo->shootOrigY;
+		m_bullets[freeRecIdx[i]].curX=float(int(shootInfo->shootOrigX));
+		m_bullets[freeRecIdx[i]].curY=float(int(shootInfo->shootOrigY));
 		m_bullets[freeRecIdx[i]].lastX=m_bullets[freeRecIdx[i]].curX;
 		m_bullets[freeRecIdx[i]].lastY=m_bullets[freeRecIdx[i]].curY;
 		if (bSpecialBullet)
@@ -514,7 +386,6 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 			m_bullets[freeRecIdx[i]].accumulator=0;
 			m_bullets[freeRecIdx[i]].delta=shootInfo->specialBulletDelta;
 			m_bullets[freeRecIdx[i]].specialMoveType=shootInfo->bulletMoveType;
-			m_bullets[freeRecIdx[i]].specialMoveVar=shootInfo->specialMoveVar;
 		}
 		else
 		{
@@ -524,14 +395,10 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		}
 		m_bullets[freeRecIdx[i]].age=0;
 		m_bullets[freeRecIdx[i]].bulletType=shootInfo->shootType;
-		m_bullets[freeRecIdx[i]].fixedPoint=originalPattern;
 	}
 
-	if (setsSpecialParam && !original::BossGeometryEnabled())
-		m_globalSpecialTurnsMax=shootInfo->specialMoveVar;
-
 	//calculate speed and angle of all bullets that are shot
-	FillRecordSpeedAndAngle(freeRecIdx,shootInfo,originalPattern);
+	FillRecordSpeedAndAngle(freeRecIdx,shootInfo);
 
 	//update velX,velY and image based on speed and angle
 	for (int i=0;i<nRecordNeeded;i++)
@@ -542,8 +409,7 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		// TH04 add.cpp:489-505. Layer/random offsets belong to the initial
 		// velocity only. Special motion starts from the template speed.
 		if (shootInfo->shootType==EST13_RANDOM_BASE_SPEED_32 ||
-		    (originalPattern && (shootInfo->shootType==EST06_MULTI ||
-		                         shootInfo->shootType==EST07_MULTI_TO_CHARA)))
+		    shootInfo->shootType==EST06_MULTI || shootInfo->shootType==EST07_MULTI_TO_CHARA)
 		{
 			m_bullets[freeRecIdx[i]].origSpeed=shootInfo->bulletSpeed;
 			m_bullets[freeRecIdx[i]].curSpeed=shootInfo->bulletSpeed;
@@ -556,9 +422,7 @@ void CEnemyBullet::Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet,bool bA
 		m_bullets[freeRecIdx[i]].imgIdx=startRec==0 ? shootInfo->pelletPatnum : shootInfo->bulletImg;
 		// TH04 add.cpp:496-500 adds the orientation to the supplied base.
 		auto& b=m_bullets[freeRecIdx[i]];
-		if (originalPattern) {
-			if (b.imgIdx>=76) b.imgIdx+=((int(b.curAngle)+3)&127)/8;
-		} else b.imgIdx=AdjustBulletImageBasedOnAngle(b.imgIdx,b.curAngle);
+		if (b.imgIdx>=76) b.imgIdx+=((int(b.curAngle)+3)&127)/8;
 	}
 
 	shootInfo->bulletSpeed=bulletSpeedBackup;
@@ -568,7 +432,6 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 {
 	ENEMY_BULLET &pBul=m_bullets[recordIdx];
 	// bullet/update.cpp:48-54: bullet_update_patnum is empty in GAME=4.
-	const bool nativeMotion=original::BossGeometryEnabled();
 
 	bool bTurnToChara=false;
 	bool bBounceXLow=false,bBounceYLow=false,bBounceXHigh=false,bBounceYHigh=false;
@@ -581,10 +444,9 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 		{
 			pBul.accumulator++;
 			if (bTurnToChara)
-				pBul.curAngle=m_pStage->m_pChara->AngleToChara(pBul.curX,pBul.curY,nativeMotion);
+				pBul.curAngle=m_pStage->m_pChara->AngleToChara(pBul.curX,pBul.curY);
 			else
 				pBul.curAngle+=pBul.delta;
-			if (!nativeMotion) pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 			pBul.curSpeed=pBul.origSpeed;
 			if (pBul.accumulator>=m_globalSpecialTurnsMax)
 				pBul.dieStageAndMoveType=2;
@@ -599,9 +461,8 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 	case EBMT03_SPEED_UP:
 		// ReC98 th04/main/bullet/update[bss].asm:2-3, update.cpp:141:
 		// speed_delta shares storage with global turns_max (m_globalSpecialTurnsMax).
-		if(nativeMotion){
-   UpdateVelXYFromSpeedAngle(recordIdx);pBul.curSpeed=float((int(pBul.curSpeed)+m_globalSpecialTurnsMax)&255);
-  }else{pBul.curSpeed+=m_globalSpecialTurnsMax;UpdateVelXYFromSpeedAngle(recordIdx);}
+		UpdateVelXYFromSpeedAngle(recordIdx);
+		pBul.curSpeed=float((int(pBul.curSpeed)+m_globalSpecialTurnsMax)&255);
 		return;
 	case EBMT04_SLOW_DOWN_AND_TURN:
 		if (pBul.curSpeed<=0)
@@ -610,21 +471,15 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 			pBul.curSpeed=pBul.origSpeed;
 			pBul.dieStageAndMoveType=2;
 			UpdateVelXYFromSpeedAngle(recordIdx);
-			if(!original::MotionEnabled())pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		}
 		else
 		{
 			UpdateVelXYFromSpeedAngle(recordIdx);
-			if(!original::MotionEnabled())pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 			pBul.curSpeed-=2;
 			if (pBul.curSpeed<0) pBul.curSpeed=0;
 			if (pBul.curSpeed<32)
 			{
-				float deltaAngle=pBul.delta-pBul.curAngle;
-				while(deltaAngle>128) deltaAngle-=256;
-				while(deltaAngle<-128) deltaAngle+=256;
-				if(nativeMotion)pBul.curAngle=float((int(pBul.curAngle)+int(int8_t(int(pBul.delta)-int(pBul.curAngle)))/4)&255);
-    else pBul.curAngle+=deltaAngle/4;
+				pBul.curAngle=float((int(pBul.curAngle)+int(int8_t(int(pBul.delta)-int(pBul.curAngle)))/4)&255);
 			}
 		}
 		return;
@@ -641,19 +496,10 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 		bBounceXLow=bBounceXHigh=bBounceYLow=true;
 	    break;
 	case EBMT09_SPEED_UP_VERTICAL:
-  if(nativeMotion){
-   if(m_pStage->m_curFrame&1)pBul.velY=float(int16_t(int(pBul.velY)+m_globalSpecialTurnsMax));
-   return;
-  }
-		if (m_pStage->m_curFrame%2==0)
-		{
-			pBul.velY+=pBul.specialMoveVar;
-			pBul.curAngle=(float)(atan2(pBul.velY,pBul.velX)/2.0/PI*256);
-			pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
-		}
-	    return;
-	case EBMT10_STRAIGHT:
-  if(nativeMotion){
+  if (m_pStage->m_curFrame & 1)
+   pBul.velY=float(int16_t(int(pBul.velY)+m_globalSpecialTurnsMax));
+  return;
+ case EBMT10_STRAIGHT: {
    // Native BSM_EXACT_LINEAR recomputes the point from total distance.
    // Repeatedly adding a quantized velocity follows a different trajectory.
    const int distance=int16_t(int(pBul.totalDistanceTravelled)+int(pBul.curSpeed));
@@ -666,7 +512,6 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 	if ((pBul.curX<=m_bounceXLow&&bBounceXLow==true)||(pBul.curX>=m_bounceXHigh&&bBounceXHigh==true))
 	{
 		pBul.curAngle=128.0f-pBul.curAngle;
-		if (!nativeMotion) pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		UpdateVelXYFromSpeedAngle(recordIdx);
 		pBul.accumulator++;
 		if (pBul.accumulator>=m_globalSpecialTurnsMax)
@@ -675,7 +520,6 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 	if ((pBul.curY<=m_bounceYLow&&bBounceYLow==true)||(pBul.curY>=m_bounceYHigh&&bBounceYHigh==true))
 	{
 		pBul.curAngle=-pBul.curAngle;
-		if (!nativeMotion) pBul.imgIdx=AdjustBulletImageBasedOnAngle(pBul.imgIdx,pBul.curAngle);
 		UpdateVelXYFromSpeedAngle(recordIdx);
 		pBul.accumulator++;
 		if (pBul.accumulator>=m_globalSpecialTurnsMax)
@@ -685,15 +529,13 @@ void CEnemyBullet::SpecialMove(int recordIdx)
 
 void CEnemyBullet::Step()
 {
- const bool nativeMotion=original::MotionEnabled();
 	m_pelletRenderCount=0;
 	int nAvailBullet=0;
 
 	if (m_noEnemyBullet==false)
 	{
-		for (int iteration=0;iteration<ENEMY_BULLET_N_RECORD;iteration++)
+		for (int i=ENEMY_BULLET_N_RECORD-1;i>=0;--i)
 		{
-   const int i=nativeMotion?ENEMY_BULLET_N_RECORD-1-iteration:iteration;
 			if (m_bullets[i].flag==0||m_bullets[i].flag==2)
 			{
 				m_bullets[i].flag=0;
@@ -732,7 +574,7 @@ void CEnemyBullet::Step()
 					m_pStage->AddScore(removeBulletScore);
 				}
 			}
-			if(nativeMotion)++m_bullets[i].age;
+			++m_bullets[i].age;
 			if (m_bullets[i].bornStageAndGrazeFlag==2)	//set grazed flag to false for bullets just ended born stage
 				m_bullets[i].bornStageAndGrazeFlag=0;
 			if (m_bullets[i].bornStageAndGrazeFlag>2)	//bullets still in born stage
@@ -758,8 +600,8 @@ void CEnemyBullet::Step()
 					{
 						m_bullets[i].lastX=m_bullets[i].curX;		//move forward with 1/3x speed
 						m_bullets[i].lastY=m_bullets[i].curY;
-						m_bullets[i].curX+=((m_bullets[i].fixedPoint||original::MotionEnabled())?float(int(m_bullets[i].velX)/3):m_bullets[i].velX/3);
-						m_bullets[i].curY+=((m_bullets[i].fixedPoint||original::MotionEnabled())?float(int(m_bullets[i].velY)/3):m_bullets[i].velY/3);
+						m_bullets[i].curX+=float(int(m_bullets[i].velX)/3);
+						m_bullets[i].curY+=float(int(m_bullets[i].velY)/3);
 						m_bullets[i].bornStageAndGrazeFlag++;
 					}
 				if (m_bullets[i].bornStageAndGrazeFlag>=20)			//born stage end, change to normal mode
@@ -777,7 +619,7 @@ void CEnemyBullet::Step()
 					{
 						m_bullets[i].accumulator--;
 						//speed transit from 72 to origSpeed linearly within 32 frames
-						m_bullets[i].curSpeed=m_bullets[i].origSpeed+((m_bullets[i].fixedPoint||original::MotionEnabled())?float((int(m_bullets[i].delta)*m_bullets[i].accumulator)/32):m_bullets[i].delta*m_bullets[i].accumulator/32.0f);
+						m_bullets[i].curSpeed=m_bullets[i].origSpeed+float((int(m_bullets[i].delta)*m_bullets[i].accumulator)/32);
 						if (m_bullets[i].accumulator==0)			//end of fade in frames
 						{
 							m_bullets[i].curSpeed=m_bullets[i].origSpeed;
@@ -800,7 +642,7 @@ void CEnemyBullet::Step()
 				// TH04 update.cpp:323-325 skips both hits and the normal pellet
 				// list, even on the tick that decrements clear_time to zero.
 				if (m_clearEnemyBulletTimeLeft!=0) continue;
-				if (!(nativeMotion&&m_pStage->m_pChara->m_invulnerableTimeLeft!=0))
+				if (m_pStage->m_pChara->m_invulnerableTimeLeft==0)
 				{
 					float charaX=m_pStage->m_pChara->GetCurX();
 					float charaY=m_pStage->m_pChara->GetCurY();
@@ -808,8 +650,8 @@ void CEnemyBullet::Step()
 					{
 						//the graze area inf PC98 ver is very strange: left 16, right 20, up/down 22
 						//we rotate it 90 degrees clockwise here: up 16, down 20, left/right 22
-						if (nativeMotion?(m_bullets[i].curX>=charaX-256&&m_bullets[i].curX<=charaX+320):(m_bullets[i].curX>=charaX-352&&m_bullets[i].curX<=charaX+352))
-							if (nativeMotion?(m_bullets[i].curY>=charaY-352&&m_bullets[i].curY<=charaY+352):(m_bullets[i].curY>=charaY-256&&m_bullets[i].curY<=charaY+320))
+						if (m_bullets[i].curX>=charaX-256&&m_bullets[i].curX<=charaX+320)
+							if (m_bullets[i].curY>=charaY-352&&m_bullets[i].curY<=charaY+352)
 							{
 								m_pStage->m_pSparkEffect->AddEffect(m_bullets[i].curX,m_bullets[i].curY,32,2,false);
 								m_bullets[i].bornStageAndGrazeFlag=1;
@@ -852,9 +694,8 @@ void CEnemyBullet::Step()
 		int nAvailBullet=0;
 		int bonusLimit[]={1000,1600,1600,1600,2000}; // TH04 per-rank bullet clear cap
 		int maxSingleBonus=bonusLimit[CGame::GVar().m_playDifficulty];
-		for (int iteration=0;iteration<ENEMY_BULLET_N_RECORD;iteration++)
+		for (int i=ENEMY_BULLET_N_RECORD-1;i>=0;--i)
 		{
-   const int i=nativeMotion?ENEMY_BULLET_N_RECORD-1-iteration:iteration;
 			if (m_bullets[i].flag==1)
 			{
 				m_bullets[i].velX=m_bullets[i].velY=0;

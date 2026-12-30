@@ -289,7 +289,7 @@ void CBossStage4::ReimuAttack()
 	case 2:
 		if (mode == 0) { // reimu_1ED15: sweeping yellow needle fan.
 			if (charge == 2) {
-				m_angle = int(player.AngleToChara(m_curX, m_curY, true));
+				m_angle = int(player.AngleToChara(m_curX, m_curY));
 				m_angleDelta = player.GetCurX() < Sp(192) ? -2 : 2;
 				m_preparedShot = Shot(x, y, YellowNeedle, 96, EST02_NWAY, m_angle, 6, NeedleSteps[m_rank]);
 				m_pStage->m_pEnemyBullet->TuneEnemyShootInfo(&m_preparedShot);
@@ -344,7 +344,7 @@ void CBossStage4::ReimuAttack()
 			end = 192;
 		} else if (phase == 6) { // reimu_1F04E
 			if (charge == 2) {
-				m_angle = int(player.AngleToChara(m_curX, m_curY, true));
+				m_angle = int(player.AngleToChara(m_curX, m_curY));
 				bullets.SetTemplateAngle(Byte(m_angle)); // MAIN:26956, two frames before firing.
 				m_preparedShot = Shot(x, y, Pellet, 54, EST13_RANDOM_BASE_SPEED_32, m_angle, 3);
 				// MAIN:26946-26959 only changes spawn_type. Tuning copies
@@ -735,7 +735,7 @@ void CBossStage4::MarisaAttack()
 	case 2: // marisa_17079: accelerating aimed pellets or stars.
 		if (f % 4 == 0) {
 			if (m_bitsAlive) {
-				m_angle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY, true));
+				m_angle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY));
 				m_preparedShot.bulletSpeed = m_speed;
 				m_preparedShot.shootAngle = m_angle;
 				FireBits(m_preparedShot, false);

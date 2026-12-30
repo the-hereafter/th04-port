@@ -18,21 +18,25 @@ def rows(path):
 
 
 def check_replay_chunks(exe, work, out, recording):
-    """Check the ordering and payload rules for optional chunks on a single-stage RPY."""
+    """Check the ordering and payload rules for rank, shot and optional chunks on a single-stage RPY."""
     count, = struct.unpack_from('<I', recording, 340)
     prefix = recording[:344 + count * 2]
     combat = struct.pack('<4sI7x', b'TSH5', 4)
     speed = struct.pack('<4sII', b'TSP5', 1, 1)
     shot = struct.pack('<4sII', b'TST4', 1, 0)
-    carry = struct.pack('<4sI280x', b'TCR4', 1)
+    carry = struct.pack('<4sI280x', b'TCR4', 3)
 
     def touch(*frames):
         samples = b''.join(struct.pack('<Iff', i, 0.5, -0.5) for i in frames)
         return struct.pack('<4sII', b'TCH5', 1, len(frames)) + samples + bytes(6 * 4)
 
-    valid = [b'', shot, speed + carry, combat + speed + touch(0, count - 1) + shot + carry]
-    invalid = [shot + shot, shot + speed, speed + combat, carry + touch(0),
-               touch(2, 2), touch(count), carry[:-1], b'UNK?' + struct.pack('<I', 1)]
+    valid = [combat + shot, combat + speed + shot, combat + touch(0) + shot,
+             combat + speed + touch(0, count - 1) + shot + carry]
+    invalid = [b'', shot, combat, combat + carry, combat + shot + shot,
+               combat + shot + speed, speed + combat + shot, combat * 2 + shot,
+               combat + touch(2, 2) + shot, combat + touch(count) + shot,
+               combat + shot + carry[:-1], combat + shot + b'UNK?' + struct.pack('<I', 1),
+               struct.pack('<4sI7x', b'TSH5', 3) + shot]
     replay = out / 'chunks.rpy'
     for expected, cases in [(0, valid), (1, invalid)]:
         for index, chunks in enumerate(cases):
@@ -41,7 +45,45 @@ def check_replay_chunks(exe, work, out, recording):
                                   '--smoke-frames', '8', '--mute'], cwd=work,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
             assert run.returncode == expected, (expected, index, run.returncode, run.stdout[-500:])
-    print('Optional replay chunks: legacy, touch, order, duplicates and truncation passed')
+    print('Replay rank, shot, touch, order, duplicates and truncation passed')
+
+
+def check_replay_versions(exe, work, out, recording, stage, practice_layout):
+    # A known old format can be played, but malformed or future files cannot.
+    practice = b'TPC5' in recording
+    assert struct.unpack_from('<I', recording, 4)[0] == (4 if practice else 3)
+    replay = out / 'layout.rpy'
+
+    def check(sample, expected):
+        replay.write_bytes(sample)
+        result = subprocess.run([exe, '--replay-file', replay, '--replay-stage', str(stage),
+                                 '--smoke-frames', '8', '--mute'], cwd=work,
+                                capture_output=True, timeout=30)
+        assert result.returncode == expected and replay.read_bytes() == sample, (
+            stage, sample[4], len(sample), result.returncode, expected)
+
+    sample = bytearray(recording)
+    struct.pack_into('<I', sample, 4, 99)
+    check(sample, 1)
+    struct.pack_into('<I', sample, 4, 2 if practice else 1)
+    check(sample, 0)
+    check(sample[:-1], 1)
+    check(sample + b'JUNK' + struct.pack('<I', 1), 1)
+    if practice:
+        offset = recording.index(b'TPC5') + 4
+        assert struct.unpack_from('<I', recording, offset)[0] == practice_layout
+        malformed = bytearray(recording)
+        struct.pack_into('<I', malformed, offset, practice_layout - 1)
+        check(malformed, 1)
+        for version, size in ((1, 56), (2, 72)):
+            prefix = sample[:offset] + struct.pack('<II', version, size)
+            check(prefix + sample[offset + 8:offset + 8 + size], 0)
+    else:
+        core = sample[:sample.index(b'TSH5')]
+        check(core, 0)
+        for version in (1, 2, 3, 4):
+            layout = core + b'TSH5' + struct.pack('<I', version)
+            check(layout + (bytes(7) if version >= 3 else b''), 0)
 
 
 def main():
@@ -97,23 +139,8 @@ def main():
         stage = int(launch[1])
         played = run(name + '_play', ['--replay-file', replay, '--replay-stage', stage], frames)
         assert recorded == played, (name, 'record/playback trace mismatch')
-        if name.startswith('practice'):
-            version_pos = data.index(b'TPC5') + 4
-            version, = struct.unpack_from('<I', data, version_pos)
-            if name in ('practice5', 'practice6'):
-                assert version == (6 if name == 'practice5' else 7), name
-                if name == 'practice6':
-                    gear = out / 'practice6_v6.rpy'
-                    gear.write_bytes(data[:version_pos] + struct.pack('<I', 6) + data[version_pos + 4:])
-                    previous = run('practice6_v6', ['--replay-file', gear, '--replay-stage', stage], 180)
-                    assert previous[1]['frame'] == 3700 and previous[1]['ring_p'] == 1
-                # The same menu selection in v5 always started at frame 0.
-                legacy = out / (name + '_v5.rpy')
-                legacy.write_bytes(data[:version_pos] + struct.pack('<I', 5) + data[version_pos + 4:])
-                prior = run(name + '_v5', ['--replay-file', legacy, '--replay-stage', stage], 180)
-                assert prior[1]['frame'] == 0, name
-            else:
-                assert version == 5, name
+        if name in ('live0', 'practice1', 'practice5', 'practice6'):
+            check_replay_versions(exe, work, out, data, stage, 7)
         # Reverse-filled 256-byte ring, item-cycle IRand, 96 spark-angle IRands.
         seed = struct.unpack_from('<I', data, 312 + stage * 4)[0]
         ring = bytearray(256)

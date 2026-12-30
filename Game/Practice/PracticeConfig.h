@@ -32,16 +32,6 @@ struct Config {
   Config copy=*this;copy.Clamp(difficulty);
   return mode==copy.mode&&stage==copy.stage&&warp==copy.warp&&frame==copy.frame&&lives==copy.lives&&bombs==copy.bombs&&score==copy.score&&power==copy.power&&graze==copy.graze&&points==copy.points&&totalPoints==copy.totalPoints&&dream==copy.dream&&rank==copy.rank&&lockRank==copy.lockRank&&section==copy.section&&rage==copy.rage&&trigger==copy.trigger&&startHP==copy.startHP&&dialogue==copy.dialogue;
  }
- // Older TPC5 recordings allowed locked Rank outside the native range.
- // Preserve their simulation values when reading or saving a replay only.
- bool ValidReplay(int difficulty) const {
-  Config copy=*this;
-  if(lockRank==1){
-   if(rank<0||rank>64)return false;
-   copy.rank=Bound(rank,RankMin(difficulty),RankMax(difficulty));
-  }
-  return copy.Valid(difficulty);
- }
 };
 static_assert(sizeof(Config)==19*4,"Practice replay field size");
 } }

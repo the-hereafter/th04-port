@@ -163,8 +163,12 @@ python -B $tools/check_parity_runtime.py --exe $exe --work $scratch
 All gameplay uses the native LCG/ring backend. `trace_rng_active` only indicates
 post-init state restoration. Normal live traces remain live, not demo rules.
 No golden-state resynchronization, teleporting, forced Continue, or forced
-invulnerability is applied. Older replay containers remain readable; corrected
-simulation rules are not a promise of historical buggy-engine equivalence.
+invulnerability is applied. New recordings use RPY header 3 (standard runs) or 4 (custom practice).
+Each file needs rank progress (TSH5 layout 4) and shot selection (TST4).
+Stage transitions require TCR4 layout 3. Custom practice uses TPC5 layout 7.
+Headers 1 and 2 play with current rules, so older recordings can desync.
+For exact playback use the original build. The offline capture tool can
+extract inputs from standard RPY headers 1 and 3. REC and JSONL use separate formats.
 
 
 ## Runtime regression checks

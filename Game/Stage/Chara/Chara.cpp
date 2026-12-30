@@ -52,7 +52,6 @@ void CChara::MoveChara(unsigned short keyState)
 		return;
 
 	char dirX=0,dirY=0;
-	if(original::MotionEnabled()){
   // ReC98 th04/hardware/inputvar.h:9-27, player/move.cpp:19-39, th04_main.asm:7414-7455:
   // Support both cardinal bits (0x000F) and numpad diagonal bits (0x0F00 = UL/UR/DL/DR);
   // reject invalid combos, retry once without previous valid input without updating last.
@@ -81,12 +80,6 @@ void CChara::MoveChara(unsigned short keyState)
    m_originalLastDirection=movement;
    if(!valid){dirX=0;dirY=0;}
   }
- }else{
-  if (CCommonFunctionInput::UpKey(keyState)) dirY=-1;
-  if (CCommonFunctionInput::DownKey(keyState)) dirY=1;
-  if (CCommonFunctionInput::LeftKey(keyState)) dirX=-1;
-  if (CCommonFunctionInput::RightKey(keyState)) dirX=1;
- }
 
 	float deltaX,deltaY;
 

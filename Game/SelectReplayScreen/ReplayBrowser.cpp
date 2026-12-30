@@ -34,6 +34,7 @@ void CSelectReplayScreen::ReadCatalog()
         if (entry.stages.empty()) continue;
 
         entry.time=replay.m_saveTime;
+        entry.olderRecording=replay.m_olderRecording;
         const std::time_t time=entry.time;
         char date[24];
         std::strftime(date,sizeof(date),"%Y/%m/%d %H:%M",std::localtime(&time));
@@ -161,6 +162,10 @@ void CSelectReplayScreen::DrawBrowser()
     const bool back=hit(520,400,88,34);
     print(568,407,label(u8"\u8fd4\u56de","Back"),back?cyan:active,true);
     if (click && back) { Back(); return; }
+
+    const auto& current=m_columns[m_column];
+    if (!current.entries.empty() && current.entries[current.cursor].olderRecording)
+        print(380,407,label(u8"\u65e7\u5f55\u50cf\uff0c\u53ef\u80fd\u5931\u6b65","Old replay may desync"),gold,true);
 
     if (m_segment<0) {
         const char* headers[]={label(u8"\u672c\u7bc7","Main Game"),"Extra",label(u8"\u7ec3\u4e60","Practice")};

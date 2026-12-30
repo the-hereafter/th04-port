@@ -30,6 +30,7 @@ protected:
 	struct Entry {
 		std::string path, name, date, style, difficulty;
 		unsigned int time;
+		bool olderRecording;
 		struct Segment { int stage, score; };
 		std::vector<Segment> stages;
 	};

@@ -107,7 +107,7 @@ bool Valid(const Header& h) {
         && unsigned(h.score)<=214748364 && unsigned(h.high)<=214748364
         && unsigned(h.totalPoints)<=1000000 && unsigned(h.continues)<=3 && h.credits<=3-unsigned(h.continues)
         && unsigned(h.overflow)<=42 && unsigned(c.sparkRingOffset)<96 && !(c.sparkRingOffset&15)
-        && c.ValidScore(3,h.score) && c.ValidCounters()
+        && c.ValidScore(h.score) && c.ValidCounters()
         && c.valid<=1 && pos(c.homingX) && pos(c.homingY) && pos(c.optionX) && pos(c.optionY)
         && h.inputs>0 && h.inputs<=MaxInputs && h.touches<=h.inputs && h.changes<=h.inputs
         && !(h.tools & ~(HadAssist|ToolBits)) && unsigned(h.displayed)<=214748364 && unsigned(h.frame+1u)<=MaxInputs+60000;
@@ -133,9 +133,6 @@ void RestoreReplayHeader(const Header& h,CReplay& r) {
     const int i=h.stage;
     r.m_playChara=h.character; r.m_playShotType=h.shot; r.m_playDifficulty=h.difficulty;
     r.m_bPracticeMode=h.practiceMode; r.m_turboMode=h.turbo; r.m_practiceConfig=h.setup;
-    // Snapshots replay their input prefix. QS1 used the old stage 6 gear start.
-    if(h.setup.mode && i==5 && h.setup.warp==1 && !memcmp(h.magic,"TH04QS1",8))
-        r.m_practiceVersion=CReplay::MidpointWaveVersion;
     r.m_nInitLife=h.initLives; r.m_nInitBomb=h.initBombs;
     r.m_stageFlag[i]=1; r.m_randSeed[i]=h.seed; r.m_stageCarry[i]=h.carry;
     r.m_nCurLife[i]=h.lives; r.m_nCurBomb[i]=h.bombs; r.m_curPower[i]=h.power;
@@ -218,7 +215,7 @@ bool QuickState::Save(CStage& s) {
     memcpy(h.mod,g.m_modMD5,16);
     h.stage=i; h.difficulty=r.m_playDifficulty; h.character=r.m_playChara; h.shot=r.m_playShotType;
     h.practiceMode=r.m_bPracticeMode; h.turbo=r.m_turboMode; h.setup=r.m_practiceConfig;
-    if(h.setup.mode && i==5 && h.setup.warp==1 && r.m_practiceVersion>=CReplay::RedFairyVersion)
+    if(h.setup.mode && i==5 && h.setup.warp==1 && !s.m_snapshotGearStart)
         memcpy(h.magic,"TH04QS2",8);
     h.initLives=r.m_nInitLife; h.initBombs=r.m_nInitBomb;
     h.seed=r.m_randSeed[i]; h.carry=r.m_stageCarry[i]; h.lives=r.m_nCurLife[i]; h.bombs=r.m_nCurBomb[i];
@@ -273,6 +270,7 @@ struct QuickState::RestoreSession {
         game.m_pCurScheme=next.get();
         game.m_curSchemeID=4;
         auto& s=*next;
+        s.m_snapshotGearStart=h.setup.mode && h.stage==5 && h.setup.warp==1 && !memcmp(h.magic,"TH04QS1",8);
         s.Initialize();
         if(s.m_bLogo) {
             s.m_bLogo=false;

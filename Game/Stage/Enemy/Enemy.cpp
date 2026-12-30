@@ -335,7 +335,7 @@ void CEnemy::StepEnemyScript(ENEMY *pEnemy)
 			return;
 		case 0x09: // aim + [angleOffset, speed] (3B)
 			pEnemy->curSpeed=ptr[2];
-			pEnemy->curAngle=m_pStage->m_pChara->AngleToChara(pEnemy->curX,pEnemy->curY,true)+*(char *)(ptr+1);
+			pEnemy->curAngle=m_pStage->m_pChara->AngleToChara(pEnemy->curX,pEnemy->curY)+*(char *)(ptr+1);
 			UpdateVelXYFromSpeedAngle(pEnemy);
 			ptr+=3;
 			break;

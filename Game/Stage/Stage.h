@@ -120,6 +120,9 @@ friend struct PracticeTests;
 	}
  bool m_practiceDialoguePending=false;
  bool m_kurumiIntro=false;
+#ifdef _WIN32
+ bool m_snapshotGearStart=false; // Only QS1 stage 6 snapshots start at the gear wave.
+#endif
  int m_practiceSeekDamage=0;
  int PracticeBossVariant(int stage) const;
  void ResumePracticeSection();
