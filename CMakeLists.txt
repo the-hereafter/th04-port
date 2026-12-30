@@ -39,42 +39,23 @@ if (NOT STAGE_RC EQUAL 0)
     message(FATAL_ERROR "prepare-source.mjs failed with exit code ${STAGE_RC}")
 endif()
 
-# Collect Game/, gameLib/, portable/ sources matching ports/th05/scripts/build-eagler.mjs
-file(GLOB_RECURSE ENGINE_SOURCES
-    "${STAGED_DIR}/Game/*.cpp"
-    "${STAGED_DIR}/gameLib/*.cpp"
-    "${STAGED_DIR}/portable/*.cpp"
+# Select files from the checkout, then compile their normalized copies.
+# Old staging directories can still contain sources deleted on this branch.
+file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Game/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/gameLib/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/portable/*.cpp"
 )
+list(TRANSFORM ENGINE_SOURCES PREPEND "${STAGED_DIR}/")
 
-set(EXCLUDED_REL
-    "Game/Game.cpp"
-    "gameLib/Window/GameWindow.cpp"
-    "gameLib/Graphic/GLContext.cpp"
-    "gameLib/Input/KeyInputDI.cpp"
-    "gameLib/PMDPlayer/PMDPlayer.cpp"
-    "gameLib/SE/SoundEffect.cpp"
-    "gameLib/Graphic/PC98Font.cpp"
-    "gameLib/CommonFunction/CommonFunctionSystem.cpp"
-)
-
-set(FILTERED_ENGINE_SOURCES)
-foreach(SRC ${ENGINE_SOURCES})
-    file(RELATIVE_PATH REL "${STAGED_DIR}" "${SRC}")
-    string(REPLACE "\\" "/" REL "${REL}")
-    list(FIND EXCLUDED_REL "${REL}" IDX)
-    if (IDX EQUAL -1)
-        list(APPEND FILTERED_ENGINE_SOURCES "${SRC}")
-    endif()
-endforeach()
-
-list(APPEND FILTERED_ENGINE_SOURCES
+list(APPEND ENGINE_SOURCES
     "${STAGED_DIR}/third_party/imgui/imgui.cpp"
     "${STAGED_DIR}/third_party/imgui/imgui_draw.cpp"
     "${STAGED_DIR}/third_party/imgui/imgui_tables.cpp"
     "${STAGED_DIR}/third_party/imgui/imgui_widgets.cpp"
 )
 
-add_library(th04_engine STATIC ${FILTERED_ENGINE_SOURCES})
+add_library(th04_engine STATIC ${ENGINE_SOURCES})
 option(TH04_DETAIL_AUDIT "Instrument desktop rendering for the offline retail audit" OFF)
 if(TH04_DETAIL_AUDIT)
     target_compile_definitions(th04_engine PRIVATE TH04_DETAIL_AUDIT=1)
