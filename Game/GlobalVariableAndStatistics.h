@@ -46,7 +46,6 @@ public:
 	unsigned char m_clearFlags[2][5]; // TH04 GENSOU.SCR bit 0=Shot A, bit 1=Shot B
 	bool ExtraUnlocked(int chara, int shot) const;
 	int PlayStyleIndex() const { return (m_playChara & 1) * 2 + (m_playShotType & 1); }
-	int DreamScoreUnit() const;
 
 	void LoadConfig();
 	void LoadProgramConfig();

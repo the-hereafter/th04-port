@@ -118,15 +118,6 @@ bool CGlobalVariableAndStatistics::ExtraUnlocked(int chara, int shot) const
 	return m_bExtraPlayable[c * 2 + (shot & 1)];
 }
 
-int CGlobalVariableAndStatistics::DreamScoreUnit() const
-{
-	static const int kDreamTable[8] = {0, 100, 200, 400, 600, 800, 1000, 1280};
-	int d = m_curDream;
-	if (d < 0) d = 0;
-	if (d > 7) d = 7;
-	return kDreamTable[d];
-}
-
 void CGlobalVariableAndStatistics::LoadConfig()
 {
 	m_nInitLife=3;
@@ -637,16 +628,3 @@ void CGlobalVariableAndStatistics::OnBeginGame()
 
 
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

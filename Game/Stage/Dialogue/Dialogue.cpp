@@ -39,23 +39,14 @@ void CDialogue::LoadScript(bool badEnding)
 	name[4]='0'+std::clamp(CGame::GVar().m_playStage,0,6);
 	auto& pack=CGame::s_pCurGame->m_th5Dat2;
 	const int index=pack.GetChildFileIndex(name);
-	m_pScript=m_scriptBegin=m_scriptEnd=nullptr;
+	m_pScript=m_scriptEnd=nullptr;
 	if (index<0) return;
 	const int length=pack.GetChildFileLength(index);
 	if (length<=0) return;
 	if (auto* data=pack.GetChildFileContentPointer(index)) {
-		m_pScript=m_scriptBegin=data;
+		m_pScript=data;
 		m_scriptEnd=data+length;
 	}
-}
-
-void CDialogue::SetDialogueScript(unsigned char* script)
-{
-	// Keep the legacy entry point, but never parse an unbounded binary TX2
-	// slice. A caller may seek only inside the current TH04 text member.
-	const auto address=reinterpret_cast<std::uintptr_t>(script);
-	if (script && address>=reinterpret_cast<std::uintptr_t>(m_scriptBegin) &&
-		address<reinterpret_cast<std::uintptr_t>(m_scriptEnd)) m_pScript=script;
 }
 
 int CDialogue::Peek() const { return m_pScript && m_pScript<m_scriptEnd ? *m_pScript : -1; }

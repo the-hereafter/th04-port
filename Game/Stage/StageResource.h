@@ -53,10 +53,6 @@ public:
 	CBBFile *m_pStageBB;
 	C2DImage *m_pImgLogo;
 
-	char m_translatedStageName[7][1000];
-	char m_translatedStageBGMName[7][1000];
-	char m_translatedStageBossBGMName[7][1000];
-	char m_stage4BossPart2BGMNames[2][1000];
 	char m_crossRow[1000];
 
 public:
@@ -85,7 +81,7 @@ public:
 
 public:
 	void Initialize();
-	void InitTranslation();
+	void InitCrossRow();
 	void AppendStagePatterns(const char* name);
 	void RefreshPatternColors();
 	const std::vector<unsigned char>& PatternIndices(unsigned char slot) const {
@@ -155,7 +151,6 @@ public:
 	void DrawStageObjectImageColorScaled(C2DImage *pImage,float gameCoordX,float gameCoordY,
 										 float colorR,float colorG,float colorB);
 	void DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
-	void DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY);
 	void DrawDialogueFace(C2DImage* image,int x,int y);
 	void DrawStageObjectImagePlaneOR(C2DImage *pImage,float gameCoordX,float gameCoordY,unsigned char planeOrMask,
 		const std::function<int(int,int)>& backdropIndex={});

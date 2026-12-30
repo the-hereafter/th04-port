@@ -11,11 +11,6 @@ class CBossStage4 : public CBoss
 	friend class CStage;
 	friend struct PracticeTests;
 
-	// Compatibility with StageBossHud.cpp's optional legacy two-boss HUD.
-	// These are never used by the duel or rendered as an actor.
-	const int m_2curHP = 0;
-	const float m_2curX = -16000, m_2curY = -16000;
-
 	struct Bit {
 		int hp = 0, pat = 0, angle = 0, spin = 0, radius = 0, outward = 0;
 		int killAge = -1;

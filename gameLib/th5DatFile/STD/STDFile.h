@@ -9,10 +9,6 @@ public:
 	unsigned char *m_content;
 	int m_contentLen;
 
-	char *m_stageName;
-	char *m_stageBGMName;
-	char *m_stageBossBGMName;
-
 	int m_nBGBlockIdx;
 	unsigned char *m_pBGBlockIdxArray;
 	int m_nBGScroolSpeed;

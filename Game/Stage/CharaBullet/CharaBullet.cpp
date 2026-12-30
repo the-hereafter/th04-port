@@ -123,19 +123,6 @@ void CCharaBullet::SetAngle(CHARA_BULLET& shot,int angle,int speed)
 	shot.velY=float(original::math::Y(angle,speed));
 }
 
-void CCharaBullet::AddBullet(float x,float y,unsigned char pattern,unsigned char type,
-	float vx,float vy,float angle,unsigned char damage)
-{
-	BeginVolley();
-	if (auto* shot=Allocate(x,y,pattern,damage)) {
-		shot->bulletType=type;
-		if (angle==ADD_CHARA_BULLET_IGNORE_MOVEANGLE) { shot->velX=vx; shot->velY=vy; }
-		else SetAngle(*shot,int(angle));
-	}
-}
-
-bool CCharaBullet::UsesOriginalShots() const { return true; }
-
 void CCharaBullet::ShootOriginal(int character,int level,int timer,float x,float y)
 {
 	if (timer!=18 && timer!=12 && timer!=6) return;

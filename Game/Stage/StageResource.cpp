@@ -5,7 +5,6 @@
 #include "../Game.h"
 #include "../Practice/Practice.h"
 #include "Stage.h"
-#include "TextOverlay/TextOverlay.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -117,21 +116,9 @@ CStageResource::~CStageResource(void)
 	SAFE_DESTROY(m_emptyImage);
 }
 
-void CStageResource::InitTranslation()
+void CStageResource::InitCrossRow()
 {
 	strcpy(m_crossRow,"\x81\x40\x81\x40\x81\x7e\x81\x40\x81\x40");
-	for (int i=0;i<7;i++) {
-		strcpy(m_translatedStageName[i],CTextOverlay::StageTitle(i,Marisa()));
-		strcpy(m_translatedStageBGMName[i],CTextOverlay::MusicTitle(i,Marisa(),false));
-		strcpy(m_translatedStageBossBGMName[i],CTextOverlay::MusicTitle(i,Marisa(),true));
-	}
-	strcpy(m_stage4BossPart2BGMNames[0],m_translatedStageBossBGMName[3]);
-	strcpy(m_stage4BossPart2BGMNames[1],m_translatedStageBossBGMName[3]);
-	// These pointers remain non-null for Stage.cpp and legacy encounters;
-	// the captions come from the overlay tables, not the STD payload.
-	m_pStageStd->m_stageName=m_translatedStageName[StageIndex()];
-	m_pStageStd->m_stageBGMName=m_translatedStageBGMName[StageIndex()];
-	m_pStageStd->m_stageBossBGMName=m_translatedStageBossBGMName[StageIndex()];
 	if (!CGame::GVar().m_bUseMod) return;
 	auto& mod=CGame::s_pCurGame->m_modDat;
 	const int index=mod.GetChildFileIndex("marks.txt");
@@ -144,7 +131,7 @@ void CStageResource::InitTranslation()
 void CStageResource::Initialize()
 {
 	LoadStageDataFiles(); // The MPN supplies the stage palette.
-	InitTranslation();
+	InitCrossRow();
 	InitImages();
 	const auto loadBB=[this](const char* name) {
 		const auto file=ReadMember(name);
@@ -1214,11 +1201,6 @@ void CStageResource::DrawStageObjectImageWhiteMask(C2DImage *pImage,float gameCo
 	pImage->DrawColorMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
 						  gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY,
 						  DisplayColorF(15,0),DisplayColorF(15,1),DisplayColorF(15,2));
-}
-void CStageResource::DrawStageObjectImageRedMask(C2DImage *pImage,float gameCoordX,float gameCoordY)
-{
-	pImage->DrawRedPlaneMask(gameCoordX/16-pImage->m_width/2+m_pStage->m_playAreaUpperLeftX,
-							 gameCoordY/16-pImage->m_height/2+m_pStage->m_playAreaUpperLeftY);
 }
 void CStageResource::DrawDialogueFace(C2DImage* image,int x,int y)
 {

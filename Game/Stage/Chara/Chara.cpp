@@ -38,11 +38,6 @@ CChara::~CChara(void)
 {
 }
 
-C2DImage* CChara::GetStageSprite(int spriteIdx)
-{
-	return m_pStage->m_pStageRes->m_spriteArray.GetImagePtr(spriteIdx);
-}
-
 C2DImage* CChara::GetStagePattern(int patternIdx)
 {
 	return m_pStage->m_pStageRes->m_patternArray.GetImagePtr(patternIdx);
@@ -170,17 +165,6 @@ void CChara::DropBomb()
 	m_pStage->m_bPlaySound[13]=true;
 	m_pStage->m_bInCharaBombForItem=true;
 	m_pStage->m_nBomb++;original::Bomb();
-}
-
-void CChara::DecreaseDreamInBomb()
-{
- // PC-98 drains Dream on even frames before the boss fight and every fourth frame during it.
- const bool nativeDrain=(m_bombTimer%2==0)&&(!m_pStage->m_pBoss||m_pStage->m_pBoss->GetCurPhase()==0||m_bombTimer%4!=0);
-	if (original::BombAndRageEnabled()?nativeDrain:(m_bombTimer%2==0||(m_pStage->m_bInBossBattle&&m_bombTimer%4==0)))
-	{
-		if (m_pStage->GetDream()>1)
-			m_pStage->SetDream(m_pStage->GetDream()-1);
-	}
 }
 
 void CChara::OnMissDropItem()
@@ -655,25 +639,4 @@ void CChara::SetPower(int newPower)
 }
 
 
-void CChara::ShootPowerLevel0Common()
-{
-	if (m_charaShootTimer%6==0)
-		GetCharaBullet()->AddBullet(m_curX,m_curY,20,CHARA_BULLET_TYPE_NORMAL,0,0,192,10);
 }
-
-void CChara::ShootPowerLevel1Common()
-{
-	if (m_charaShootTimer%6==0)
-		GetCharaBullet()->AddBullet(m_curX,m_curY,20,CHARA_BULLET_TYPE_NORMAL,0,0,188+(float)(original::Random()%8),10);
-}
-
-}
-
-
-
-
-
-
-
-
-
