@@ -59,25 +59,6 @@ def check(exe, assets):
         assert body['score'] == init['score'] + body['score_delta_frame'] * 10
         print('PASS unpaid score on direct stage entry')
 
-        # Old replays reset the inactive Bomb timer on stage entry.
-        old = bytearray(data)
-        struct.pack_into('<I', old, len(data) - 284, 2)
-        old[carry + 17] = old[carry + 21] = 0
-        (work / 'carry2.rpy').write_bytes(old)
-        legacy_rows = play('carry2')
-        assert next(r for r in legacy_rows if r['stage'] == 1)['bomb_frame'] == 0
-        assert [dict(r, bomb_frame=0) for r in legacy_rows] == [dict(r, bomb_frame=0) for r in live]
-        print('PASS TCR4 v2 continuous playback')
-
-        # V1 has zero high bytes. Sequential playback must preserve live totals.
-        struct.pack_into('<I', old, len(data) - 284, 1)
-        for i in range(7):
-            for offset in (14, 18, 22):
-                struct.pack_into('<H', old, len(old) - 280 + 40*i + offset, 0)
-        (work / 'carry1.rpy').write_bytes(old)
-        assert play('carry1') == legacy_rows
-        print('PASS TCR4 v1 continuous playback')
-
         # First stage-2 input holds left and right. MAIN retries without
         # the previous direction, so the opposite key moves by 4 pixels.
         count, = struct.unpack_from('<I', data, 340)
@@ -102,13 +83,29 @@ def check(exe, assets):
         assert boundary['playperf'] == second[0]['playperf'] + 1, boundary['playperf']
         print('PASS recorded next-stage stock and dynamic difficulty')
 
-        # Before TCR4, normal sequential play retained the shot hit counter
-        # but refilled the random ring using the per-stage seed.
-        (work / 'legacy.rpy').write_bytes(data[:-288])
-        legacy = next(r for r in play('legacy') if r['stage'] == 1)
-        assert legacy['shot_hit_counter'] == second[0]['shot_hit_counter'] != 0
-        assert legacy['ring_crc32'] == play('legacy', 1)[0]['ring_crc32']
-        print('PASS legacy sequential shot counter and per-stage seed')
+        # Current files must contain the recorded transition state.
+        for version in (None, 1, 2, 3):
+            invalid = bytearray(data)
+            if version is None:
+                del invalid[-288:]
+            elif version == 3:
+                invalid[carry] = 0
+            else:
+                struct.pack_into('<I', invalid, len(data) - 284, version)
+            path = work / 'incomplete.rpy'
+            path.write_bytes(invalid)
+            result = subprocess.run([exe, '--assets', assets, '--mute', '--smoke-frames', '8',
+                                     '--replay-file', path, '--replay-stage', '0'],
+                                    cwd=work, capture_output=True, timeout=30)
+            assert result.returncode == 1 and path.read_bytes() == invalid
+            if version is None:
+                struct.pack_into('<I', invalid, 4, 1)  # older files predate carry data
+                path.write_bytes(invalid)
+                subprocess.run([exe, '--assets', assets, '--mute', '--smoke-frames', '8',
+                                '--replay-file', path, '--replay-stage', '1'],
+                               cwd=work, capture_output=True, check=True, timeout=30)
+                assert path.read_bytes() == invalid
+        print('PASS checked transition state and legacy playback')
 
 
 def check_campaign(exe, assets, replay):

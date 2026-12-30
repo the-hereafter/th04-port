@@ -41,6 +41,8 @@ Select or drop the loose files, a ZIP or an HDI onto the game page, then start t
 
 ### Controls
 
+Older `.rpy` files play using the current game rules and may desync. If that happens, use the version that recorded them.
+
 | Key | Action |
 |---|---|
 | Arrow keys / Numpad | Move or navigate menus |

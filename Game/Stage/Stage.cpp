@@ -193,9 +193,7 @@ void CStage::DownloadVarFromGlobal()
 			g.m_replay.m_stageCarry[stage] = CReplay::StageCarryState();
 		original::ResetStageRng(g.m_randomSeed[stage]);
 	}
-	//printf("------------------\n");
-	//printf("%d\n",CGame::GVar().m_randomSeed[CGame::GVar().m_playStage]);
-	//printf("------------------\n");
+
 	m_nCurLife=CGame::GVar().m_nCurLife;
 	m_nCurBomb=CGame::GVar().m_nCurBomb;
 	m_powerOverflowLevel=CGame::GVar().m_powerOverflowLevel;
@@ -381,10 +379,6 @@ void CStage::Initialize()
 		m_homingEnemyX = c.homingX;
 		m_homingEnemyY = c.homingY;
 		m_hiscorePopupShown = (c.flags & 4) != 0;
-	}
-	if (!replayCarried && g.m_bReplayMode && shotHitCounterNextStage==curStage) {
-		m_pCharaBullet->m_originalHitCounter = carriedShotHitCounter;
-		m_pCharaBullet->m_tailUsed = carriedShotTailUsed;
 	}
 	m_pEnemyBullet=new CEnemyBullet(this);
 	if (shotHitCounterNextStage == curStage && (carryingOver || g.m_bReplayMode))
@@ -917,16 +911,10 @@ int CStage::StepQuit()
 	shotHitCounterNextStage = -1;
 	const auto& game = CGame::GVar();
 	if (game.m_bReplayMode && m_quitCode == STAGE_END_CLEAR && game.m_playStage < 5) {
-		// Pre-TCR4 replays still carry MAIN:7177's hit counter, but use
-		// the recorded stage seed to refill the random ring.
 		const int next = game.m_playStage + 1;
 		if (game.m_replay.m_stageFlag[next]) {
 			carriedBulletSpecial = m_pEnemyBullet->SpecialTurnsMax();
 			shotHitCounterNextStage = next;
-			if (!game.m_replay.m_stageCarry[next].valid) {
-				carriedShotHitCounter = m_pCharaBullet->m_originalHitCounter;
-				carriedShotTailUsed = m_pCharaBullet->m_tailUsed;
-			}
 		}
 	}
 	if (m_quitCode == STAGE_END_CLEAR && CGame::GVar().m_playStage < 5 &&

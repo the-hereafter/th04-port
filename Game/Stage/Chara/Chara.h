@@ -115,10 +115,9 @@ public:
 	bool HasValidOptionPos() const { return m_optionValid; }
 	virtual int GetBombDamage(float ctrX,float ctrY,float halfWidth,float halfHeight,bool isBoss);
 	virtual bool TestCrash(float testX,float testY, float testHalfWidth,float testHalfHeight);
-	__forceinline float AngleToChara(float srcX,float srcY,bool originalAngle=false)
+	__forceinline float AngleToChara(float srcX,float srcY) const
 	{
-		if(originalAngle||original::MotionEnabled())return float(original::math::Angle(int(m_curY)-int(srcY),int(m_curX)-int(srcX)));
-		return (float)(atan2(m_curY-srcY,m_curX-srcX)/2.0/PI*256);
+		return float(original::math::Angle(int(m_curY)-int(srcY), int(m_curX)-int(srcX)));
 	}
 	void CaughtItem(float itemX,float itemY,unsigned char itemType);
 protected:

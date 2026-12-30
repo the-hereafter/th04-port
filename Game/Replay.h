@@ -23,13 +23,14 @@ typedef struct strREPLAY_BRIEF_INFO{
 	unsigned char stageFlag[7];
 	int stageScore[7];
 	InfoResult infoRes;
+	bool olderRecording;
 }REPLAY_BRIEF_INFO;
 
 class CReplay
 {
 public:
 	char m_playerName[8];
-	unsigned int m_saveTime;
+	unsigned int m_saveTime=0;
 public:
 	int m_nInitLife;
 	int m_nInitBomb;
@@ -38,9 +39,9 @@ public:
 	int m_playShotType;
 	bool m_bPracticeMode;
  bool m_turboMode;
- unsigned int m_combatRevision;
- static constexpr unsigned int CurrentPracticeVersion=4;
- unsigned int m_practiceVersion;
+ bool m_olderRecording=false; // Display hint only. Never switches combat rules.
+ // Practice routes differ between the two editions.
+ static constexpr unsigned int PracticeLayout=4;
  practice::Config m_practiceConfig;
 
 public:
@@ -57,9 +58,13 @@ public:
 	int m_stageScore[7];
 	int m_randSeed[7];
 	vector<unsigned short> m_keyState[7];
- struct TouchSample { unsigned int frame; float x,y; };
+	struct TouchSample {
+		unsigned int frame;
+		float x, y;
+		bool Valid(unsigned first, size_t inputs) const;
+	};
  vector<TouchSample> m_touchMotion[7];
- // RPY-03: versioned deterministic cross-stage carryover state (chunk "TCR4" v1/v2/v3).
+ // TCR4 layout 3. The stage header stores the full earned score.
  struct StageCarryState {
   unsigned char valid=0;
   unsigned char bulletTemplateAngle=0;
@@ -68,8 +73,6 @@ public:
   unsigned char ShotTailUsed() const { return flags >> 3; }
   void SetShotTailUsed(unsigned char count) { flags=static_cast<unsigned char>((flags&7)|(count<<3)); }
   unsigned int liveSeed=0;
-  // TCR4 previously wrote the native byte counter as a zero-extended
-  // little-endian int. Old files thus start with zero movement and speed.
   unsigned char shotHitCounter=0;
   unsigned char movement=0;
   unsigned short scoreStep=0;
@@ -78,12 +81,8 @@ public:
    movement=static_cast<unsigned char>((keys&15)|((keys>>4)&240));
   }
   bool ValidCounters() const { return ShotTailUsed()<=10 && scoreStep<=6111 && bombFrame<=227; }
-  // The high bytes of the old 32-bit spark offset were always zero.
   unsigned short sparkRingOffset=0;
   unsigned char misses=0, bombs=0;
-  // TCR4 v2 stores the unpaid score in the zero high words of
-  // two counters. The stage header still stores the full earned score.
-  // V3 uses the spare high byte of each byte-sized counter. Still 40 bytes per stage.
   unsigned char itemMissRankProgress=0, burstIndex=0;
   unsigned short pendingLow=0;
   unsigned char extendsGained=0, bombFrame=0;
@@ -93,11 +92,8 @@ public:
    pendingLow=static_cast<unsigned short>(delta);
    pendingHigh=static_cast<unsigned short>(delta>>16);
   }
-  bool NeedsV2() const { return PendingScore() || misses || bombs; }
-  bool NeedsV3() const { return burstIndex || bombFrame; }
-  bool ValidScore(unsigned version,int earned) const {
-   if (NeedsV2() && (version<2 || !valid)) return false;
-   if (NeedsV3() && (version<3 || !valid)) return false;
+  bool ValidScore(int earned) const {
+   if (!valid && (misses || bombs || burstIndex || bombFrame || PendingScore())) return false;
    const auto pending=PendingScore();
    return !pending || (earned>=0 && pending<=unsigned(earned));
   }
@@ -107,14 +103,19 @@ public:
  StageCarryState m_stageCarry[7];
  void TouchMotion(float& x,float& y,bool playback);
  bool HasRecordedStage() const;
+ bool HasStage(int stage) const;
+ bool LoadStage(const char* path,int stage);
  int ReadFrame() const {return m_opIdx;}
  int ReadStage() const {return m_opStage;}
 
 
+private:
+	InfoResult ReadFile(const char* fileName);
+
 protected:
 	int m_opIdx;
 	int m_opStage;
-	bool m_bOpRead;
+	bool m_bOpRead=false;
 
 public:
 	static bool GetRepFileInfo(REPLAY_BRIEF_INFO *pOut, const char *fileName);

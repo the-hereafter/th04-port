@@ -25,8 +25,8 @@ def digest(path):
 def replay(path, stage):
     """Read standard Windows v1 keyboard replays. No carry-state simulation."""
     b=path.read_bytes()
-    if len(b)<340 or b[:8]!=b'RPY \1\0\0\0' or b[52] or not b[53+stage]:
-        raise ValueError('Expected a v1 non-practice RPY containing this stage')
+    if len(b)<340 or b[:4]!=b'RPY ' or struct.unpack_from('<I',b,4)[0] not in (1,3) or b[52] or not b[53+stage]:
+        raise ValueError('Expected a non-practice RPY containing this stage')
     pos=340
     def field(off):
         return struct.unpack_from('<I',b,off+4*stage)[0]

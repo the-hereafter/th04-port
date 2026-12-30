@@ -561,8 +561,12 @@ void CSelectReplayScreen::Draw()
 		}
 	}
 	if (m_bCurPageRepFileExist[m_curCursorPos])
-	{
-		char str[100];
+ {
+  if (m_bLoadMode && m_repInfo[m_curCursorPos].olderRecording) {
+   char warning[]="Old replay may desync";
+   CPC98Font::DrawString(warning,100,372,44,1,1,0.5f);
+  }
+  char str[100];
 		char ss[7][20];
 		for (int i=0;i<7;i++)
 			if (m_repInfo[m_curCursorPos].stageFlag[i]!=0)

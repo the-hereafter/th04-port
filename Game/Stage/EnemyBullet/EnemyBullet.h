@@ -65,8 +65,6 @@ typedef struct strENEMY_BULLET{
 	float origX;
 	float origY;
 	float totalDistanceTravelled;
-	unsigned char specialMoveVar;			//this field is new, PC98 ver uses a global var to store it
-	bool fixedPoint;
 }ENEMY_BULLET;
 
 typedef struct strENEMY_SHOOT_INFO{
@@ -204,21 +202,23 @@ public:
 
 protected:
 	static int GetNRecordNeeded(ENEMY_SHOOT_INFO *shootInfo);
-	int FindFreeRecord(int *retIdxArray,int startIdx,int nIdx,int nNeeded,bool originalPool);
-	void FillRecordSpeedAndAngle(int *freeRecIdx,ENEMY_SHOOT_INFO *shootInfo,bool originalPattern);
+	int FindFreeRecord(int *retIdxArray,int startIdx,int nIdx,int nNeeded);
+	void FillRecordSpeedAndAngle(int *freeRecIdx,ENEMY_SHOOT_INFO *shootInfo);
 	void SpecialMove(int recordIdx);
 public:
-	static unsigned char AdjustBulletImageBasedOnAngle(unsigned char curImgIdx,float angle);
 
 	__forceinline void UpdateVelXYFromSpeedAngle(int recordIdx)
 	{
-		if(m_bullets[recordIdx].fixedPoint||original::MotionEnabled()){auto& b=m_bullets[recordIdx];b.curAngle=float(int(b.curAngle)&255);b.curSpeed=float(int(b.curSpeed)&255);b.velX=float(original::math::X(int(b.curAngle),int(b.curSpeed)));b.velY=float(original::math::Y(int(b.curAngle),int(b.curSpeed)));return;}
-		m_bullets[recordIdx].velX=(float)cos(m_bullets[recordIdx].curAngle/256.0*2*PI)*m_bullets[recordIdx].curSpeed;
-		m_bullets[recordIdx].velY=(float)sin(m_bullets[recordIdx].curAngle/256.0*2*PI)*m_bullets[recordIdx].curSpeed;
-
-	}
+  auto& bullet = m_bullets[recordIdx];
+  const int angle = int(bullet.curAngle) & 255;
+  const int speed = int(bullet.curSpeed) & 255;
+  bullet.curAngle = float(angle);
+  bullet.curSpeed = float(speed);
+  bullet.velX = float(original::math::X(angle, speed));
+  bullet.velY = float(original::math::Y(angle, speed));
+ }
 public:
-	void Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet=false,bool bAdjustSpeed=true);
+ void Shoot(ENEMY_SHOOT_INFO *shootInfo,bool bSpecialBullet=false,bool bAdjustSpeed=true);
 
 public:
 	CEnemyBullet(CStage *pStage);

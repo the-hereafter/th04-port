@@ -8,9 +8,14 @@ export function bindReplays(m,store,notify) {
     function refresh() {
         list.replaceChildren();
         for(const {path} of store.list().filter(f=>f.path.endsWith('.rpy')).sort((a,b)=>b.modifiedAt-a.modifiedAt)) {
-            const stages=mask(SAVE_ROOT+'/'+path);
+            const file=SAVE_ROOT+'/'+path;
+            const stages=mask(file);
+            if (!stages) continue;
+            const stream=m.FS.open(file,'r'), header=new Uint8Array(8);
+            try {m.FS.read(stream,header,0,8,0);} finally {m.FS.close(stream);}
+            const note=header[4]<3?' · 旧录像，可能失步':'';
             for(let i=0;i<7;i++) if(stages&(1<<i))
-                list.add(new Option(path.slice(7)+' · '+(i===6?'Extra':'ST'+(i+1)),JSON.stringify([path,i])));
+                list.add(new Option(path.slice(7)+' · '+(i===6?'Extra':'ST'+(i+1))+note,JSON.stringify([path,i])));
         }
         el('play').disabled=el('download').disabled=list.disabled=!list.length;
     }

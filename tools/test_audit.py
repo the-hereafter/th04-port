@@ -138,12 +138,16 @@ class AuditTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'control.rpy'
             buf=bytearray(340)
-            buf[:8]=struct.pack('<4sI',b'RPY ',1)
             buf[54]=1
             struct.pack_into('<I',buf,316,77)
-            path.write_bytes(buf+struct.pack('<IHH4sII',2,32,64,b'TST4',1,1))
-            cfg,keys=replay(path,1)
-            self.assertEqual((cfg['seed'],cfg['shot'],keys),(77,1,[32,64]))
+            # Keep old input plans available to offline audits after the engine
+            # stops playing replays with obsolete combat rules.
+            for version in (1, 3):
+                buf[:8]=struct.pack('<4sI',b'RPY ',version)
+                chunks=struct.pack('<4sI7x',b'TSH5',4) if version==3 else b''
+                path.write_bytes(buf+struct.pack('<IHH',2,32,64)+chunks+struct.pack('<4sII',b'TST4',1,1))
+                cfg,keys=replay(path,1)
+                self.assertEqual((cfg['seed'],cfg['shot'],keys),(77,1,[32,64]))
             with self.assertRaises(ValueError):
                 replay(path,0)
             path.write_bytes(buf+struct.pack('<I',2))

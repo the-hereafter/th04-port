@@ -59,7 +59,7 @@ void CBossStage3::StartScythe()
 	m_scythe = {};
 	m_scythe.state = Scythe::Windup;
 	m_scythe.speed = 8;
-	m_scythe.angle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY, true));
+	m_scythe.angle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY));
 }
 
 void CBossStage3::StepScythe()
@@ -83,7 +83,7 @@ void CBossStage3::StepScythe()
 	if (s.state == Scythe::Windup) ++s.frame;
 	else if (s.state == Scythe::Outward) {
 		if (s.frame < 80) {
-			const int diff = (int(chara->AngleToChara(s.x, s.y, true)) - s.angle) & 255;
+			const int diff = (int(chara->AngleToChara(s.x, s.y)) - s.angle) & 255;
 			s.turn = (diff >= 16 && diff < 128) ? 1 : (diff >= 128 && diff <= 240) ? -1 : 0;
 			s.speed += s.turn ? odd : 1;
 			s.angle = (s.angle + s.turn) & 255;
@@ -229,7 +229,7 @@ void CBossStage3::ChargeAttack()
 				      EST04_NWAY_ALLAROUND, 32, 16, original::Random());
 			m_pStage->m_bPlaySound[9] = true;
 		} else {
-			m_bulletAngle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY, true)) + (mode == 5 ? 64 : -64);
+			m_bulletAngle = int(m_pStage->m_pChara->AngleToChara(m_curX, m_curY)) + (mode == 5 ? 64 : -64);
 			bullets.SetTemplateAngle(static_cast<unsigned char>(m_bulletAngle));
 		}
 		return;
